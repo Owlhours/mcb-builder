@@ -167,13 +167,18 @@ abstract class Supplies extends Scaffolds {
         finally { witnessUsable = usableWas; witnessLearn = learnWas; g.cur[cell] = was; }
     }
 
-    boolean collectDrops() {
+    boolean collectDrops() { return collectDrops(ItemInfo.NONE); }
+
+    /** ... and (want: a build block none of which is carried or in the containers any more) what of it lies about -
+     *  build blocks the bot broke (taken up again, or mined through) drop like any other. */
+    boolean collectDrops(int want) {
         if (depot || NO_COLLECT || ticks - lastCollect < 100 || !rope.isEmpty() || !c.onGround()) return false;
         boolean wantLoose = looseCarried() < 16 && !looseInStock(), wantTower = count(towerItem) < 8 && inDepot(towerItem) == 0;
-        if (!wantLoose && !wantTower) return false;
+        boolean wantItem = want != ItemInfo.NONE && count(want) == 0 && inDepot(want) == 0;
+        if (!wantLoose && !wantTower && !wantItem) return false;
         lastCollect = ticks;
         String old = enter("collect");
-        int before = looseCarried() + count(towerItem);
+        int before = looseCarried() + count(towerItem) + (wantItem ? count(want) : 0);
         try {
             for (int round = 0; round < 8; round++) {
                 int[] li = c.lyingItems(COLLECT_R);
@@ -181,7 +186,7 @@ abstract class Supplies extends Scaffolds {
                 double bd = Double.MAX_VALUE;
                 for (int k = 0; k + 4 < li.length; k += 5) {
                     int it = li[k + 3];
-                    if (!((wantLoose && isLoose(it)) || (wantTower && it == towerItem))) continue;
+                    if (!((wantLoose && isLoose(it)) || (wantTower && it == towerItem) || (wantItem && it == want))) continue;
                     int x = li[k], y = li[k + 1], z = li[k + 2];
                     if (!g.in(x, y, z) || (cx() == x && cy() == y && cz() == z)) continue;
                     int key = g.idx(x, y, z);
@@ -192,16 +197,17 @@ abstract class Supplies extends Scaffolds {
                 }
                 if (best < 0) break;
                 int x = li[best], y = li[best + 1], z = li[best + 2];
-                int had = looseCarried() + count(towerItem);
+                int had = looseCarried() + count(towerItem) + (wantItem ? count(want) : 0);
                 boolean ok;
                 noScaffoldNav = true;
                 try { ok = search(x, y, z, 20000) && travel(); } finally { noScaffoldNav = false; }
                 for (int w = 0; w < 3; w++) tick();
                 collectWalks++;
-                if (!ok || looseCarried() + count(towerItem) <= had) collectFailed.put(g.idx(x, y, z), ticks);
+                if (!ok || looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) <= had) collectFailed.put(g.idx(x, y, z), ticks);
+                if (wantItem && count(want) > 0) break;
             }
         } finally { activity = old; }
-        int got = looseCarried() + count(towerItem) - before;
+        int got = looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) - before;
         if (got > 0) { collected += got; checkScaffold(); }
         return got > 0;
     }
@@ -479,7 +485,7 @@ abstract class Supplies extends Scaffolds {
                     if (st.isEmpty()) continue;
                     Site.Stock found = null;
                     for (Site.Stock s : stock) if (s.chestX == first.chestX && s.chestY == first.chestY && s.chestZ == first.chestZ && s.slot == slot) { found = s; break; }
-                    if (found == null) stock.add(new Site.Stock(st.getItem(), st.getCount(), first.chestX, first.chestY, first.chestZ, slot));
+                    if (found == null) { Site.Stock ns = new Site.Stock(st.getItem(), st.getCount(), first.chestX, first.chestY, first.chestZ, slot); ns.setAccess(first); stock.add(ns); }
                     else { found.item = st.getItem(); found.count = st.getCount(); }
                 }
             }

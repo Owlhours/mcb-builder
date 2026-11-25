@@ -52,6 +52,9 @@ public final class Job {
     final Schem schem;
     final List<BlockPos> supplies;
     final net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension;
+    /** The level the job started in. A respawn in the same dimension keeps it (a new player in the same level: a
+     *  death, even when the respawn is immediate and the old player is never seen dead); a reconnect makes a new one. */
+    final ClientLevel startLevel;
     /** The player died and respawned in the build's dimension: the bot thread is gone, and the build starts again
      *  (as a new /mcbc build of the same schematic at the same place) on /mcbc resume, or by itself with
      *  {@link Config#autoResumeAfterDeath}. */
@@ -98,6 +101,7 @@ public final class Job {
         this.schem = schem;
         this.supplies = new ArrayList<>(supplies);
         this.dimension = mc.level.dimension();
+        this.startLevel = mc.level;
         this.target = new Target(schem);
         this.ox = ox; this.oy = oy; this.oz = oz;
         ClientLevel level = mc.level;
@@ -331,10 +335,14 @@ public final class Job {
         if (state == State.RUNNING || state == State.PAUSED) { setbacks++; setbackTimes.add(System.currentTimeMillis()); McbcMod.event("server moved the player (setback or teleport) at " + mc.player.position()); }
     }
 
+    /** A new player in the build's dimension came from a death: one seen (the death screen, or the old player dead),
+     *  or - doImmediateRespawn - the same level kept, which a respawn does and leaving the world does not. */
+    boolean respawned(Object level, boolean waiting, boolean oldDead) { return waiting || oldDead || level == startLevel; }
+
     // ------------------------------------------------------------------ every tick (game thread)
     void mainTick() throws RuntimeException {
         if (mc.player != null && mc.level != null && client != null && mc.player != client.player
-                && mc.level.dimension() == dimension && (waitingAfterDeath || client.player.isDeadOrDying())) { afterDeath(); return; }
+                && mc.level.dimension() == dimension && respawned(mc.level, waitingAfterDeath, client.player.isDeadOrDying())) { afterDeath(); return; }
         if (mc.player == null || mc.level == null || (client != null && mc.player != client.player)) { endText = "stopped: left the world"; stop("left the world"); return; }
         if (finished) { finishOnGameThread(); return; }
         if (state == State.PAUSED) {

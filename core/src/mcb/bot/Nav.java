@@ -514,6 +514,8 @@ public final class Nav {
             if (!virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z))) {
                 for (int ty = y - 1; ty >= g.y0; ty--) {
                     if (ty < y - 1 && !g.passable(x, ty, z)) break;
+                    // (fall damage) no deeper than a drop may be: the bot would not break the block (dangerousBreak)
+                    if ((y - ty) * 16 > maxFall16) break;
                     // the cell we sink into: standable once the block is gone if there is support below it
                     int below = g.get(x, ty - 1, z);
                     if (Grid.colTopS(below) >= 16) { relax(i, x, ty, z, c + C_DIG + (y - 1 - ty) / 2, DIG); break; }

@@ -1054,11 +1054,17 @@ public final class Builder extends Supplies {
     long cellsPlaced, cellsTotal = -1;
     boolean behind;
 
+    /** CLIENT_PACE (client sites; MCB_CLIENT_PACE=off restores the old way): a client site has no tick budget (maxTicks
+     *  unbounded), so the pace-gated speed-ups (ROPE_FAR, WALK_WAY, COVER_TOUR, NEAR_CLEAN, TOWER_SERVE, HUNG_BACK) never
+     *  came on there. A client build counts as behind its pace from the start. */
+    static final boolean CLIENT_PACE = !"off".equals(System.getenv("MCB_CLIENT_PACE"));
+
     /** ROPE_FAR: is the build behind its pace - at the rate so far, would placing every target cell alone take more
      *  than 60 % of the ticks allowed? Asked once 2 % of the cells (300 at least) stand; a build found behind stays so. */
     boolean behindPace() {
         if (behind) return true;
         if (cellsTotal < 0) { long n = 0; for (int t : g.tgt) if (t != 0) n++; cellsTotal = n; }
+        if (!depot && CLIENT_PACE) return behind = true;
         if (cellsPlaced < Math.max(300, cellsTotal / 50)) return false;
         behind = (double) ticks * cellsTotal / cellsPlaced > maxTicks * 0.60;
         return behind;
@@ -1111,6 +1117,7 @@ public final class Builder extends Supplies {
                 restock(y);
                 mustFetch = ItemInfo.NONE;
             }
+            if (count(sp.item) == 0 && !stranded) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(sp.item); }
             if (count(sp.item) == 0) {
                 if (verbose) { int inStock = 0, entries = 0; for (Site.Stock st : stock) if (st.item == sp.item) { inStock += st.count; entries++; } log("OUT OF STOCK " + sp.item + ": depot has " + inStock + " in " + entries + " slots; free inventory slots " + freeSlots() + "; " + inventorySummary()); }
                 skip(i, stranded ? "stranded without material" : "out of stock"); return SKIP;

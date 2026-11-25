@@ -680,6 +680,10 @@ abstract class Moves extends BuildState {
         return ok;
     }
 
+    static final boolean ROPE_KEEP = System.getenv("MCB_NO_ROPEKEEP") == null;
+    static final int ROPE_KEEP_D = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEKEEP_D", "4")), ROPE_KEEP_MAX = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEKEEP_MAX", "32"));
+    public long ropeKept;
+
     boolean goTo(Stance st) {
         endLean();
         int gy = st.cap ? st.y - 1 : st.y;   // with a cap: first to the top of the scaffolding column
@@ -691,6 +695,11 @@ abstract class Moves extends BuildState {
                 // (hopping from pillar to pillar leaves pieces behind that are hard to get back to).
                 int[] top = rope.get(rope.size() - 1);
                 boolean keep = !st.cap && top[0] == Nav.PILLAR && st.x == top[4] && st.z == top[6] && st.y > top[5] && cx() == top[4] && cz() == top[6];
+                // ROPE_KEEP (client sites; MCB_NO_ROPEKEEP): the next stance is close by at about the height of the rope's
+                // end, where the bot stands: the rope stays and the way goes on from its end (across, not down and up again)
+                if (!keep && ROPE_KEEP && !depot && !st.cap && Math.abs(cx() - top[4]) + Math.abs(cz() - top[6]) <= 2 && cy() == top[5] && c.onGround()
+                        && st.y >= top[5] - 1 && Math.abs(st.x - top[4]) + Math.abs(st.z - top[6]) <= ROPE_KEEP_D
+                        && rope.size() < ROPE_KEEP_MAX && count(scaffoldItem) >= 8 + Math.abs(st.x - top[4]) + Math.abs(st.z - top[6])) { keep = true; ropeKept++; }
                 if (!keep && !keepRope) undoRope();
             }
             towersOff = st.moss;
