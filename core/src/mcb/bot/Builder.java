@@ -33,7 +33,17 @@ public final class Builder extends Supplies {
      *  owner has been asked and says there is more now (the call returns after the owner resumes). */
     public java.util.function.IntPredicate shortage;
     /** The owner was asked for temporary blocks since they last ran low ({@link #shortage}). */
-    boolean looseAsked;
+    boolean looseAsked, lowAsked;
+    /** Few loose blocks left and none in the containers: the owner is asked now, while the bot can still get down
+     *  (once per such stretch). */
+    void askLow() {
+        if (shortage == null || lowAsked) return;
+        lowAsked = true;
+        if (shortage.test(scaffoldItem)) { survey(); checkScaffold(); }
+    }
+    /** Loose blocks to be had from the supplies: always so for a depot site (its stock is not counted down to the
+     *  last block); for registered containers, some of the kind in use or of another kind it can change to - else a
+     *  trip to them for loose blocks would be for nothing. */
 
     /**
      * (The client mod) Clears the build box of what is in the way before building: every block in a cell where the target
@@ -1026,8 +1036,9 @@ public final class Builder extends Supplies {
      */
     void askForLoose(int y) {
         if (shortage == null) return;
+        switchLoose();
         boolean out = count(scaffoldItem) == 0 && (stranded || inDepot(scaffoldItem) == 0);
-        if (!out) { looseAsked = false; return; }
+        if (!out) { looseAsked = false; if (count(scaffoldItem) >= 12 || looseInStock()) lowAsked = false; return; }
         if (looseAsked) return;
         looseAsked = true;
         if (shortage.test(scaffoldItem)) { survey(); restock(y); checkScaffold(); }
@@ -1058,6 +1069,7 @@ public final class Builder extends Supplies {
         if (waitsForDoor(i)) { deferWhy = "door order"; return DEFER; }
         checkScaffold();
         int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+        reclaimLoose(); collectDrops();
         askForLoose(y);
         int t = g.tgt[i];
         Spec sp = spec(t);
@@ -1083,7 +1095,8 @@ public final class Builder extends Supplies {
             }
             else { skip(i, "occupied by another block"); return SKIP; }
         }
-        if (count(sp.item) == 0 || (count(scaffoldItem) < 12 && !stranded)) {
+        if (count(scaffoldItem) < 12 && !stranded && !looseInStock()) askLow();
+        if (count(sp.item) == 0 || (count(scaffoldItem) < 12 && !stranded && looseInStock())) {
             // cut off from the chests a moment ago: this cell waits; the way there is tried again later
             if (stranded && count(sp.item) == 0 && ticks - strandedTick < 1200) { deferWhy = "stranded"; return DEFER; }
             mustFetch = sp.item;

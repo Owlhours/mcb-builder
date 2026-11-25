@@ -125,9 +125,13 @@ public class Body {
         return ok;
     }
 
+    /** Profile: ticks and count of follow's steps by kind (0 level, 1 up, 2 down), and of the stop at the end (3). */
+    public final long[] stepTicks = new long[4], stepCount = new long[4];
+
     private boolean follow0(int[] path, int from, int n) {
         c.note("follow");
         int i = from;
+        int pi = -1; long pt = ticks;
         failedStep = -1;
         int stuck = 0;
         double lastX = c.x(), lastZ = c.z(), lastY = c.y();
@@ -142,6 +146,10 @@ public class Body {
             double dist = Math.sqrt(dx * dx + dz * dz);
             double feet = feetOf(wx, wy, wz);
             failedStep = i;
+            if (i != pi) {
+                if (pi >= 0) { int kd = pi == n - 1 ? 3 : kindOf(path, pi); stepTicks[kd] += ticks - pt; stepCount[kd]++; }
+                pi = i; pt = ticks;
+            }
             if (Double.isNaN(feet)) { c.releaseKeys(); return false; }
             boolean atHeight = c.onGround() && Math.abs(c.y() - feet) < 0.02;
             if (atHeight && cx() == wx && cz() == wz && (last ? dist < 0.18 && hspeed() < 0.03 : dist < 0.38)) { i++; continue; }
@@ -186,8 +194,15 @@ public class Body {
             if (c.onGround() && c.y() < feet - 0.6 && c.y() < Math.min(feet, feetOf(path[Math.max(0, i - 1) * 3], path[Math.max(0, i - 1) * 3 + 1], path[Math.max(0, i - 1) * 3 + 2])) - 0.6
                 && !(cx() == wx && cz() == wz)) { c.releaseKeys(); return false; }
         }
+        if (pi >= 0) { int kd = pi == n - 1 ? 3 : kindOf(path, pi); stepTicks[kd] += ticks - pt; stepCount[kd]++; }
         c.releaseKeys();
         return true;
+    }
+
+    private static int kindOf(int[] path, int i) {
+        if (i < 1) return 0;
+        int d = path[i * 3 + 1] - path[i * 3 - 2];
+        return d > 0 ? 1 : d < 0 ? 2 : 0;
     }
 
     /** True if what carries the bot is (or may be) a scaffolding block: sneaking would make it sink. */

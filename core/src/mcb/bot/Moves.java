@@ -778,11 +778,26 @@ abstract class Moves extends BuildState {
     }
 
     /** Executes the route last found by nav. */
+    /** Profile: ticks in travel by the kind of the step under way (Nav move codes, "WJDPBdcMCSTGLH"), and the routes'
+     *  total. */
+    public final long[] moveTicks = new long[16], moveCount = new long[16];
+    public long travels, travelTicks;
+    private int curMove = -1;
+    private long curMoveT;
+    void noteMove(int m) {
+        if (curMove >= 0 && curMove < 16) moveTicks[curMove] += ticks - curMoveT;
+        curMove = m; curMoveT = ticks;
+        if (m >= 0 && m < 16) moveCount[m]++;
+    }
+
     boolean travel() {
         String old = enter("travel");
         try {
             tStep = -1;
-            boolean ok = travelImpl();
+            long t0 = ticks;
+            noteMove(15);
+            boolean ok;
+            try { ok = travelImpl(); } finally { noteMove(-1); travelTicks += ticks - t0; travels++; }
             if (!ok && tStep >= 1 && tPath != null && tStep * 3 + 2 < tPath.length) {
                 // a step with a loose block (or through one, or breaking something) that did not work from here: not
                 // offered again, or the same route comes up for ever (walking steps see to that themselves)
@@ -824,6 +839,7 @@ abstract class Moves extends BuildState {
         while (i < n) {
             byte m = move[i];
             tStep = i;
+            noteMove(m);
             if (m == Nav.PILLAR) {
                 int x = path[i * 3], y = path[i * 3 + 1] - 1, z = path[i * 3 + 2];
                 boolean pOk = pillar(x, y, z);

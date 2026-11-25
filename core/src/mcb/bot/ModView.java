@@ -13,4 +13,6 @@ public final class ModView {
     public static String activity(Builder b) { return b.activity; }
     /** Cut off from the containers (no way there the bot may take, as things stand). */
     public static boolean stranded(Builder b) { return b.stranded; }
+    /** The loose block in use now (it changes when one kind runs out). */
+    public static int looseItem(Builder b) { return b.scaffoldItem; }
 }

@@ -30,6 +30,9 @@ public final class Site {
     public final int ox, oy, oz;
     public final int scaffoldItem;
     public final int scaffoldState;
+    /** (The client mod) Every loose-block state ({@link #LOOSE}) the target does not use, the chosen one first: when
+     *  one kind runs out the bot goes on with the next it can get. Empty for a depot site (one kind only). */
+    public int[] looseStates = new int[0];
     /** One entry per chest slot that holds something (registered containers, before the survey: one placeholder per
      *  container). */
     public final List<Stock> stock = new ArrayList<>();
@@ -106,6 +109,10 @@ public final class Site {
         if (chosen == null) chosen = "moss_block";
         this.scaffoldState = StateInfo.defaultState(chosen);
         this.scaffoldItem = StateInfo.item[scaffoldState];
+        List<Integer> alt = new ArrayList<>();
+        alt.add(scaffoldState);
+        for (String b : LOOSE) { int def = StateInfo.defaultState(b); if (!used[StateInfo.block[def]] && def != scaffoldState) alt.add(def); }
+        looseStates = alt.stream().mapToInt(Integer::intValue).toArray();
     }
 
     /** Item requirements of the target: item -> count. */

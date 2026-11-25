@@ -27,8 +27,10 @@ import mcb.game.Oracle;
 abstract class BuildState extends Body {
     final Oracle oracle;
     final List<Site.Stock> stock;
-    final int scaffoldItem;
-    final int scaffoldState;
+    /** The loose block in use (the client mod changes to another kind when this one runs out: {@link #switchLoose}). */
+    int scaffoldItem;
+    int scaffoldState;
+    final int[] looseStates;
     /** The climbable kind of temporary block (real scaffolding): put up as columns that stay until they are in the way or the build is done. */
     final int towerItem = ItemInfo.SCAFFOLDING;
     final Nav nav;
@@ -56,6 +58,7 @@ abstract class BuildState extends Body {
         this.stock = site.stock;
         this.scaffoldItem = site.scaffoldItem;
         this.scaffoldState = site.scaffoldState;
+        this.looseStates = site.looseStates;
         this.nav = new Nav(g, scaffold);
         this.nav.maxFall16 = rules.maxFall16;
         this.nav.towerRule = this::towerOk;
@@ -540,7 +543,30 @@ abstract class BuildState extends Body {
 
     int inDepot(int it) { int n = 0; for (Site.Stock st : stock) if (st.item == it && st.count > 0) n += st.count; return n; }
 
+    /** (Client mod sites, several loose kinds) Out of the loose block in use - none carried, and none in the containers
+     *  or no way to them: go on with another kind the target does not use, one carried first, else one in the
+     *  containers. True if it changed. */
+    boolean switchLoose() {
+        if (looseStates.length < 2 || count(scaffoldItem) > 0 || (!stranded && inDepot(scaffoldItem) > 0)) return false;
+        int best = -1;
+        for (int pass = 0; pass < 2 && best < 0; pass++)
+            for (int st : looseStates) {
+                int it = StateInfo.item[st];
+                if (it == scaffoldItem) continue;
+                if (pass == 0 ? count(it) > 0 : (!stranded && inDepot(it) > 0)) { best = st; break; }
+            }
+        if (best < 0) return false;
+        log("loose blocks: " + StateInfo.name(scaffoldState) + " ran out, going on with " + StateInfo.name(best));
+        scaffoldState = best;
+        scaffoldItem = StateInfo.item[best];
+        looseSwitches++;
+        unreachable.clear();
+        return true;
+    }
+    public long looseSwitches;
+
     void checkScaffold() {
+        switchLoose();
         boolean have = count(scaffoldItem) > 0;
         if (!have && !stranded) for (Site.Stock st : stock) if (st.item == scaffoldItem && st.count > 0) { have = true; break; }
         if (have != haveScaffold) { haveScaffold = have; unreachable.clear(); log(have ? "scaffolding available again" : "out of scaffolding"); }

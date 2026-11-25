@@ -171,6 +171,17 @@ public final class LocalClient implements mcb.game.Client {
     /** Bot thread: the chunks that arrived since the last call. */
     @Override public long[] takeLoadedChunks() { long[] r = loadedChunks.toLongArray(); loadedChunks.clear(); return r; }
 
+    @Override public int[] lyingItems(double r) {
+        var list = mc.level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, player.getBoundingBox().inflate(r), e -> e.isAlive() && e.onGround());
+        int[] out = new int[list.size() * 5];
+        int k = 0;
+        for (var e : list) {
+            net.minecraft.core.BlockPos p = e.blockPosition();
+            out[k++] = p.getX(); out[k++] = p.getY(); out[k++] = p.getZ();
+            out[k++] = mcb.mc.BlockFacts.itemId(e.getItem().getItem()); out[k++] = e.getItem().getCount();
+        }
+        return out;
+    }
     @Override public mcb.game.Stack inventorySlot(int i) { return mcb.mc.Convert.stack(player.getInventory().getItem(i)); }
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }
     @Override public boolean screenOpen() { return mc.gui.screen() != null; }
@@ -186,6 +197,7 @@ public final class LocalClient implements mcb.game.Client {
     public AbstractContainerMenu menu() { return player.containerMenu; }
     @Override public int menuSize() { return player.containerMenu.slots.size(); }
     @Override public mcb.game.Stack menuSlot(int slot) { return mcb.mc.Convert.stack(player.containerMenu.getSlot(slot).getItem()); }
+    @Override public mcb.game.Stack cursor() { return mcb.mc.Convert.stack(player.containerMenu.getCarried()); }
     @Override public String menuName() { return player.containerMenu.getClass().getSimpleName(); }
 
     /** The block face under the crosshair (blocks only, as the headless client), from the current eye and view. */

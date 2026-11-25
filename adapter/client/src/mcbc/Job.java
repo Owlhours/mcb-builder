@@ -599,7 +599,7 @@ public final class Job {
         StringBuilder sb = new StringBuilder(" Cells skipped on the way (some went in later): ");
         for (int k = 0; k < r.size() && k < 4; k++) sb.append(k == 0 ? "" : ", ").append(r.get(k).getValue()).append(' ').append(r.get(k).getKey());
         if (r.size() > 4) sb.append(", ...");
-        if (builder.count(site.scaffoldItem) == 0) sb.append(" (it had no temporary blocks left)");
+        if (builder.count(mcb.bot.ModView.looseItem(builder)) == 0) sb.append(" (it had no temporary blocks left)");
         return sb.append('.').toString();
     }
 
@@ -632,14 +632,16 @@ public final class Job {
             for (Site.Stock s : site.stock) if (s.item == item && s.count > 0) { McbcMod.event("the containers had more " + itemName(item) + " than the bot knew of"); return true; }
         }
         String msg;
-        if (item == site.scaffoldItem) {
-            int tower = 0;
-            for (int i = 0; i < 36; i++) { var s = client.inventorySlot(i); if (s.getItem() == mcb.build.ItemInfo.SCAFFOLDING) tower += s.getCount(); }
+        if (item == mcb.bot.ModView.looseItem(builder)) {
+            // no pause: nobody may be there to answer, and the build can go on without them (what can only be reached
+            // with temporary blocks is skipped and listed at the end); blocks put in a container later are taken at the
+            // next visit
             boolean cutOff = mcb.bot.ModView.stranded(builder);
-            msg = "out of temporary blocks (" + itemName(item) + ", the kind this build uses for them)"
-                + (tower == 0 ? " and scaffolding" : "") + (cutOff ? ", and no safe way down to the supply containers without them" : "")
-                + ": without them the cells it cannot reach from the ground or the build are skipped."
-                + " Put a few stacks of " + itemName(item) + " in " + (cutOff ? "your inventory" : "a supply container (or your inventory)") + ", then /mcbc resume; /mcbc resume without them goes on and skips those cells.";
+            McbcMod.event("out of temporary blocks (" + itemName(item) + " and every other kind it can use: moss, dirt, coarse dirt, netherrack, cobblestone, ... that the build does not use)"
+                + (cutOff ? ", and no safe way down to the supply containers without them" : "")
+                + ": it goes on without them, and cells it cannot reach from the ground or the build are skipped (listed at the end)."
+                + " More in a supply container are taken at its next visit.");
+            return false;
         } else {
             Map<Integer, Integer> need = site.stillNeeded(mcb.mc.Convert.view(mc.level));
             int still = need.getOrDefault(item, 0);

@@ -32,6 +32,180 @@ abstract class Supplies extends Scaffolds {
         return n == null ? 0 : n - count(it);
     }
 
+    /** (Registered containers) How far round the bot dropped temporary blocks are looked for. */
+    static final double COLLECT_R = 12;
+    static final boolean NO_COLLECT = System.getenv("MCB_NO_COLLECT") != null;
+    long lastCollect = Long.MIN_VALUE / 2;
+    public long collectWalks, collected;
+    final it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap collectFailed = new it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap();
+
+    /** Inventory slots that the temporary blocks still to be taken on this trip need (those to be had). */
+    int tempSlotsWanted(Map<Integer, Integer> need) {
+        int n = 0;
+        for (var e : need.entrySet()) {
+            int it = e.getKey();
+            if (!(isLoose(it) || it == towerItem) || inDepot(it) == 0) continue;
+            int m = e.getValue() - count(it);
+            if (m > 0) n += (Math.min(m, inDepot(it)) + ItemInfo.maxStack(it) - 1) / ItemInfo.maxStack(it);
+        }
+        return n;
+    }
+
+    public long swapsIn;
+    /** Off with MCB_NO_SWAPIN: see swapIn. */
+    static final boolean SWAP_IN = System.getenv("MCB_NO_SWAPIN") == null;
+
+    /** (Client) The inventory is full and this chest has no room either (the build material fills it): the temporary
+     *  blocks in slot s change places with the carried stack least wanted - one not needed at all first - through the
+     *  cursor. The chest's contents are read off the screen afterwards. */
+    boolean swapIn(Site.Stock s, Map<Integer, Integer> need) {
+        int victim = -1; long worst = Long.MIN_VALUE;
+        for (int inv = 0; inv < 36; inv++) {
+            Stack st = c.inventorySlot(inv);
+            if (st.isEmpty() || isLoose(st.getItem()) || st.getItem() == towerItem || st.getItem() == mustFetch) continue;
+            int it = st.getItem();
+            long left = need.containsKey(it) ? Math.max(0, need.get(it) - (count(it) - st.getCount())) : 0;
+            // what is carried beyond the need first, then the least needed
+            long score = left <= 0 ? 1_000_000L + st.getCount() : -left;
+            if (score > worst) { worst = score; victim = inv; }
+        }
+        if (victim < 0) return false;
+        int menuSlot = invSlot(victim);
+        if (menuSlot >= c.menuSize()) return false;
+        int before = count(s.item);
+        c.clickSlot(menuSlot, 0, SlotClick.PICKUP); tick();
+        c.clickSlot(s.slot, 0, SlotClick.PICKUP); tick();
+        c.clickSlot(menuSlot, 0, SlotClick.PICKUP); tick();
+        if (!c.cursor().isEmpty()) { c.clickSlot(s.slot, 0, SlotClick.PICKUP); tick(); }
+        if (verbose) log("swapped " + s.item + " in for slot " + victim + ": now " + count(s.item) + " (was " + before + ")");
+        return count(s.item) > before;
+    }
+
+    boolean isLoose(int it) {
+        if (it == scaffoldItem) return true;
+        for (int st : looseStates) if (StateInfo.item[st] == it) return true;
+        return false;
+    }
+
+    int looseCarried() {
+        if (looseStates.length == 0) return count(scaffoldItem);
+        int n = 0;
+        for (int st : looseStates) n += count(StateInfo.item[st]);
+        return n;
+    }
+
+    /**
+     * (Registered containers, on a real server: what the bot breaks drops) Short of temporary blocks: the loose blocks
+     * and scaffolding lying round about - its own, broken on the way - are walked over and picked up, nearest first,
+     * before they vanish (a route without new temporary blocks or breaking anything). True if it got any.
+     */
+    boolean looseInStock() {
+        if (depot || inDepot(scaffoldItem) > 0) return true;
+        for (int st : looseStates) if (inDepot(StateInfo.item[st]) > 0) return true;
+        return false;
+    }
+
+    /** Client: when the loose blocks run low and the chests have none left, the bot takes back temporary loose blocks
+     *  that stand in the build from earlier (pieces of ways it could not take down at the time) - first those within
+     *  reach, then the nearest one it can walk to - except a block its way back to the chests needs. What drops is
+     *  picked up (collectDrops). Off with MCB_NO_RECLAIM. */
+    static final boolean RECLAIM = System.getenv("MCB_NO_RECLAIM") == null;
+    long lastReclaim;
+    public long reclaimed;
+
+    boolean reclaimLoose() {
+        if (depot || !RECLAIM || ticks - lastReclaim < 200 || !rope.isEmpty() || !c.onGround() || cleaning) return false;
+        if (looseCarried() >= 16 || looseInStock()) return false;
+        lastReclaim = ticks;
+        String old = enter("reclaim");
+        int got = 0;
+        try {
+            boolean open = wayOut(cx(), cy(), cz());
+            int x = cx(), y = cy(), z = cz();
+            var e = c.eye();
+            for (int dy = 5; dy >= -4; dy--) for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
+                int tx = x + dx, ty = y + dy, tz = z + dz;
+                if (!g.in(tx, ty, tz) || (dx == 0 && dz == 0 && dy <= -1)) continue;
+                int si = g.idx(tx, ty, tz);
+                if (!scaffold.contains(si) || StateInfo.scaffolding[g.cur[si]] || !isLoose(StateInfo.item[g.cur[si]])) continue;
+                if (open && cutsOff(si)) continue;
+                if (findBreak(tx, ty, tz, e.x, e.y, e.z, click) && breakBlock(tx, ty, tz, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(tx, ty, tz))))) {
+                    got++;
+                    if (!c.onGround()) settle();
+                    e = c.eye();
+                }
+            }
+            if (got == 0) {
+                // nothing within reach: the nearest one it can get at (by walking: no new temporary blocks for it)
+                int best = -1; long bd = Long.MAX_VALUE;
+                for (int i : scaffold) {
+                    if (StateInfo.scaffolding[g.cur[i]] || !isLoose(StateInfo.item[g.cur[i]]) || reclaimFailed.contains(i)) continue;
+                    long d = Math.abs(g.xOf(i) - x) + Math.abs(g.yOf(i) - y) * 2L + Math.abs(g.zOf(i) - z);
+                    if (d < bd && d <= 48) { bd = d; best = i; }
+                }
+                if (best >= 0) {
+                    boolean ok;
+                    noScaffoldNav = true;
+                    try { ok = removeScaffold(best); } finally { noScaffoldNav = false; }
+                    if (ok) got++; else reclaimFailed.add(best);
+                }
+            }
+        } finally { activity = old; }
+        reclaimed += got;
+        if (got > 0) { lastCollect = 0; collectDrops(); }
+        return got > 0;
+    }
+    final it.unimi.dsi.fastutil.ints.IntOpenHashSet reclaimFailed = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+
+    /** Would the bot, with the block in cell gone, have no way back to the chests from where it stands? */
+    boolean cutsOff(int cell) {
+        char was = g.cur[cell];
+        g.cur[cell] = 0;
+        boolean usableWas = witnessUsable, learnWas = witnessLearn;
+        witnessUsable = false; witnessLearn = false;
+        try { return !wayOut(cx(), cy(), cz()); }
+        finally { witnessUsable = usableWas; witnessLearn = learnWas; g.cur[cell] = was; }
+    }
+
+    boolean collectDrops() {
+        if (depot || NO_COLLECT || ticks - lastCollect < 100 || !rope.isEmpty() || !c.onGround()) return false;
+        boolean wantLoose = looseCarried() < 16 && !looseInStock(), wantTower = count(towerItem) < 8 && inDepot(towerItem) == 0;
+        if (!wantLoose && !wantTower) return false;
+        lastCollect = ticks;
+        String old = enter("collect");
+        int before = looseCarried() + count(towerItem);
+        try {
+            for (int round = 0; round < 8; round++) {
+                int[] li = c.lyingItems(COLLECT_R);
+                int best = -1;
+                double bd = Double.MAX_VALUE;
+                for (int k = 0; k + 4 < li.length; k += 5) {
+                    int it = li[k + 3];
+                    if (!((wantLoose && isLoose(it)) || (wantTower && it == towerItem))) continue;
+                    int x = li[k], y = li[k + 1], z = li[k + 2];
+                    if (!g.in(x, y, z) || (cx() == x && cy() == y && cz() == z)) continue;
+                    int key = g.idx(x, y, z);
+                    if (ticks - collectFailed.getOrDefault(key, Long.MIN_VALUE / 2) < 1200) continue;
+                    double dx = x + 0.5 - c.x(), dy = y - c.y(), dz = z + 0.5 - c.z();
+                    double d = dx * dx + dy * dy * 4 + dz * dz;
+                    if (d < bd) { bd = d; best = k; }
+                }
+                if (best < 0) break;
+                int x = li[best], y = li[best + 1], z = li[best + 2];
+                int had = looseCarried() + count(towerItem);
+                boolean ok;
+                noScaffoldNav = true;
+                try { ok = search(x, y, z, 20000) && travel(); } finally { noScaffoldNav = false; }
+                for (int w = 0; w < 3; w++) tick();
+                collectWalks++;
+                if (!ok || looseCarried() + count(towerItem) <= had) collectFailed.put(g.idx(x, y, z), ticks);
+            }
+        } finally { activity = old; }
+        int got = looseCarried() + count(towerItem) - before;
+        if (got > 0) { collected += got; checkScaffold(); }
+        return got > 0;
+    }
+
     /** Goes to the chests and loads up for the cells still to do, lowest layers first. */
     void restock(int fromLayer) {
         restocking = true;
@@ -73,6 +247,15 @@ abstract class Supplies extends Scaffolds {
         need.merge(towerItem, wantTower, Integer::sum);
         if (count(towerItem) < 16) towerTrips++;
         int reserved = (wantLoose + 63) / 64 + (wantTower + 63) / 64;
+        // (client mod sites) the loose block in use is running out in the containers: take the next kind along
+        if (looseStates.length > 1 && count(scaffoldItem) + inDepot(scaffoldItem) < wantLoose)
+            for (int st : looseStates) {
+                int it = StateInfo.item[st];
+                if (it == scaffoldItem || inDepot(it) == 0) continue;
+                need.merge(it, wantLoose, Integer::sum);
+                reserved += (wantLoose + 63) / 64;
+                break;
+            }
         // (what was put off is fetched when its time comes, at the end; until then it would only fill the inventory)
         for (int cell : deferred) {
             if (!mainDone || !needs(cell) || slotsUsed >= 16) continue;
@@ -260,6 +443,9 @@ abstract class Supplies extends Scaffolds {
                     s.count = inSlot.isEmpty() || inSlot.getItem() != s.item ? 0 : inSlot.getCount();
                     continue;
                 }
+                // (registered containers, where the loose blocks may lie in the last container visited) build material
+                // does not take the slots still wanted for temporary blocks
+                if (!depot && s.item != mustFetch && !isLoose(s.item) && s.item != towerItem && freeSlots() <= tempSlotsWanted(need)) { if (j == k) s.count = -s.count - 1; continue; }
                 int before = count(s.item);
                 if (freeSlots() == 0 && order.indexOf(s.item) < 8) {
                     // no room for something urgent: the least urgent stack carried goes back into this chest
@@ -276,6 +462,7 @@ abstract class Supplies extends Scaffolds {
                         if (menuSlot < c.menuSize()) { c.clickSlot(menuSlot, 0, SlotClick.QUICK_MOVE); tick(); deposited = true; }
                     }
                 }
+                if (SWAP_IN && !depot && freeSlots() == 0 && (isLoose(s.item) || s.item == towerItem) && swapIn(s, need)) { deposited = true; swapsIn++; continue; }
                 c.clickSlot(s.slot, 0, SlotClick.QUICK_MOVE);
                 tick();
                 s.count = c.menuSlot(s.slot).getCount();

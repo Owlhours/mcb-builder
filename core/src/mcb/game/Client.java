@@ -58,6 +58,8 @@ public interface Client {
     /** Slots of the open screen (a double chest: 54 of its own, then the 36 of the player's inventory). */
     int menuSize();
     Stack menuSlot(int slot);
+    /** What the open screen's cursor holds (picked up with a click). */
+    default Stack cursor() { return new Stack(mcb.build.ItemInfo.AIR, 0); }
     /** What kind of screen is open, for log messages. */
     String menuName();
     /** The block face under the crosshair as of the last tick (null if none within reach). */
@@ -93,6 +95,9 @@ public interface Client {
     // ---------------------------------------------------------------- a real connection
     /** True while it is worth waiting another tick for the server to answer (the w-th wait). In process: never. */
     default boolean waitingForServer(int w) { return false; }
+    /** Items lying on the ground within r blocks of the player, as {x, y, z, item, count} per item entity (x, y, z the
+     *  cell it lies in). Empty where broken blocks drop nothing, or where this client cannot see them. */
+    default int[] lyingItems(double r) { return new int[0]; }
     /** What the bot is doing, for a status display. */
     default void note(String what) { }
 }

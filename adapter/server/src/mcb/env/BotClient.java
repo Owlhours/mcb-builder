@@ -188,6 +188,17 @@ public final class BotClient implements mcb.game.Client {
     @Override public int[] changes() { return changes; }
     @Override public void clearChanges() { nChanges = 0; }
 
+    @Override public int[] lyingItems(double r) {
+        var list = player.level().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, player.getBoundingBox().inflate(r), e -> e.isAlive() && e.onGround());
+        int[] out = new int[list.size() * 5];
+        int k = 0;
+        for (var e : list) {
+            net.minecraft.core.BlockPos p = e.blockPosition();
+            out[k++] = p.getX(); out[k++] = p.getY(); out[k++] = p.getZ();
+            out[k++] = mcb.mc.BlockFacts.itemId(e.getItem().getItem()); out[k++] = e.getItem().getCount();
+        }
+        return out;
+    }
     @Override public mcb.game.Stack inventorySlot(int i) { return stack(player.getInventory().getItem(i)); } // 0-8 hotbar, 9-35 main
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }
     @Override public boolean screenOpen() { return inventoryScreen || openContainerId >= 0; }
@@ -195,6 +206,7 @@ public final class BotClient implements mcb.game.Client {
     public AbstractContainerMenu menu() { return player.containerMenu; }
     @Override public int menuSize() { return player.containerMenu.slots.size(); }
     @Override public mcb.game.Stack menuSlot(int slot) { return stack(player.containerMenu.getSlot(slot).getItem()); }
+    @Override public mcb.game.Stack cursor() { return stack(player.containerMenu.getCarried()); }
     @Override public String menuName() { return player.containerMenu.getClass().getSimpleName(); }
     /** The block face under the crosshair as of the last tick's pick (null if none within reach). */
     @Override public mcb.game.Hit lastHit() { return hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK ? mcb.mc.Convert.hit(b) : null; }
