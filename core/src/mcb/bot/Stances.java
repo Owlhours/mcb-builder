@@ -37,7 +37,7 @@ abstract class Stances extends Placing {
         try {
             // 0. on top of the block below the cell itself, placing underfoot with a jump
             if (!breaking && selfPlaceable(x, y, z, sp) && !badStand.contains(g.idx(x, y, z)) && Math.abs(cx() - x) + Math.abs(cz() - z) <= 3 && cy() >= y - 1
-                && route(x, y, z, 600)) {
+                && (depot || !MINE_BUDGET || selfWayDown(x, y, z)) && route(x, y, z, 600)) {
                 best = new Stance(); best.x = x; best.y = y; best.z = z; best.cost = nav.goalCost;
                 nSelf++;
                 return best;

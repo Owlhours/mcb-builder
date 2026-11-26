@@ -343,12 +343,30 @@ abstract class Placing extends Moves {
         return false;
     }
 
+    /** MINE_BUDGET (client sites): the bot that puts the block of cell (x,y,z) under its own feet stands on top of it -
+     *  on a column of the build it has raised that way, perhaps with no way down but breaking the column (pillars: the
+     *  column tops at the roof, the ropes taken down, the bot dug down through nine blocks of quartz with two to spare,
+     *  three times). Only with a way back to the chests from up there, or one that breaks no more than is spare. */
+    boolean selfWayDown(int x, int y, int z) {
+        int ti = g.idx(x, y, z);
+        char was = g.cur[ti];
+        g.cur[ti] = g.tgt[ti];
+        boolean usableWas = witnessUsable;
+        witnessUsable = exitValid && !exitCells.contains(ti);
+        boolean open;
+        try { open = wayOut(x, y + 1, z) || (wayOut(x, y + 1, z, true) && !wayOutOver); }
+        finally { witnessUsable = usableWas; g.cur[ti] = was; }
+        if (!open) selfDeclined++;
+        return open;
+    }
+
     /** The bot stands in the cell: jump and place the block underfoot, if the block can be placed looking straight down. */
     boolean selfPlace(int x, int y, int z, int t, Spec sp) {
         if (!StateInfo.fullCube[sp.first] || sp.multi) return false;
         if (cy() != y || g.stand16(x, y, z) != 0 || !g.passable(x, y + 2, z)) return false;
         int below = g.get(x, y - 1, z);
         if (!Ray.fullOutline(below) || StateInfo.interactive[below] || StateInfo.replaceable[below]) return false;
+        if (!depot && MINE_BUDGET && !selfWayDown(x, y, z)) return false;
         // which way to face? (for blocks that take their direction from the player)
         float yaw = c.yaw();
         if (sp.table != null) {

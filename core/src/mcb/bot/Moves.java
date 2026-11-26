@@ -131,12 +131,14 @@ abstract class Moves extends BuildState {
             sb.append("  <- ").append(String.valueOf((Object) StackWalker.getInstance().walk(st -> st.skip(1).limit(6).map(f -> f.getMethodName()).toList())));
             log(sb.toString());
         }
+        wayOutOver = false;
         if (!ok && breaking) {
             nav.mine = this::mineTicks;
             nav.effort = 20;
             ok = nav.askLast(Nav.PFHEUR, x, y, z, ax, ay, az, 60000, this::scaffoldOk);
             nav.effort = 1;
             certainNo = !ok && nav.exhausted;
+            if (ok && MINE_BUDGET && !depot) wayOutOver = !overBudget().isEmpty();
         }
         // (a search that ran out of budget has not shown that there is no way: only "every reachable place was looked
         // at and none is the way" counts as shut in)
@@ -431,6 +433,39 @@ abstract class Moves extends BuildState {
     }
 
     java.util.HashMap<Integer, int[]> spares;
+
+    /** MINE_BUDGET (client sites; MCB_NO_MINEBUDGET turns it off): mineTicks lets each finished block of the build be
+     *  broken while its kind has something spare, but a way is planned in one go: a way down a built column broke six
+     *  blocks of a kind with two to spare (pillars). wayOut with breaking notes when its way breaks more of a kind than
+     *  is spare (wayOutOver), for Placing.selfWayDown. */
+    static final boolean MINE_BUDGET = System.getenv("MCB_NO_MINEBUDGET") == null;
+    public long selfDeclined;
+    /** (MINE_BUDGET) the last wayOut with breaking found only a way that breaks more of some kind than is spare */
+    boolean wayOutOver;
+
+    /** (MINE_BUDGET) the kinds of which the route in nav breaks more finished build blocks than are spare */
+    private java.util.HashSet<Integer> overBudget() {
+        java.util.HashMap<Integer, int[]> n = new java.util.HashMap<>();
+        java.util.HashSet<Integer> over = new java.util.HashSet<>();
+        for (int k = 1; k < nav.length; k++) {
+            if (nav.move[k] != Nav.MINE) continue;
+            int px = nav.path[k * 3 - 3], py = nav.path[k * 3 - 2], pz = nav.path[k * 3 - 1];
+            int x = nav.path[k * 3], y = nav.path[k * 3 + 1], z = nav.path[k * 3 + 2];
+            if (x == px && z == pz) {
+                int yy = g.stand16(px, py, pz) > 0 && !g.passable(px, py, pz) ? py : py - 1;
+                countBuilt(n, over, px, yy, pz);
+            } else for (int yy = y; yy <= y + 1; yy++) if (!g.passable(x, yy, z)) countBuilt(n, over, x, yy, z);
+        }
+        return over;
+    }
+
+    private void countBuilt(java.util.HashMap<Integer, int[]> n, java.util.HashSet<Integer> over, int x, int y, int z) {
+        if (!g.in(x, y, z)) return;
+        int w = g.get(x, y, z), tg = g.tgt[g.idx(x, y, z)];
+        if (w == 0 || tg == 0 || StateInfo.item[tg] != StateInfo.item[w]) return;
+        int it = StateInfo.item[w];
+        if (++n.computeIfAbsent(it, q -> new int[1])[0] > spare(it)) over.add(it);
+    }
 
     /** How many more blocks of this kind the bot may break (and replace from the reserve in the chests). */
     int spare(int it) {

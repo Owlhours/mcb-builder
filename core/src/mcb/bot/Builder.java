@@ -751,8 +751,25 @@ public final class Builder extends Supplies {
         return h * 31 + (count(StateInfo.item[g.tgt[i]]) > 0 ? 1 : 0);
     }
 
+    /** RETRY_SCAF (client sites; MCB_NO_RETRYSCAF turns it off): a cell skipped because the bot's own scaffolding stood
+     *  in it and would not come away then is taken up again once the clean-up has had it away. (The walk-way pieces
+     *  of a client build behind its pace can stand in cells of the build: the shortage check's glass tower ended one
+     *  glass short with nothing left standing.) */
+    static final boolean RETRY_SCAF = System.getenv("MCB_NO_RETRYSCAF") == null;
+    final IntOpenHashSet skipScaffold = new IntOpenHashSet();
+    public long scafRetried;
+
     void deferredPass(boolean traps) {
         if (timeShort()) return;
+        if (!skipScaffold.isEmpty()) {
+            for (int i : skipScaffold.toIntArray()) {
+                if (scaffold.contains(i)) continue;
+                skipScaffold.remove(i);
+                if (!skipped.get(i)) continue;
+                skipped.clear(i); skippedCells--;
+                if (needs(i)) { deferred.add(i); scafRetried++; }
+            }
+        }
         phase("deferred cells" + (traps ? " (traps accepted)" : "") + ": " + deferred.size());
         acceptTraps = traps;
         try {
@@ -1082,7 +1099,7 @@ public final class Builder extends Supplies {
         if (!sp.placeable) { skip(i, "cannot be placed by hand: " + StateInfo.descriptionId[t].replace("block.minecraft.", "")); return SKIP; }
         int w = g.cur[i];
         if (w != 0) {
-            if (scaffold.contains(i)) { long kept = keptForExit; if (!removeScaffold(i)) { if (keptForExit > kept) { deferWhy = "own way out stands in the cell"; return DEFER; } skip(i, "scaffold in the way"); return SKIP; } }
+            if (scaffold.contains(i)) { long kept = keptForExit; if (!removeScaffold(i)) { if (keptForExit > kept) { deferWhy = "own way out stands in the cell"; return DEFER; } skip(i, "scaffold in the way"); if (!depot && RETRY_SCAF) skipScaffold.add(i); return SKIP; } }
             else if (sp.multi && StateInfo.block[w] == StateInfo.block[t]) { deferWhy = "top-up failed"; return topUp(x, y, z, t, sp) ? PLACED : DEFER; }
             else if (sp.content != ItemInfo.NONE && w == sp.first) { fillPot(x, y, z, t, sp); if (matches(g.get(x, y, z), t)) return PLACED; skip(i, "pot could not be filled"); return SKIP; }
             else if (StateInfo.loose[w] == StateInfo.loose[t]) {
