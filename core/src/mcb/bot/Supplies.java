@@ -212,6 +212,72 @@ abstract class Supplies extends Scaffolds {
         return got > 0;
     }
 
+    /**
+     * (The client mod, after a death) Picks up what lies within r of (x, y, z), where the player died: everything
+     * there is its own. Walks to each item it sees, nearest first, without new temporary blocks (it carries none);
+     * if it sees none, it first walks to the ground under the spot and looks again. Gives up on an item it cannot
+     * get to, and stops after maxTicks. Returns the number of items it picked up.
+     */
+    public int pickUpAround(int x, int y, int z, double r, long maxTicks) {
+        long start = ticks;
+        int before = carriedItems();
+        String old = enter("collect");
+        noScaffoldNav = true;
+        it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap failed = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+        boolean walkedThere = false;
+        try {
+            for (int round = 0; round < 200 && ticks - start < maxTicks; round++) {
+                int[] li = c.lyingItems(96);
+                int best = -1;
+                double bd = Double.MAX_VALUE;
+                for (int k = 0; k + 4 < li.length; k += 5) {
+                    int ix = li[k], iy = li[k + 1], iz = li[k + 2];
+                    double sx = ix - x, sy = iy - y, sz = iz - z;
+                    if (sx * sx + sy * sy + sz * sz > r * r) continue;
+                    // (one cell outside the grid: picked up from the edge cell beside it - the reach is a block)
+                    int jx = Math.max(g.x0, Math.min(g.x0 + g.nx - 1, ix)), jz = Math.max(g.z0, Math.min(g.z0 + g.nz - 1, iz));
+                    if (Math.abs(jx - ix) > 1 || Math.abs(jz - iz) > 1 || !g.in(jx, iy, jz) || failed.get(g.idx(jx, iy, jz)) >= 2) continue;
+                    li[k] = jx; li[k + 2] = jz; ix = jx; iz = jz;
+                    double dx = ix + 0.5 - c.x(), dy = iy - c.y(), dz = iz + 0.5 - c.z();
+                    double d = dx * dx + dy * dy * 4 + dz * dz;
+                    if (d < bd) { bd = d; best = k; }
+                }
+                if (best < 0) {
+                    if (walkedThere) break;
+                    walkedThere = true;
+                    int gy = groundUnder(x, y, z);
+                    if (gy != Integer.MIN_VALUE && !(cx() == x && cy() == gy && cz() == z) && search(x, gy, z, 200000)) travel();
+                    for (int w = 0; w < 10; w++) tick();
+                    continue;
+                }
+                int ix = li[best], iy = li[best + 1], iz = li[best + 2];
+                int had = carriedItems();
+                boolean ok = (cx() == ix && cy() == iy && cz() == iz) || (search(ix, iy, iz, 100000) && travel());
+                for (int w = 0; w < 12 && ok && carriedItems() <= had; w++) tick();   // (an item can be picked up only after a moment)
+                collectWalks++;
+                if (!ok || carriedItems() <= had) failed.addTo(g.idx(ix, iy, iz), ok ? 1 : 2);
+            }
+        } finally { noScaffoldNav = false; activity = old; }
+        int got = Math.max(0, carriedItems() - before);
+        collected += got;
+        return got;
+    }
+
+    /** The first cell at or below (x, y, z) the bot could stand in: two free cells over a solid one. */
+    int groundUnder(int x, int y, int z) {
+        for (int yy = Math.min(y, g.y0 + g.ny - 2); yy > g.y0; yy--) {
+            if (!g.in(x, yy, z)) return Integer.MIN_VALUE;
+            if (g.get(x, yy, z) == 0 && g.get(x, yy + 1, z) == 0 && g.get(x, yy - 1, z) != 0) return yy;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    int carriedItems() {
+        int n = 0;
+        for (int i = 0; i < 36; i++) n += c.inventorySlot(i).getCount();
+        return n;
+    }
+
     /** Goes to the chests and loads up for the cells still to do, lowest layers first. */
     void restock(int fromLayer) {
         restocking = true;

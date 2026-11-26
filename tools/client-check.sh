@@ -9,9 +9,11 @@
 #   tools/client-check.sh a.mcb b.mcb ...  normalised builds as well (the harness's corpus format)
 #   J=4 tools/client-check.sh ...          worker processes (default: the number of cores, at most 8)
 #
-# Then it checks two things the old client did wrong: a floating build (a file whose bottom layers are empty) must
-# land at its height above the file's origin (mcb.headless.ClientFloatCheck); and a bot that runs out of temporary
-# blocks must ask its owner for more, and finish once given them (mcb.headless.ClientShortageCheck).
+# Then, whether the rows differ or not, it checks three things the old client did wrong: a floating build (a file
+# whose bottom layers are empty) must land at its height above the file's origin (mcb.headless.ClientFloatCheck); a
+# bot that runs out of temporary blocks must ask its owner for more, and finish once given them
+# (mcb.headless.ClientShortageCheck); a build started again after a death must first pick up what the player dropped
+# (mcb.headless.ClientDeathCheck).
 #
 # The old side is the old client planner (client/src/mcb/{bot,build,schem} at 0ff6f68, with one mechanical change:
 # its status field "c.note = x" became the call "c.note(x)") behind the headless runner and the server-side body as
@@ -68,11 +70,17 @@ n=$(wc -l < "$W/jobs")
 if diff "$W/old.rows" "$W/new.rows" > "$W/diff.txt"; then
     echo "client-check: PASS, the shared planner in client mode played the old client planner's course on $n of $n builds"
 else
-    echo "client-check: FAIL (< old client planner, > shared planner):"; cat "$W/diff.txt"; exit 1
+    echo "client-check: FAIL (< old client planner, > shared planner):"; cat "$W/diff.txt"; ROWS_DIFFER=1
 fi
+# (the checks below run whether the rows differ or not: each reports on its own)
+FAILED=0
 # ---- and the client's placement of a floating build (empty bottom layers kept, so it lands where the file says)
 d=$(mktemp -d "$W/new/float.XXXXXX")
-(cd "$d" && java -Xmx3g -XX:+UseSerialGC -cp "$W/new/classes:$SERVER_CP" mcb.headless.ClientFloatCheck 2> /dev/null | grep '^float check') || { echo "client-check: the floating build check FAILED"; exit 1; }
+(cd "$d" && java -Xmx3g -XX:+UseSerialGC -cp "$W/new/classes:$SERVER_CP" mcb.headless.ClientFloatCheck 2> /dev/null | grep '^float check') || { echo "client-check: the floating build check FAILED"; FAILED=1; }
 # ---- and the client running out of temporary blocks: it asks the owner, and finishes once given more
 d=$(mktemp -d "$W/new/short.XXXXXX")
-(cd "$d" && java -Xmx3g -XX:+UseSerialGC -cp "$W/new/classes:$SERVER_CP" mcb.headless.ClientShortageCheck 2> /dev/null | grep '^shortage check') || { echo "client-check: the shortage check FAILED"; exit 1; }
+(cd "$d" && java -Xmx3g -XX:+UseSerialGC -cp "$W/new/classes:$SERVER_CP" mcb.headless.ClientShortageCheck 2> /dev/null | grep '^shortage check') || { echo "client-check: the shortage check FAILED"; FAILED=1; }
+# ---- and a start after a death: what was dropped where the player died is picked up before the start check
+d=$(mktemp -d "$W/new/death.XXXXXX")
+(cd "$d" && java -Xmx3g -XX:+UseSerialGC -cp "$W/new/classes:$SERVER_CP" mcb.headless.ClientDeathCheck 2> /dev/null | grep '^death check') || { echo "client-check: the death check FAILED"; FAILED=1; }
+[ -z "${ROWS_DIFFER:-}" ] && [ "$FAILED" = 0 ] || exit 1

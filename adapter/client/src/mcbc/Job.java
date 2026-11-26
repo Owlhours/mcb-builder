@@ -60,6 +60,11 @@ public final class Job {
      *  {@link Config#autoResumeAfterDeath}. */
     boolean waitingAfterDeath;
     int deaths, ticksSinceRespawn;
+    /** Where the player last stood alive in this run (the game thread writes it every tick), and - for a run started
+     *  again after a death - where the player died and when: what it dropped there is picked up first. */
+    double aliveX = Double.NaN, aliveY, aliveZ;
+    int[] diedAt;
+    long diedMs, deathMs;
 
     volatile State state = State.NEW;
     LocalClient client;
@@ -344,6 +349,7 @@ public final class Job {
         if (mc.player != null && mc.level != null && client != null && mc.player != client.player
                 && mc.level.dimension() == dimension && respawned(mc.level, waitingAfterDeath, client.player.isDeadOrDying())) { afterDeath(); return; }
         if (mc.player == null || mc.level == null || (client != null && mc.player != client.player)) { endText = "stopped: left the world"; stop("left the world"); return; }
+        if (!mc.player.isDeadOrDying()) { aliveX = mc.player.getX(); aliveY = mc.player.getY(); aliveZ = mc.player.getZ(); }
         if (finished) { finishOnGameThread(); return; }
         if (state == State.PAUSED) {
             boolean noScreen = mc.gui.screen() == null;
@@ -454,14 +460,16 @@ public final class Job {
      * planning for a body that no longer exists - and the job waits, paused. On /mcbc resume (or by itself with
      * {@link Config#autoResumeAfterDeath}, once the new player is healthy and nothing hostile is near) the build
      * starts again as a fresh run at the same place: it reads the site and the containers again and builds what is
-     * still missing, as a second /mcbc build does after a reconnect. What the player dropped is not picked up; if
-     * the containers now run short, the run says so, as at any start.
+     * still missing, as a second /mcbc build does after a reconnect. It first goes back to where the player died and
+     * picks up what it dropped there (while that is still lying about); if it is short even then, the run says so,
+     * as at any start.
      */
     private void afterDeath() {
         if (!waitingAfterDeath) {
             waitingAfterDeath = true;
             deaths++;
             ticksSinceRespawn = 0;
+            deathMs = System.currentTimeMillis();
             if (client != null) {
                 client.stopAsked = true;
                 if (thread != null && thread.isAlive()) {
@@ -492,6 +500,7 @@ public final class Job {
         if (next.layoutProblem != null) { Driver.say("cannot start again: " + next.layoutProblem); return; }
         if (next.plan().unloadedChunks > 0) { Driver.say("cannot start again yet: parts of the site are not loaded; come closer, then /mcbc resume"); return; }
         next.deaths = deaths;
+        if (!Double.isNaN(aliveX)) { next.diedAt = new int[] { (int) Math.floor(aliveX), (int) Math.floor(aliveY), (int) Math.floor(aliveZ) }; next.diedMs = deathMs; }
         Compat.meteorOn(meteorSwitchedOff);   // (the new run switches them off again, and back on at its end)
         endText = "ended by a death; started again";
         state = State.DONE;
@@ -544,10 +553,19 @@ public final class Job {
         // the containers: read what is in them
         Site site0 = new Site(target, ox, oy, oz, carried());
         addPlaceholders(site0);
+        Builder reader = null;
+        // started again after a death: first what the player dropped where it died (items vanish after 5 minutes)
+        if (diedAt != null && System.currentTimeMillis() - diedMs < 280_000) {
+            phase = "picking up what was dropped at the death";
+            reader = new Builder(client, grid, site0, oracle, Rules.client(Config.maxFall16));
+            reader.maxTicks = Long.MAX_VALUE;
+            int got = reader.pickUpAround(diedAt[0], diedAt[1], diedAt[2], 12, Math.max(200, (280_000 - (System.currentTimeMillis() - diedMs)) / 50));
+            McbcMod.event("after the death: picked up " + got + " items near " + diedAt[0] + " " + diedAt[1] + " " + diedAt[2]);
+            if (got > 0) Driver.say("picked up " + got + " of the items dropped at the death");
+        }
         if (!containers.isEmpty()) {
             phase = "reading the supply containers";
-            Builder reader = new Builder(client, grid, site0, oracle, Rules.client(Config.maxFall16));
-            reader.maxTicks = Long.MAX_VALUE;
+            if (reader == null) { reader = new Builder(client, grid, site0, oracle, Rules.client(Config.maxFall16)); reader.maxTicks = Long.MAX_VALUE; }
             reader.survey();
             for (String f : reader.surveyFailures) Driver.say("supply container " + f);
         }

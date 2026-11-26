@@ -60,6 +60,11 @@ public final class ClientRun {
 
     /** (checks) Temporary blocks and scaffolding put in the chests instead of the usual plenty; -1: the usual. */
     public static int looseSupply = -1, scaffoldingSupply = -1;
+    /** (checks) The share of the build material put in the chests (1: all of it and the usual extra). */
+    public static double materialShare = 1;
+    /** (checks) Called with the bot and the container reader before the containers are read (the reader can move
+     *  the bot: as mcbc.Job does after a death, to pick up what lies about). */
+    public static java.util.function.BiConsumer<BotClient, Builder> beforeSurvey;
     /** (checks) The owner, asked when the bot is out of an item (Builder.shortage): true when it says there is more
      *  now. Null: an owner who never answers (the planner goes on as it would without one). */
     public static java.util.function.BiPredicate<BotClient, Integer> owner;
@@ -138,6 +143,7 @@ public final class ClientRun {
         }
         Builder reader = ClientPlanner.builder(client, grid, site0, oracle, maxFall16);
         reader.maxTicks = Long.MAX_VALUE;
+        if (beforeSurvey != null) beforeSurvey.accept(client, reader);
         reader.survey();
         out.surveyFailures = reader.surveyFailures.size();
         if (System.getenv("MCB_CLIENTRUN_DEBUG") != null) for (String f : reader.surveyFailures) System.out.println("SURVEY " + f + " (bot at " + client.x() + "," + client.y() + "," + client.z() + ")");
@@ -191,7 +197,7 @@ public final class ClientRun {
         List<ItemStack> stacks = new ArrayList<>();
         addStacks(stacks, mcb.mc.BlockFacts.item(dry.scaffoldItem), scaffoldCount);
         addStacks(stacks, Items.SCAFFOLDING, towerCount);
-        for (Map.Entry<Integer, Integer> e : need.entrySet()) { int n = e.getValue(); addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(4, n / 20)); }
+        for (Map.Entry<Integer, Integer> e : need.entrySet()) { int n = e.getValue(); addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), (int) Math.round((n + Math.max(4, n / 20)) * materialShare)); }
         int perChest = 45, perStack = perChest * STACK_HEIGHT;
         int chestStacks = Math.max(1, (stacks.size() + perStack - 1) / perStack);
         int depotCols = Math.max(3, Math.min(24, (target.sx + 1) / 2));
