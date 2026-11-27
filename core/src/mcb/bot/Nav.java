@@ -296,7 +296,8 @@ public final class Nav {
      *  F_HANG; F_SCAF), the landing level of the column (landVal) and the mining time (mineVal). */
     private short[] foot;
     private int[] landVal, mineVal;
-    private static final int K_S16 = 1, K_HANG = 1 << 6, F_HANG = 1 << 7, K_SCAF = 1 << 8, F_SCAF = 1 << 9, K_LAND = 1 << 10, K_MINE = 1 << 11;
+    private static final int K_S16 = 1, K_HANG = 1 << 6, F_HANG = 1 << 7, K_SCAF = 1 << 8, F_SCAF = 1 << 9, K_LAND = 1 << 10, K_MINE = 1 << 11,
+        K_DOOR = 1 << 12, F_DOOR = 1 << 13;
 
     /** The memo cell of (x,y,z) for this search, or -1 (not remembered) outside the grid. Answers for cells at the
      *  grid's edges also read what lies outside it (Grid.outside: the client's real world): the planner and the game
@@ -339,6 +340,20 @@ public final class Nav {
         return r;
     }
     private boolean isScaffold0(int x, int y, int z) { return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z)) && !g.isTower(x, y, z); }
+
+    /** Nothing at feet or head height of column (x,z) from level y (cells y, y+1) that doorway() would look at: no
+     *  door edges, no closed gate. */
+    private boolean doorFree(int x, int y, int z) {
+        int i = memoCell(x, y, z);
+        if (i < 0) return doorFree0(x, y, z);
+        int v = foot[i];
+        if ((v & K_DOOR) == 0) { v |= K_DOOR | (doorFree0(x, y, z) ? 0 : F_DOOR); foot[i] = (short) v; }
+        return (v & F_DOOR) == 0;
+    }
+    private boolean doorFree0(int x, int y, int z) {
+        int a = g.get(x, y, z), b = g.get(x, y + 1, z);
+        return StateInfo.doorEdges[a] == 0 && StateInfo.doorEdges[b] == 0 && !StateInfo.closedGate[a] && !StateInfo.closedGate[b];
+    }
 
     /** The mine rule's time for (x,y,z): the rule is asked once per cell and search (it may not change in a search). */
     private int mineAt(int x, int y, int z) {
@@ -699,6 +714,15 @@ public final class Nav {
      * 0 nothing, 1 a door leaf or closed gate that can be opened by hand, -1 one that cannot.
      */
     private int doorway(int x, int y, int z, int d, int nx, int nz) {
+        // (the usual case, remembered per cell and search: no door or gate in either column)
+        if (footOn && doorFree(x, y, z) && doorFree(nx, y, nz)) {
+            if (FOOT_CHECK && doorway0(x, y, z, d, nx, nz) != 0) throw new IllegalStateException("footing memo: doorway " + x + "," + y + "," + z);
+            return 0;
+        }
+        return doorway0(x, y, z, d, nx, nz);
+    }
+
+    private int doorway0(int x, int y, int z, int d, int nx, int nz) {
         int r = 0;
         for (int k = 0; k < 4; k++) {
             int s = k < 2 ? g.get(x, y + k, z) : g.get(nx, y + k - 2, nz);
