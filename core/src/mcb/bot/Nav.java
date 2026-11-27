@@ -284,9 +284,8 @@ public final class Nav {
 
     // ------------------------------------------------------------------ footing, remembered for one search
     /** The route search asks the same cells' footing (Grid.stand16, Grid.hang) many times over: from every neighbour
-     *  and in every drop scan. Within one search the grid stands still, so each answer is worked out once per search
-     *  (only for cells whose column, from one below to two above, lies in the grid: what is outside may be the real
-     *  world, read live). MCB_NO_FOOTMEMO turns it off; MCB_FOOTMEMO_CHECK compares every remembered answer. */
+     *  and in every drop scan. Within one search the grid stands still, so each answer is worked out once per cell of
+     *  the grid and search. MCB_NO_FOOTMEMO turns it off; MCB_FOOTMEMO_CHECK compares every remembered answer. */
     static final boolean FOOT_MEMO = System.getenv("MCB_NO_FOOTMEMO") == null, FOOT_CHECK = System.getenv("MCB_FOOTMEMO_CHECK") != null;
     /** (tests) this Nav without the footing memo */
     boolean footMemoOff;
@@ -299,10 +298,11 @@ public final class Nav {
     private int[] landVal, mineVal;
     private static final int K_S16 = 1, K_HANG = 1 << 6, F_HANG = 1 << 7, K_SCAF = 1 << 8, F_SCAF = 1 << 9, K_LAND = 1 << 10, K_MINE = 1 << 11;
 
-    /** The memo cell of (x,y,z) for this search, or -1 where answers are not remembered: outside the grid, and where
-     *  the column from one below to two above leaves the grid (what lies outside may be the real world, read live). */
+    /** The memo cell of (x,y,z) for this search, or -1 (not remembered) outside the grid. Answers for cells at the
+     *  grid's edges also read what lies outside it (Grid.outside: the client's real world): the planner and the game
+     *  take turns (the client mod's Job, the headless runs), so that does not change during a search either. */
     private int memoCell(int x, int y, int z) {
-        if (!footOn || y - 1 < g.y0 || y + 2 >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz) return -1;
+        if (!footOn || y < g.y0 || y >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz) return -1;
         int i = g.idx(x, y, z);
         if (footStamp[i] != footEpoch) { footStamp[i] = footEpoch; foot[i] = 0; }
         return i;
@@ -354,8 +354,7 @@ public final class Nav {
     /** What the column (x, z) holds from level ty down: (level << 2) | kind, the first level with a floor to stand
      *  on (L_STAND), else a ladder to hang on (L_HANG), else something solid (L_SOLID); L_NONE (level y0 - 1) if
      *  none down to the bottom of the grid. Tested in that order at each level, as the scans in the search do. All
-     *  levels above the one found have the same answer: remembered for the search (only levels where the memo holds,
-     *  and on a grid with the real world outside it only a column whose every level asked lies there). */
+     *  levels above the one found have the same answer: remembered for the search. */
     static final int L_NONE = 0, L_STAND = 1, L_HANG = 2, L_SOLID = 3;
 
     private int landing(int x, int ty, int z) {
@@ -365,8 +364,7 @@ public final class Nav {
         for (; ty >= g.y0; ty--) {
             if (memo) {
                 int i = memoCell(x, ty, z);
-                if (i < 0) { if (g.outside != null) memo = false; }
-                else if ((foot[i] & K_LAND) != 0) { res = landVal[i]; break; }
+                if (i >= 0 && (foot[i] & K_LAND) != 0) { res = landVal[i]; break; }
             }
             if (s16(x, ty, z) >= 0) { res = (ty << 2) | L_STAND; break; }
             if (hangs(x, ty, z)) { res = (ty << 2) | L_HANG; break; }
