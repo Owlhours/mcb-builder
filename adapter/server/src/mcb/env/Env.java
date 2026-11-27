@@ -99,6 +99,7 @@ public final class Env {
         }
         boolean idle = skipIdleWorld && forceFull <= 0 && worldIdle();
         if (!idle) {
+            hoppersKnown = false;
             if (forceFull > 0) forceFull--;
             sinceFull = 0;
             fullTicks++;
@@ -107,18 +108,98 @@ public final class Env {
             if (forceFull == 0 && scheduledWork()) forceFull = 1;
             return;
         }
-        if (++sinceFull >= 20) { sinceFull = 0; fullTicks++; tickServer(); if (scheduledWork()) forceFull = 1; return; }
+        if (++sinceFull >= 20) { sinceFull = 0; fullTicks++; hoppersKnown = false; tickServer(); if (scheduledWork()) forceFull = 1; return; }
         idleTicks++;
         level.tickNonPassenger(player);
         if (!blockEntityTickers.isEmpty()) {
             // furnaces, hoppers and the like get their tick as usual; if one of them sets something going, full ticks resume
-            level.tickBlockEntities();
+            tickBlockEntitiesIdle();
             if (scheduledWork()) forceFull = 1;
         }
         serverTicks++;
     }
     private int sinceFull;
     private boolean pinned;
+
+    /*
+     * Inert hoppers. A build with many hoppers (one corpus build ends with ~10,000 block entity tickers) spends most
+     * of its wall time in their ticks: each tick every hopper looks at the container above it, slot by slot. In an
+     * idle tick (no entity but the player, hence no item entity, and no pending block work) a hopper whose own five
+     * slots are empty, whose cooldown is 0 and whose source above holds nothing does nothing in its tick except
+     * count its cooldown down and back to 0 and note the game time; the noted time is only ever compared when an
+     * item moves into it from another hopper, which cannot happen while every hopper is like that. So while ALL
+     * hoppers are inert, an idle tick ticks every other block entity exactly as Level.tickBlockEntities does and
+     * leaves the hoppers out. The finding is kept until anything can have changed it: any tick that is not idle
+     * (and any full tick: it can load chunks and register new tickers), any action of the bot, any administrative change.
+     * Anything unexpected (no access to the fields, a hopper block entity missing, a loot table) falls back to
+     * the vanilla loop. Full ticks are never changed. Headless only (not in live mode).
+     */
+    private boolean hoppersKnown, hoppersInert;
+    private final java.util.ArrayList<net.minecraft.world.level.block.entity.TickingBlockEntity> otherTickers = new java.util.ArrayList<>();
+    /** Idle ticks in which inert hoppers were left out; finds of the hopper scan. */
+    public long hopperSkipTicks, hopperScans;
+    private static final java.lang.invoke.VarHandle HOPPER_COOLDOWN = varHandle(net.minecraft.world.level.block.entity.HopperBlockEntity.class, "cooldownTime", int.class);
+    private static final java.lang.invoke.VarHandle TICKING_BLOCK_ENTITIES = varHandle(net.minecraft.world.level.Level.class, "tickingBlockEntities", boolean.class);
+    private static java.lang.invoke.VarHandle varHandle(Class<?> c, String name, Class<?> type) {
+        try { return MethodHandles.privateLookupIn(c, MethodHandles.lookup()).findVarHandle(c, name, type); }
+        catch (ReflectiveOperationException | RuntimeException e) { return null; }
+    }
+
+    private void tickBlockEntitiesIdle() {
+        if (!hoppersKnown) { hoppersInert = scanHoppers(); hoppersKnown = true; }
+        if (!hoppersInert || !level.tickRateManager().runsNormally()) { level.tickBlockEntities(); return; }
+        hopperSkipTicks++;
+        TICKING_BLOCK_ENTITIES.set((net.minecraft.world.level.Level) level, true);
+        try {
+            // Level.tickBlockEntities without the hoppers (nothing is pending in an idle tick; tickers that were
+            // removed meanwhile are skipped here and taken out of the level's list by its next full tick)
+            for (int i = 0, n = otherTickers.size(); i < n; i++) {
+                net.minecraft.world.level.block.entity.TickingBlockEntity t = otherTickers.get(i);
+                if (!t.isRemoved() && level.shouldTickBlocksAt(t.getPos())) t.tick();
+            }
+        } finally {
+            TICKING_BLOCK_ENTITIES.set((net.minecraft.world.level.Level) level, false);
+        }
+    }
+
+    /** True if there are hoppers and every one is inert (see above); fills {@link #otherTickers} in list order. */
+    private boolean scanHoppers() {
+        hopperScans++;
+        otherTickers.clear();
+        if (HOPPER_COOLDOWN == null || TICKING_BLOCK_ENTITIES == null || !pendingBlockEntityTickers.isEmpty()) return false;
+        int hoppers = 0;
+        for (Object o : blockEntityTickers) {
+            net.minecraft.world.level.block.entity.TickingBlockEntity t = (net.minecraft.world.level.block.entity.TickingBlockEntity) o;
+            if (t.isRemoved()) continue;
+            if (!"minecraft:hopper".equals(t.getType())) { otherTickers.add(t); continue; }
+            net.minecraft.core.BlockPos pos = t.getPos();
+            if (!(existing(pos) instanceof net.minecraft.world.level.block.entity.HopperBlockEntity h)) return false;
+            if (h.getLootTable() != null || !h.isEmpty() || (int) HOPPER_COOLDOWN.get(h) != 0) return false;
+            if (!holdsNothing(pos.above(), true)) return false;
+            hoppers++;
+        }
+        return hoppers > 0;
+    }
+
+    /** The block entity at pos if it exists (never creates one). */
+    private net.minecraft.world.level.block.entity.BlockEntity existing(net.minecraft.core.BlockPos pos) {
+        return level.getChunkAt(pos).getBlockEntity(pos, net.minecraft.world.level.chunk.LevelChunk.EntityCreationType.CHECK);
+    }
+
+    /** No items a hopper below could take from pos: no container there, or an empty one (both halves of a chest). */
+    private boolean holdsNothing(net.minecraft.core.BlockPos pos, boolean neighbours) {
+        net.minecraft.world.level.block.state.BlockState st = level.getBlockState(pos);
+        if (st.getBlock() instanceof net.minecraft.world.WorldlyContainerHolder) return false;
+        if (!st.hasBlockEntity()) return true;
+        net.minecraft.world.level.block.entity.BlockEntity be = existing(pos);
+        if (be == null) return false;
+        if (!(be instanceof net.minecraft.world.Container c)) return true;
+        if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity r && r.getLootTable() != null) return false;
+        if (!c.isEmpty()) return false;
+        if (neighbours) for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL)
+            if (!holdsNothing(pos.relative(d), false)) return false;
+        return true;
+    }
 
     /** Cheap per-tick test; scheduled ticks are looked at only after full ticks (nothing can schedule one in between). */
     private boolean worldIdle() {
@@ -148,7 +229,7 @@ public final class Env {
     private boolean scheduledWork() { return level.getBlockTicks().count() != 0 || level.getFluidTicks().count() != 0; }
 
     /** The client did something that can change the world (a click, a container action): run full ticks for a while. */
-    public void noteAction() { forceFull = Math.max(forceFull, 2); }
+    public void noteAction() { forceFull = Math.max(forceFull, 2); hoppersKnown = false; }
 
     private final java.util.ArrayList<long[]> pins = new java.util.ArrayList<>();
 
@@ -168,7 +249,7 @@ public final class Env {
         viewDistance = Math.max(3, radius);
         if (live == null) server.getPlayerList().setViewDistance(viewDistance);
         pinned = true;
-        forceFull = Math.max(forceFull, 40);
+        forceFull = Math.max(forceFull, 40); hoppersKnown = false;
         return true;
     }
 
@@ -176,7 +257,7 @@ public final class Env {
         for (long[] p : pins) level.setChunkForced((int) p[0], (int) p[1], false);
         pins.clear();
         pinned = false;
-        forceFull = Math.max(forceFull, 20);
+        forceFull = Math.max(forceFull, 20); hoppersKnown = false;
     }
 
     public boolean pinned() { return pinned; }
@@ -222,7 +303,7 @@ public final class Env {
     int viewDistance = 3;
 
     /** Asks for complete server ticks for the next n ticks (after administrative changes to the world). */
-    public void busy(int n) { forceFull = Math.max(forceFull, n); }
+    public void busy(int n) { forceFull = Math.max(forceFull, n); hoppersKnown = false; }
 
     /** Fall damage on or off (off for the measured runs; the client mod's rules have it on). */
     public void setFallDamage(boolean on) { level.getGameRules().set(GameRules.FALL_DAMAGE, on, server); }
