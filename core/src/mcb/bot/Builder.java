@@ -256,6 +256,7 @@ public final class Builder extends Supplies {
         double ex = sx + 0.5, ey = sy + h / 16.0 + 1.62, ez = sz + 0.5;
         double r2 = (reach + 0.9) * (reach + 0.9);
         long n = 0;
+        int lastItem = -1, lastCount = 0;
         all:
         for (int z = sz - 4; z <= sz + 4; z++) for (int x = sx - 4; x <= sx + 4; x++) {
             if (!g.inBox(x, g.oy, z)) continue;
@@ -268,7 +269,10 @@ public final class Builder extends Supplies {
             if (cx * cx + cy * cy + cz * cz > r2) continue;
             int t = g.tgt[i];
             Spec sp = spec(t);
-            if (!sp.placeable || count(sp.item) == 0 || !eligible(x, z)) continue;
+            // (the cheap column test first; the carried count for the last item asked is kept: nothing ticks in here)
+            if (!sp.placeable || !eligible(x, z)) continue;
+            if (sp.item != lastItem) { lastItem = sp.item; lastCount = count(sp.item); }
+            if (lastCount == 0) continue;
             if (StateInfo.gravity[t]) { int b = g.get(x, y - 1, z); if (b == 0 || StateInfo.walkThrough[b] || StateInfo.replaceable[b]) continue; }
             if (blocked.containsKey(i) && blocked.get(i) == surroundings(i)) continue;
             if (scaffoldInColumn[col(x, z)] != 0 && looseBelow(x, y, z)) continue;

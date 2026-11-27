@@ -200,6 +200,7 @@ public final class BotClient implements mcb.game.Client {
         return out;
     }
     @Override public mcb.game.Stack inventorySlot(int i) { return stack(player.getInventory().getItem(i)); } // 0-8 hotbar, 9-35 main
+    @Override public int count(int item) { return mcb.mc.Convert.count(player.getInventory(), item); }
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }
     @Override public boolean screenOpen() { return inventoryScreen || openContainerId >= 0; }
     @Override public boolean containerOpen() { return openContainerId >= 0; }

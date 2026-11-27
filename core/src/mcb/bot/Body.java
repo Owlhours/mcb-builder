@@ -308,11 +308,7 @@ public class Body {
     protected boolean holdSneak;
 
     // ------------------------------------------------------------------ items
-    public int count(int item) {
-        int n = 0;
-        for (int i = 0; i < 36; i++) { Stack s = c.inventorySlot(i); if (!s.isEmpty() && s.getItem() == item) n += s.getCount(); }
-        return n;
-    }
+    public int count(int item) { return c.count(item); }
 
     public int freeSlots() {
         int n = 0;

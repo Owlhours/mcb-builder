@@ -50,6 +50,13 @@ public interface Client {
 
     /** Inventory slot i: 0-8 the hotbar, 9-35 the main inventory. */
     Stack inventorySlot(int i);
+    /** How many of the item (an id, see {@link mcb.build.ItemInfo}) the 36 inventory slots hold in all. An adapter may
+     *  answer it from the game's own inventory instead of converting every slot. */
+    default int count(int item) {
+        int n = 0;
+        for (int i = 0; i < 36; i++) { Stack s = inventorySlot(i); if (!s.isEmpty() && s.getItem() == item) n += s.getCount(); }
+        return n;
+    }
     int selectedSlot();
     /** Any screen open (the bot's own inventory or a container). */
     boolean screenOpen();
