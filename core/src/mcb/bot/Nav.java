@@ -161,6 +161,7 @@ public final class Nav {
         this.scaffold = scaffold;
         int n = g.cur.length;
         stamp = new int[n]; cost = new int[n]; parent = new int[n]; how = new byte[n];
+        if (FOOT_MEMO) { footStamp = new int[n]; foot = new short[n]; landVal = new int[n]; mineVal = new int[n]; }
     }
 
     private void push(long key, int node) {
@@ -275,6 +276,121 @@ public final class Nav {
      * by a scaffolding move.
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        // the grid does not change while a search runs (a continued search may follow other changes: a new count)
+        footEpoch++;
+        footOn = FOOT_MEMO && !footMemoOff;
+        try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
+    }
+
+    // ------------------------------------------------------------------ footing, remembered for one search
+    /** The route search asks the same cells' footing (Grid.stand16, Grid.hang) many times over: from every neighbour
+     *  and in every drop scan. Within one search the grid stands still, so each answer is worked out once per search
+     *  (only for cells whose column, from one below to two above, lies in the grid: what is outside may be the real
+     *  world, read live). MCB_NO_FOOTMEMO turns it off; MCB_FOOTMEMO_CHECK compares every remembered answer. */
+    static final boolean FOOT_MEMO = System.getenv("MCB_NO_FOOTMEMO") == null, FOOT_CHECK = System.getenv("MCB_FOOTMEMO_CHECK") != null;
+    /** (tests) this Nav without the footing memo */
+    boolean footMemoOff;
+    private boolean footOn;
+    private int footEpoch;
+    private int[] footStamp;
+    /** Per cell, valid while footStamp says this search: what is known (K_*) and the answers (bits 1-5: stand16 + 1;
+     *  F_HANG; F_SCAF), the landing level of the column (landVal) and the mining time (mineVal). */
+    private short[] foot;
+    private int[] landVal, mineVal;
+    private static final int K_S16 = 1, K_HANG = 1 << 6, F_HANG = 1 << 7, K_SCAF = 1 << 8, F_SCAF = 1 << 9, K_LAND = 1 << 10, K_MINE = 1 << 11;
+
+    /** The memo cell of (x,y,z) for this search, or -1 where answers are not remembered: outside the grid, and where
+     *  the column from one below to two above leaves the grid (what lies outside may be the real world, read live). */
+    private int memoCell(int x, int y, int z) {
+        if (!footOn || y - 1 < g.y0 || y + 2 >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz) return -1;
+        int i = g.idx(x, y, z);
+        if (footStamp[i] != footEpoch) { footStamp[i] = footEpoch; foot[i] = 0; }
+        return i;
+    }
+
+    private int s16(int x, int y, int z) {
+        int i = memoCell(x, y, z);
+        if (i < 0) return g.stand16(x, y, z);
+        int v = foot[i];
+        if ((v & K_S16) == 0) { v |= K_S16 | (g.stand16(x, y, z) + 1) << 1; foot[i] = (short) v; }
+        int h = ((v >> 1) & 31) - 1;
+        if (FOOT_CHECK && h != g.stand16(x, y, z)) throw new IllegalStateException("footing memo: stand16 " + x + "," + y + "," + z);
+        return h;
+    }
+
+    private boolean hangs(int x, int y, int z) {
+        int i = memoCell(x, y, z);
+        if (i < 0) return g.hang(x, y, z);
+        int v = foot[i];
+        if ((v & K_HANG) == 0) { v |= K_HANG | (g.hang(x, y, z) ? F_HANG : 0); foot[i] = (short) v; }
+        boolean r = (v & F_HANG) != 0;
+        if (FOOT_CHECK && r != g.hang(x, y, z)) throw new IllegalStateException("footing memo: hang " + x + "," + y + "," + z);
+        return r;
+    }
+
+    /** One of the bot's own temporary blocks (not a scaffolding column) stands in (x,y,z). */
+    private boolean isScaffold(int x, int y, int z) {
+        int i = memoCell(x, y, z);
+        if (i < 0) return isScaffold0(x, y, z);
+        int v = foot[i];
+        if ((v & K_SCAF) == 0) { v |= K_SCAF | (isScaffold0(x, y, z) ? F_SCAF : 0); foot[i] = (short) v; }
+        boolean r = (v & F_SCAF) != 0;
+        if (FOOT_CHECK && r != isScaffold0(x, y, z)) throw new IllegalStateException("footing memo: scaffold " + x + "," + y + "," + z);
+        return r;
+    }
+    private boolean isScaffold0(int x, int y, int z) { return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z)) && !g.isTower(x, y, z); }
+
+    /** The mine rule's time for (x,y,z): the rule is asked once per cell and search (it may not change in a search). */
+    private int mineAt(int x, int y, int z) {
+        int i = memoCell(x, y, z);
+        if (i < 0) return mine.ticks(x, y, z);
+        int v = foot[i];
+        if ((v & K_MINE) == 0) { mineVal[i] = mine.ticks(x, y, z); foot[i] = (short) (v | K_MINE); }
+        int t = mineVal[i];
+        if (FOOT_CHECK && t != mine.ticks(x, y, z)) throw new IllegalStateException("footing memo: mine " + x + "," + y + "," + z);
+        return t;
+    }
+
+    /** What the column (x, z) holds from level ty down: (level << 2) | kind, the first level with a floor to stand
+     *  on (L_STAND), else a ladder to hang on (L_HANG), else something solid (L_SOLID); L_NONE (level y0 - 1) if
+     *  none down to the bottom of the grid. Tested in that order at each level, as the scans in the search do. All
+     *  levels above the one found have the same answer: remembered for the search (only levels where the memo holds,
+     *  and on a grid with the real world outside it only a column whose every level asked lies there). */
+    static final int L_NONE = 0, L_STAND = 1, L_HANG = 2, L_SOLID = 3;
+
+    private int landing(int x, int ty, int z) {
+        final int top = ty;
+        boolean memo = footOn;
+        int res = ((g.y0 - 1) << 2) | L_NONE;
+        for (; ty >= g.y0; ty--) {
+            if (memo) {
+                int i = memoCell(x, ty, z);
+                if (i < 0) { if (g.outside != null) memo = false; }
+                else if ((foot[i] & K_LAND) != 0) { res = landVal[i]; break; }
+            }
+            if (s16(x, ty, z) >= 0) { res = (ty << 2) | L_STAND; break; }
+            if (hangs(x, ty, z)) { res = (ty << 2) | L_HANG; break; }
+            if (!g.passable(x, ty, z)) { res = (ty << 2) | L_SOLID; break; }
+        }
+        if (memo) for (int yy = top, end = Math.max(res >> 2, g.y0); yy >= end; yy--) {
+            int i = memoCell(x, yy, z);
+            if (i < 0) continue;
+            if ((foot[i] & K_LAND) != 0) break;
+            foot[i] |= K_LAND; landVal[i] = res;
+        }
+        if (FOOT_CHECK) {
+            int r2 = ((g.y0 - 1) << 2) | L_NONE;
+            for (int yy = top; yy >= g.y0; yy--) {
+                if (g.stand16(x, yy, z) >= 0) { r2 = (yy << 2) | L_STAND; break; }
+                if (g.hang(x, yy, z)) { r2 = (yy << 2) | L_HANG; break; }
+                if (!g.passable(x, yy, z)) { r2 = (yy << 2) | L_SOLID; break; }
+            }
+            if (r2 != res) throw new IllegalStateException("landing memo " + x + "," + top + "," + z + ": " + res + " != " + r2);
+        }
+        return res;
+    }
+
+    private boolean search0(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         // (a kept search, see searchKept; `resume`: go on where the last question stopped)
         final boolean resume = kept != null && keptResume;
         if (!resume) { epoch++; heapSize = 0; }
@@ -382,13 +498,13 @@ public final class Nav {
             // (where the bot sinks to by digging or mining, it stands on whatever is below: on a post or wall that
             // is half a block up, and the head room is wanted for that - a drop planned from the top of a fence
             // under a ceiling as if from the floor left the bot there for good)
-            int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[g.get(x, y - 1, z)] - 16) : g.stand16(x, y, z);
+            int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[g.get(x, y - 1, z)] - 16) : s16(x, y, z);
             if (i == start && h < 0 && startH >= 0) h = startH;
-            if (h < 0 && g.hang(x, y, z)) { ladderMoves(i, x, y, z, c); continue; }
+            if (h < 0 && hangs(x, y, z)) { ladderMoves(i, x, y, z, c); continue; }
             if (h < 0) {
                 for (int ty = y - 1; ty >= g.y0; ty--) {
                     if ((y - ty) * 16 > maxFall16 + 16) break;
-                    if (g.stand16(x, ty, z) >= 0) { if ((y - ty) * 16 - g.stand16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP, DROP); break; }
+                    if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP, DROP); break; }
                     if (!g.passable(x, ty, z)) break;
                 }
                 continue;
@@ -406,15 +522,15 @@ public final class Nav {
                     if (door > 0 && h == 0 && !virtualStand) {
                         int nb = g.get(nx, y, nz);
                         int floor = g.get(nx, y - 1, nz);
-                        boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && g.passable(nx, y + 1, nz) : g.stand16(nx, y, nz) == 0;
+                        boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && g.passable(nx, y + 1, nz) : s16(nx, y, nz) == 0;
                         if (stand) relax(i, nx, y, nz, c + C_WALK + C_GATE, GATE);
                     }
                     continue;
                 }
                 // ladders: onto one beside the bot ...
-                if (h <= 8 && g.hang(nx, y, nz)) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
-                int hu = headUp ? g.stand16(nx, y + 1, nz) : -1;
-                int hl = g.stand16(nx, y, nz);
+                if (h <= 8 && hangs(nx, y, nz)) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
+                int hu = headUp ? s16(nx, y + 1, nz) : -1;
+                int hl = s16(nx, y, nz);
                 // ... or down one through the closed trapdoor in the floor beside the bot
                 if (h == 0 && hl == 0 && g.rung(nx, y - 1, nz) == 3) relax(i, nx, y - 1, nz, c + C_WALK + C_GATE + C_DESCEND, LADDER);
                 if (hl >= 0) {
@@ -438,19 +554,19 @@ public final class Nav {
                     // (relaxed inside)
                 } else if (g.passable(nx, y, nz) && g.passable(nx, y + 1, nz) && headClear(nx, y, nz, h)) {
                     boolean stepDown = false;
-                    for (int ty = y - 1; ty >= g.y0; ty--) {
-                        int hd = g.stand16(nx, ty, nz);
-                        if (hd >= 0) {
-                            int fall = (y - ty) * 16 + h - hd;
-                            if (fall > maxFall16) break;
+                    // down the column beside: the first level with a floor (stand16 >= 0), a ladder, or something solid
+                    int land = landing(nx, y - 1, nz), ty = land >> 2;
+                    if ((land & 3) == L_STAND) {
+                        int hd = s16(nx, ty, nz);
+                        int fall = (y - ty) * 16 + h - hd;
+                        if (fall <= maxFall16) {
                             // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
                             relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
                             stepDown = fall <= 10;
-                            break;
                         }
+                    } else if ((land & 3) == L_HANG) {
                         // (a ladder in the hole: caught by it)
-                        if (g.hang(nx, ty, nz)) { relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty), LADDER); break; }
-                        if (!g.passable(nx, ty, nz)) break;
+                        relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty), LADDER);
                     }
                     // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
                     if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
@@ -479,7 +595,7 @@ public final class Nav {
             }
             // last resort: break the block of the build underfoot and drop to whatever is below
             if (mine != null && !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && !scaffold.contains(g.idx(x, y - 1, z))) {
-                int t = mine.ticks(x, y - 1, z);
+                int t = mineAt(x, y - 1, z);
                 if (t > 0) {
                     for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                         int below = g.get(x, ty, z);
@@ -490,7 +606,7 @@ public final class Nav {
             }
             // the same when standing half a block up on a post or wall below (nothing in the own cell): break the post
             if (mine != null && !virtualStand && !dug && h > 0 && g.passable(x, y, z) && g.in(x, y - 1, z) && !scaffold.contains(g.idx(x, y - 1, z))) {
-                int t = mine.ticks(x, y - 1, z);
+                int t = mineAt(x, y - 1, z);
                 if (t > 0) {
                     for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                         int below = g.get(x, ty, z);
@@ -501,7 +617,7 @@ public final class Nav {
             }
             // the same when standing on something low inside the own cell (a slab ...): break that
             if (mine != null && !virtualStand && h > 0 && h < 16 && g.in(x, y, z)) {
-                int t = mine.ticks(x, y, z);
+                int t = mineAt(x, y, z);
                 if (t > 0) {
                     for (int ty = y - 1; ty >= g.y0 - 1; ty--) {
                         int below = g.get(x, ty, z);
@@ -527,7 +643,7 @@ public final class Nav {
                 boolean sHere = !virtualStand && g.isTower(x, y, z);
                 boolean head2 = g.passable(x, y + 2, z);
                 if (sHere && head2) relax(i, x, y + 1, z, c + C_CLIMB, CLIMB);
-                if (!virtualStand && !dug && g.isTower(x, y - 1, z) && g.stand16(x, y - 1, z) >= 0) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
+                if (!virtualStand && !dug && g.isTower(x, y - 1, z) && s16(x, y - 1, z) >= 0) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
                 if (towerRule != null && !sHere && !dug && head2 && g.isAir(x, y, z) && (onTower || towerBase(x, y, z)) && towerRule.ok(x, y, z)) {
                     // a new column that starts up on the build (not on the ground, not on another column) is harder to
                     // get back to when it has to come down
@@ -562,20 +678,20 @@ public final class Nav {
      * ladder counts as part of it (it is opened in passing and closed again).
      */
     private void ladderMoves(int i, int x, int y, int z, int c) {
-        if (g.hang(x, y + 1, z)) relax(i, x, y + 1, z, c + C_CLIMB + (g.rung(x, y + 1, z) == 3 ? C_GATE : 0), LADDER);
+        if (hangs(x, y + 1, z)) relax(i, x, y + 1, z, c + C_CLIMB + (g.rung(x, y + 1, z) == 3 ? C_GATE : 0), LADDER);
         boolean out = g.rung(x, y + 1, z) == 0 && g.passable(x, y + 1, z) && g.passable(x, y + 2, z);
         for (int d = 0; d < 4; d++) {
             int nx = x + DX[d], nz = z + DZ[d];
             if (doorway(x, y, z, d, nx, nz) == 0) {
-                int hl = g.stand16(nx, y, nz);
+                int hl = s16(nx, y, nz);
                 if (hl >= 0 && hl <= 8) relax(i, nx, y, nz, c + C_WALK, LADDER);
             }
-            if (out && g.stand16(nx, y + 1, nz) == 0 && doorway(x, y + 1, z, d, nx, nz) == 0) relax(i, nx, y + 1, nz, c + C_CLIMB + C_WALK, LADDER);
+            if (out && s16(nx, y + 1, nz) == 0 && doorway(x, y + 1, z, d, nx, nz) == 0) relax(i, nx, y + 1, nz, c + C_CLIMB + C_WALK, LADDER);
         }
-        if (g.rung(x, y - 1, z) != 3 && g.hang(x, y - 1, z)) { relax(i, x, y - 1, z, c + C_DESCEND, LADDER); return; }
+        if (g.rung(x, y - 1, z) != 3 && hangs(x, y - 1, z)) { relax(i, x, y - 1, z, c + C_DESCEND, LADDER); return; }
         for (int ty = y - 1; ty >= g.y0; ty--) {
-            if (g.stand16(x, ty, z) >= 0) { if ((y - ty) * 16 - g.stand16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP + (y - ty) / 2, LADDER); break; }
-            if (g.rung(x, ty, z) != 3 && g.hang(x, ty, z)) { relax(i, x, ty, z, c + C_DESCEND * (y - ty), LADDER); break; }
+            if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP + (y - ty) / 2, LADDER); break; }
+            if (g.rung(x, ty, z) != 3 && hangs(x, ty, z)) { relax(i, x, ty, z, c + C_DESCEND * (y - ty), LADDER); break; }
             if (!g.passable(x, ty, z)) break;
         }
     }
@@ -629,7 +745,7 @@ public final class Nav {
         int cost = 0;
         for (int yy = y; yy <= y + 1; yy++) {
             if (g.passable(x, yy, z)) continue;
-            int t = mine.ticks(x, yy, z);
+            int t = mineAt(x, yy, z);
             if (t < 0) return false;
             cost += t + C_MINE;
         }
@@ -638,7 +754,6 @@ public final class Nav {
         return true;
     }
 
-    private boolean isScaffold(int x, int y, int z) { return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z)) && !g.isTower(x, y, z); }
 
     /** The two cells of column (x,z) at feet and head height hold nothing but scaffolding (at least one block of it) and there is a floor. */
     private boolean clearable(int x, int y, int z) {

@@ -33,6 +33,12 @@ temporary blocks, putting up scaffolding columns, and mining through. Costs are 
 good, not guaranteed shortest (the heuristic is weighted). A search has three outcomes: found, `exhausted` (no way),
 or the budget ran out (`!found && !exhausted`); the planner treats the last as "don't know", never as "no way".
 
+The grid must not change while a search runs (rules passed in, such as the mine rule, must answer the same for the
+same cell within one search): each search remembers, per cell, the footing (`stand16`, `hang`), whether the bot's
+own temporary block stands there, the mining time and the landing level of each column it scans down, and asks the
+grid once per cell. `MCB_NO_FOOTMEMO` turns that off; `MCB_FOOTMEMO_CHECK` recomputes every remembered answer and
+fails on a difference (`NavMemoTest` asks random tall sites with and without it).
+
 `core/examples/mcb/example/NavExample.java` searches a site with a wall, once with steps up the wall and once
 without (then it pillars):
 
