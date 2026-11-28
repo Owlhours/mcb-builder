@@ -224,6 +224,11 @@ abstract class Placing extends Moves {
         }
         // AIM_GRID (candidate, off; MCB_AIMGRID turns it on): none of those points in view - a thin part (a closed trapdoor in the
         // top half of its cell, a fence gate) may still show a strip of a face: a 3 x 3 grid on every face of every box
+        if (AIM_GRID) {
+            // (first the way the bot looks now: right after a placement that is the ray of the placing click)
+            Hit now = oracle.pick(c, c.yaw(), c.pitch());
+            if (now != null && now.x == x && now.y == y && now.z == z) { aimGrid++; return true; }
+        }
         if (AIM_GRID) for (int k = 0; k < b.length; k += 6) {
             double[] lo = {x + b[k], y + b[k + 1], z + b[k + 2]}, hi = {x + b[k + 3], y + b[k + 4], z + b[k + 5]};
             for (int axis = 0; axis < 3; axis++) for (int side = 0; side < 2; side++) for (int u = 0; u < 3; u++) for (int v = 0; v < 3; v++) {
