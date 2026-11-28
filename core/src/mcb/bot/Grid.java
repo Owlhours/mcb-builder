@@ -49,8 +49,28 @@ public final class Grid {
 
     /** Believed state at a world position; below the site it is ground, elsewhere outside it is air. */
     public int get(int x, int y, int z) {
-        if (!in(x, y, z)) { if (outside != null) return outside.get(x, y, z); return y < y0 ? groundState : 0; }
+        if (!in(x, y, z)) { if (outside != null) return outsideGet(x, y, z); return y < y0 ? groundState : 0; }
         return cur[idx(x, y, z)];
+    }
+
+    /** OUTSIDE_CACHE (MCB_NO_OUTSIDECACHE turns it off): what lies outside the grid (Grid.outside, the client's real
+     *  world: a chunk lookup and a state-to-id lookup each time) is read once per cell between two ticks of the body
+     *  (Body.tick moves outsideEpoch on). The planner and the game take turns, so in the headless runs nothing changes
+     *  in between; in the client, a change that arrives while the planner thinks is seen from its next tick on. */
+    static final boolean OUTSIDE_CACHE = System.getenv("MCB_NO_OUTSIDECACHE") == null;
+    public int outsideEpoch = 1;
+    private static final int OC_BITS = 14, OC_MASK = (1 << OC_BITS) - 1;
+    private long[] ocKey; private int[] ocVal, ocStamp;
+    private int outsideGet(int x, int y, int z) {
+        if (!OUTSIDE_CACHE) return outside.get(x, y, z);
+        if (ocKey == null) { ocKey = new long[1 << OC_BITS]; ocVal = new int[1 << OC_BITS]; ocStamp = new int[1 << OC_BITS]; }
+        long key = ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF);
+        int h = (int) (key ^ (key >>> 29) ^ (key >>> 47)) * 0x9E3779B1;
+        int slot = (h >>> (32 - OC_BITS)) & OC_MASK;
+        if (ocStamp[slot] == outsideEpoch && ocKey[slot] == key) return ocVal[slot];
+        int v = outside.get(x, y, z);
+        ocStamp[slot] = outsideEpoch; ocKey[slot] = key; ocVal[slot] = v;
+        return v;
     }
 
     public int target(int x, int y, int z) { return in(x, y, z) ? tgt[idx(x, y, z)] : 0; }

@@ -42,6 +42,7 @@ public class Body {
     public void tick() {
         if (ticks >= maxTicks) throw new OutOfTime();
         c.tick();
+        g.outsideEpoch++;   // (Grid.OUTSIDE_CACHE: the world outside the grid may have changed)
         ticks++;
         float hp = c.health();
         if (hp < lastHealth && lastHealth >= 0) { hurts++; if (hurtAt == null) hurtAt = String.format("%.1f,%.1f,%.1f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz); }
