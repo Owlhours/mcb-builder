@@ -239,6 +239,10 @@ abstract class Supplies extends Scaffolds {
      * if it sees none, it first walks to the ground under the spot and looks again. Gives up on an item it cannot
      * get to, and stops after maxTicks. Returns the number of items it picked up.
      */
+    /** LOOSE_ALL (client sites with several loose kinds; off with MCB_NO_LOOSEALL): the loose blocks carried are all
+     *  kinds together (Builder's "loose blocks low"), and restock keeps the kinds it carries; see restock0Impl. */
+    static final boolean LOOSE_ALL = System.getenv("MCB_NO_LOOSEALL") == null;
+
     public int pickUpAround(int x, int y, int z, double r, long maxTicks) { return pickUpAround(x, y, z, r, maxTicks, false); }
 
     /** (restock) Fetch just this, not the usual load; null: the usual. */
@@ -385,14 +389,35 @@ abstract class Supplies extends Scaffolds {
         if (count(towerItem) < 16) towerTrips++;
         int reserved = (wantLoose + 63) / 64 + (wantTower + 63) / 64;
         // (client mod sites) the loose block in use is running out in the containers: take the next kind along
-        if (looseStates.length > 1 && count(scaffoldItem) + inDepot(scaffoldItem) < wantLoose)
-            for (int st : looseStates) {
+        if (looseStates.length > 1 && count(scaffoldItem) + inDepot(scaffoldItem) < wantLoose) {
+            // LOOSE_ALL: the other kinds it carries stay with it (not put back to make room) and count; the next kind
+            // is one it carries, if any. (It used to take the first kind in the containers and put back the one it
+            // fetched the trip before: a trip to the chests every few blocks, with a full stack of loose blocks on it.)
+            int have = count(scaffoldItem) + inDepot(scaffoldItem);
+            if (LOOSE_ALL) for (int st : looseStates) {
                 int it = StateInfo.item[st];
-                if (it == scaffoldItem || inDepot(it) == 0) continue;
-                need.merge(it, wantLoose, Integer::sum);
-                reserved += (wantLoose + 63) / 64;
-                break;
+                if (it == scaffoldItem || count(it) == 0 || need.containsKey(it)) continue;
+                need.put(it, count(it));
+                reserved += (count(it) + 63) / 64;
+                have += count(it);
             }
+            if (have < wantLoose)
+                for (int pass = LOOSE_ALL ? 0 : 1; pass < 2; pass++) {
+                    int pick = ItemInfo.NONE;
+                    for (int st : looseStates) {
+                        int it = StateInfo.item[st];
+                        if (it == scaffoldItem || inDepot(it) == 0 || (pass == 0 && count(it) == 0)) continue;
+                        pick = it;
+                        break;
+                    }
+                    if (pick == ItemInfo.NONE) continue;
+                    int add = LOOSE_ALL ? wantLoose - (have - count(pick)) : wantLoose;
+                    int was = need.getOrDefault(pick, 0);
+                    need.put(pick, LOOSE_ALL ? Math.max(was, add) : was + add);
+                    reserved += (LOOSE_ALL ? (Math.max(was, add) + 63) / 64 - (was + 63) / 64 : (wantLoose + 63) / 64);
+                    break;
+                }
+        }
         // (what was put off is fetched when its time comes, at the end; until then it would only fill the inventory)
         for (int cell : deferred) {
             if (!mainDone || !needs(cell) || slotsUsed >= 16) continue;
