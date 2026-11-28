@@ -161,7 +161,7 @@ public final class Nav {
         this.scaffold = scaffold;
         int n = g.cur.length;
         stamp = new int[n]; cost = new int[n]; parent = new int[n]; how = new byte[n];
-        if (FOOT_MEMO) { footStamp = new int[n]; foot = new short[n]; landVal = new int[n]; mineVal = new int[n]; }
+        if (FOOT_MEMO) { foot = new int[n]; landVal = new int[n]; mineVal = new int[n]; }
     }
 
     private void push(long key, int node) {
@@ -277,7 +277,9 @@ public final class Nav {
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         // the grid does not change while a search runs (a continued search may follow other changes: a new count)
-        footEpoch++;
+        // (the search's stamp is 16 bits, kept in the top of each memo word: once in 65535 searches the words are cleared)
+        if ((++footEpoch & 0xFFFF) == 0) { if (foot != null) java.util.Arrays.fill(foot, 0); footEpoch++; }
+        footStamp = (footEpoch & 0xFFFF) << 16;
         footOn = FOOT_MEMO && !footMemoOff;
         try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
     }
@@ -290,11 +292,11 @@ public final class Nav {
     /** (tests) this Nav without the footing memo */
     boolean footMemoOff;
     private boolean footOn;
-    private int footEpoch;
-    private int[] footStamp;
-    /** Per cell, valid while footStamp says this search: what is known (K_*) and the answers (bits 1-5: stand16 + 1;
-     *  F_HANG; F_SCAF), the landing level of the column (landVal) and the mining time (mineVal). */
-    private short[] foot;
+    private int footEpoch, footStamp;
+    /** Per cell, valid while its top 16 bits are this search's stamp (footStamp): what is known (K_*) and the answers
+     *  (bits 1-5: stand16 + 1; F_HANG; F_SCAF; F_DOOR), the landing level of the column (landVal) and the mining time
+     *  (mineVal). */
+    private int[] foot;
     private int[] landVal, mineVal;
     private static final int K_S16 = 1, K_HANG = 1 << 6, F_HANG = 1 << 7, K_SCAF = 1 << 8, F_SCAF = 1 << 9, K_LAND = 1 << 10, K_MINE = 1 << 11,
         K_DOOR = 1 << 12, F_DOOR = 1 << 13;
@@ -305,7 +307,7 @@ public final class Nav {
     private int memoCell(int x, int y, int z) {
         if (!footOn || y < g.y0 || y >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz) return -1;
         int i = g.idx(x, y, z);
-        if (footStamp[i] != footEpoch) { footStamp[i] = footEpoch; foot[i] = 0; }
+        if ((foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
         return i;
     }
 
@@ -313,7 +315,7 @@ public final class Nav {
         int i = memoCell(x, y, z);
         if (i < 0) return g.stand16(x, y, z);
         int v = foot[i];
-        if ((v & K_S16) == 0) { v |= K_S16 | (g.stand16(x, y, z) + 1) << 1; foot[i] = (short) v; }
+        if ((v & K_S16) == 0) { v |= K_S16 | (g.stand16(x, y, z) + 1) << 1; foot[i] = v; }
         int h = ((v >> 1) & 31) - 1;
         if (FOOT_CHECK && h != g.stand16(x, y, z)) throw new IllegalStateException("footing memo: stand16 " + x + "," + y + "," + z);
         return h;
@@ -323,7 +325,7 @@ public final class Nav {
         int i = memoCell(x, y, z);
         if (i < 0) return g.hang(x, y, z);
         int v = foot[i];
-        if ((v & K_HANG) == 0) { v |= K_HANG | (g.hang(x, y, z) ? F_HANG : 0); foot[i] = (short) v; }
+        if ((v & K_HANG) == 0) { v |= K_HANG | (g.hang(x, y, z) ? F_HANG : 0); foot[i] = v; }
         boolean r = (v & F_HANG) != 0;
         if (FOOT_CHECK && r != g.hang(x, y, z)) throw new IllegalStateException("footing memo: hang " + x + "," + y + "," + z);
         return r;
@@ -334,7 +336,7 @@ public final class Nav {
         int i = memoCell(x, y, z);
         if (i < 0) return isScaffold0(x, y, z);
         int v = foot[i];
-        if ((v & K_SCAF) == 0) { v |= K_SCAF | (isScaffold0(x, y, z) ? F_SCAF : 0); foot[i] = (short) v; }
+        if ((v & K_SCAF) == 0) { v |= K_SCAF | (isScaffold0(x, y, z) ? F_SCAF : 0); foot[i] = v; }
         boolean r = (v & F_SCAF) != 0;
         if (FOOT_CHECK && r != isScaffold0(x, y, z)) throw new IllegalStateException("footing memo: scaffold " + x + "," + y + "," + z);
         return r;
@@ -347,7 +349,7 @@ public final class Nav {
         int i = memoCell(x, y, z);
         if (i < 0) return doorFree0(x, y, z);
         int v = foot[i];
-        if ((v & K_DOOR) == 0) { v |= K_DOOR | (doorFree0(x, y, z) ? 0 : F_DOOR); foot[i] = (short) v; }
+        if ((v & K_DOOR) == 0) { v |= K_DOOR | (doorFree0(x, y, z) ? 0 : F_DOOR); foot[i] = v; }
         return (v & F_DOOR) == 0;
     }
     private boolean doorFree0(int x, int y, int z) {
@@ -360,7 +362,7 @@ public final class Nav {
         int i = memoCell(x, y, z);
         if (i < 0) return mine.ticks(x, y, z);
         int v = foot[i];
-        if ((v & K_MINE) == 0) { mineVal[i] = mine.ticks(x, y, z); foot[i] = (short) (v | K_MINE); }
+        if ((v & K_MINE) == 0) { mineVal[i] = mine.ticks(x, y, z); foot[i] = v | K_MINE; }
         int t = mineVal[i];
         if (FOOT_CHECK && t != mine.ticks(x, y, z)) throw new IllegalStateException("footing memo: mine " + x + "," + y + "," + z);
         return t;
