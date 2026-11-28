@@ -742,6 +742,7 @@ public final class Job {
             + " droppedClicks=" + (client == null ? 0 : client.droppedClicks) + " breakHolds=" + (client == null ? 0 : client.breakHolds) + " uses=" + (client == null ? 0 : client.uses)
             + " setbacks=" + setbacks + " rejected=" + rejected + " edgeGuards=" + edgeGuards + " lateTicks=" + lateTicks + " thinkMs=" + (client == null ? 0 : client.thinkNanos / 1_000_000)
             + " deaths=" + deaths + " wallMs=" + wall + " timer=" + timerAtStart + " notCleared=" + notCleared.size() + " scaffoldLeft=" + (builder == null ? 0 : ModView.scaffold(builder))
+            + (builder == null ? "" : " " + ModView.supplyStats(builder))
             + " end=\"" + endText + "\"";
     }
 }
