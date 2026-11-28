@@ -98,8 +98,10 @@ public final class Env {
             if (section != lastSection) { lastSection = section; forceFull = Math.max(forceFull, 6); }
         }
         boolean idle = skipIdleWorld && forceFull <= 0 && worldIdle();
+        if (HOPPER_KEEP) prepareHopperGate(player.blockPosition());
+        idleTick = false;
         if (!idle) {
-            hoppersKnown = false;
+            if (!HOPPER_KEEP) hoppersKnown = false;
             if (forceFull > 0) forceFull--;
             sinceFull = 0;
             fullTicks++;
@@ -108,12 +110,14 @@ public final class Env {
             if (forceFull == 0 && scheduledWork()) forceFull = 1;
             return;
         }
-        if (++sinceFull >= 20) { sinceFull = 0; fullTicks++; hoppersKnown = false; tickServer(); if (scheduledWork()) forceFull = 1; return; }
+        if (++sinceFull >= 20) { sinceFull = 0; fullTicks++; if (!HOPPER_KEEP) hoppersKnown = false; tickServer(); if (scheduledWork()) forceFull = 1; return; }
         idleTicks++;
         level.tickNonPassenger(player);
         if (!blockEntityTickers.isEmpty()) {
-            // furnaces, hoppers and the like get their tick as usual; if one of them sets something going, full ticks resume
-            tickBlockEntitiesIdle();
+            // furnaces, hoppers and the like get their tick as usual (inert hoppers left out, see the hopper gate); if
+            // one of them sets something going, full ticks resume
+            if (HOPPER_KEEP) { idleTick = true; try { level.tickBlockEntities(); } finally { idleTick = false; } }
+            else tickBlockEntitiesIdle();
             if (scheduledWork()) forceFull = 1;
         }
         serverTicks++;
@@ -123,26 +127,174 @@ public final class Env {
 
     /*
      * Inert hoppers. A build with many hoppers (one corpus build ends with ~10,000 block entity tickers) spends most
-     * of its wall time in their ticks: each tick every hopper looks at the container above it, slot by slot. In an
-     * idle tick (no entity but the player, hence no item entity, and no pending block work) a hopper whose own five
-     * slots are empty, whose cooldown is 0 and whose source above holds nothing does nothing in its tick except
-     * count its cooldown down and back to 0 and note the game time; the noted time is only ever compared when an
-     * item moves into it from another hopper, which cannot happen while every hopper is like that. So while ALL
-     * hoppers are inert, an idle tick ticks every other block entity exactly as Level.tickBlockEntities does and
-     * leaves the hoppers out. The finding is kept until anything can have changed it: any tick that is not idle
-     * (and any full tick: it can load chunks and register new tickers), any action of the bot, any administrative change.
-     * Anything unexpected (no access to the fields, a hopper block entity missing, a loot table) falls back to
-     * the vanilla loop. Full ticks are never changed. Headless only (not in live mode).
+     * of its wall time in their ticks: each tick every hopper looks at the container above it, slot by slot, and for
+     * item entities and container minecarts above it. A hopper whose own five slots are empty, whose cooldown is 0,
+     * whose source above holds nothing (no container, or an empty one - both halves of a chest - and no lit campfire)
+     * and with no entity in the world but the players, does nothing in its tick except count its cooldown down and back
+     * to 0 and note the game time; the noted time is only ever compared when an item moves into it from another
+     * hopper, which cannot happen in a tick in which every hopper is like that (only hoppers move items in the block
+     * entity phase). So in a tick in which ALL hoppers are inert when the block entity phase begins, the hoppers are
+     * left out and every other block entity ticks exactly as Level.tickBlockEntities ticks it.
+     * How: every hopper ticker in the level's list is wrapped (GateHopper: ticks unless skipHoppers), also those
+     * waiting to be added, before each tick; a gate ticker first in the list decides at the start of the block entity
+     * phase - after that tick's block, fluid and entity ticks - by looking at every hopper. Anything unexpected (no
+     * access to the fields, a hopper block entity missing, a loot table, a hopper ticker added in mid-tick) means the
+     * hoppers tick. In idle ticks (see tick) the finding of the previous idle tick is kept until anything can have
+     * changed it. Headless only (not in live mode). Only with HOPPER_KEEP: else idle ticks only (tickBlockEntitiesIdle).
+     *
+     * HOPPER_KEEP (MCB_HOPPER_KEEP turns the gate on): the finding is also kept across full ticks, so the hoppers are not
+     * looked at again every tick - only after something that can have changed it. What it rests on, besides the
+     * above: no dispenser, dropper or crafter next to a hopper or its source holds anything (empty ones fire nothing),
+     * every other ticker is of a kind that moves no items out of itself (ITEM_SAFE, campfires empty) - so with all
+     * hoppers inert nothing in a tick can put an item into a hopper or its source; nothing but the players is in the
+     * world (looked at every tick: an item entity, a minecart, a copper golem, a mob - no skip, look again); the
+     * level's ticker list is what it was (a new ticker - a moving piston, a block entity placed - means look again); the
+     * bot did nothing (noteAction), no administrative change (busy, pinSite).
      */
-    private boolean hoppersKnown, hoppersInert;
-    private final java.util.ArrayList<net.minecraft.world.level.block.entity.TickingBlockEntity> otherTickers = new java.util.ArrayList<>();
-    /** Idle ticks in which inert hoppers were left out; finds of the hopper scan. */
+    static final boolean HOPPER_KEEP = System.getenv("MCB_HOPPER_KEEP") != null;
+    /** Tickers that move no items out of themselves and take none in by themselves (campfires: only when empty). */
+    private static final java.util.Set<String> ITEM_SAFE = java.util.Set.of("minecraft:crafter", "minecraft:furnace", "minecraft:blast_furnace",
+        "minecraft:smoker", "minecraft:brewing_stand", "minecraft:campfire", "minecraft:soul_campfire", "minecraft:beacon", "minecraft:conduit", "minecraft:bell",
+        "minecraft:sign", "minecraft:hanging_sign", "minecraft:daylight_detector", "minecraft:enchanting_table", "minecraft:sculk_sensor",
+        "minecraft:calibrated_sculk_sensor", "minecraft:sculk_catalyst", "minecraft:sculk_shrieker", "minecraft:creaking_heart");
+    private boolean hoppersKnown, hoppersInert, idleTick, skipHoppers, gateIn;
+    private int expectedTickers = -1;
+    private final GateTicker gate = new GateTicker();
+    /** Last in the level's list after each preparation: what comes after it was added since (ticks nothing). */
+    private final TailMark tail = new TailMark();
+    private static final class TailMark implements net.minecraft.world.level.block.entity.TickingBlockEntity {
+        net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.ZERO;
+        @Override public void tick() { }
+        @Override public boolean isRemoved() { return false; }
+        @Override public net.minecraft.core.BlockPos getPos() { return pos; }
+        @Override public String getType() { return "mcb:tail_mark"; }
+    }
+    /** Ticks in which inert hoppers were left out; looks at all hoppers. */
     public long hopperSkipTicks, hopperScans;
     private static final java.lang.invoke.VarHandle HOPPER_COOLDOWN = varHandle(net.minecraft.world.level.block.entity.HopperBlockEntity.class, "cooldownTime", int.class);
+    private final java.util.ArrayList<net.minecraft.world.level.block.entity.TickingBlockEntity> otherTickers = new java.util.ArrayList<>();
     private static final java.lang.invoke.VarHandle TICKING_BLOCK_ENTITIES = varHandle(net.minecraft.world.level.Level.class, "tickingBlockEntities", boolean.class);
     private static java.lang.invoke.VarHandle varHandle(Class<?> c, String name, Class<?> type) {
         try { return MethodHandles.privateLookupIn(c, MethodHandles.lookup()).findVarHandle(c, name, type); }
         catch (ReflectiveOperationException | RuntimeException e) { return null; }
+    }
+
+    /** First in the level's ticker list: decides whether this tick's block entity phase leaves the hoppers out. */
+    private final class GateTicker implements net.minecraft.world.level.block.entity.TickingBlockEntity {
+        net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.ZERO;
+        @Override public void tick() {
+            // (prepared for this very tick, nothing added to the list since: else the hoppers tick)
+            java.util.List<?> list = (java.util.List<?>) blockEntityTickers;
+            boolean fresh = list.size() == expectedTickers && list.get(0) == gate;
+            expectedTickers = -1;
+            if (!fresh || !onlyPlayers()) { skipHoppers = false; hoppersKnown = false; }
+            else if (hoppersKnown) skipHoppers = hoppersInert;
+            else { skipHoppers = allHoppersInert(); hoppersInert = skipHoppers; hoppersKnown = true; }
+            if (skipHoppers) hopperSkipTicks++;
+        }
+        @Override public boolean isRemoved() { return false; }
+        @Override public net.minecraft.core.BlockPos getPos() { return pos; }
+        @Override public String getType() { return "mcb:hopper_gate"; }
+    }
+
+    /** A hopper's ticker, left out while skipHoppers. */
+    private final class GateHopper implements net.minecraft.world.level.block.entity.TickingBlockEntity {
+        final net.minecraft.world.level.block.entity.TickingBlockEntity inner;
+        GateHopper(net.minecraft.world.level.block.entity.TickingBlockEntity inner) { this.inner = inner; }
+        @Override public void tick() { if (!skipHoppers) inner.tick(); }
+        @Override public boolean isRemoved() { return inner.isRemoved(); }
+        @Override public net.minecraft.core.BlockPos getPos() { return inner.getPos(); }
+        @Override public String getType() { return inner.getType(); }
+    }
+
+    /** Before a tick: the gate first in the level's list (at the player, whose chunk ticks), hopper tickers wrapped -
+     *  those in the list once, those waiting to be added before every tick. */
+    @SuppressWarnings("unchecked")
+    private void prepareHopperGate(net.minecraft.core.BlockPos at) {
+        skipHoppers = false;
+        if (!HOPPER_KEEP || HOPPER_COOLDOWN == null || live != null || blockEntityTickers == null) return;
+        java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> list = (java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity>) blockEntityTickers;
+        java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> pending = (java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity>) pendingBlockEntityTickers;
+        gate.pos = at; tail.pos = at;
+        if (!gateIn) { wrapHoppers(list, 0); list.add(0, gate); list.add(tail); gateIn = true; }
+        else if (list.get(list.size() - 1) != tail) {
+            // tickers added outside a block entity phase go straight to the end of the list, after the tail mark
+            int i = list.size() - 1;
+            while (i >= 0 && list.get(i) != tail) i--;
+            wrapHoppers(list, i + 1);
+            if (i >= 0) list.remove(i);
+            list.add(tail);
+            hoppersKnown = false;
+        }
+        if (!pending.isEmpty()) { wrapHoppers(pending, 0); hoppersKnown = false; }
+        expectedTickers = list.size() + pending.size();
+    }
+    private void wrapHoppers(java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> l, int from) {
+        for (int i = from, n = l.size(); i < n; i++) {
+            net.minecraft.world.level.block.entity.TickingBlockEntity t = l.get(i);
+            if (!(t instanceof GateHopper) && t != gate && t != tail && "minecraft:hopper".equals(t.getType())) l.set(i, new GateHopper(t));
+        }
+    }
+
+    /** At the start of the block entity phase: are there hoppers, and is every one inert (see above)? */
+    private boolean allHoppersInert() { return allHoppersInert0(); }
+    /** MCB_HOPPER_DEBUG: why the first 40 looks at the hoppers found them not inert. */
+    static final boolean HOPPER_DEBUG = System.getenv("MCB_HOPPER_DEBUG") != null;
+    private int hdbg;
+    private boolean no(String why) { if (HOPPER_DEBUG && hdbg++ < 40) System.out.println("HOPPERDBG " + why); return false; }
+    private boolean allHoppersInert0() {
+        hopperScans++;
+        java.util.List<?> list = (java.util.List<?>) blockEntityTickers;
+        try { if (((java.util.Map<?, ?>) activeEntities.get(entityTickList)).size() > server.getPlayerList().getPlayerCount()) return false; }
+        catch (IllegalAccessException e) { return false; }
+        int hoppers = 0;
+        for (int i = 1, n = list.size(); i < n; i++) {
+            if (!(list.get(i) instanceof GateHopper t) || t.isRemoved()) {
+                // (the tail mark and the rest: only kinds that move no items)
+                if (list.get(i) != tail && list.get(i) instanceof net.minecraft.world.level.block.entity.TickingBlockEntity o && !o.isRemoved() && !itemSafe(o)) return no("ticker " + o.getType() + " at " + o.getPos());
+                continue;
+            }
+            net.minecraft.core.BlockPos pos = t.getPos();
+            if (!(existing(pos) instanceof net.minecraft.world.level.block.entity.HopperBlockEntity h)) return no("no hopper be " + pos);
+            // (a cooldown of -1 is a hopper's first, before its first tick: it plays as 0 - not on cooldown, set to 0 on its next tick)
+            if (h.getLootTable() != null || !h.isEmpty() || (int) HOPPER_COOLDOWN.get(h) > 0) return no("hopper busy " + pos + " empty=" + h.isEmpty() + " cd=" + HOPPER_COOLDOWN.get(h));
+            if (!holdsNothing(pos.above(), true)) return no("source " + pos.above() + " " + level.getBlockState(pos.above()));
+            if ((!noFeeder(pos) || !noFeeder(pos.above()))) return no("feeder near " + pos);
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                // (the other half of a chest above)
+                net.minecraft.core.BlockPos q = pos.above().relative(d);
+                if (level.getBlockState(q).hasBlockEntity() && !noFeeder(q)) return no("feeder near half " + q);
+            }
+            hoppers++;
+        }
+        return hoppers > 0;
+    }
+
+    private boolean onlyPlayers() {
+        try { return ((java.util.Map<?, ?>) activeEntities.get(entityTickList)).size() <= server.getPlayerList().getPlayerCount(); }
+        catch (IllegalAccessException e) { return false; }
+    }
+
+    private boolean itemSafe(net.minecraft.world.level.block.entity.TickingBlockEntity t) {
+        if (!ITEM_SAFE.contains(t.getType())) return false;
+        if (t.getType().endsWith("campfire")) {
+            if (!(existing(t.getPos()) instanceof net.minecraft.world.level.block.entity.CampfireBlockEntity c)) return false;
+            for (net.minecraft.world.item.ItemStack st : c.getItems()) if (!st.isEmpty()) return false;
+        }
+        if ("minecraft:crafter".equals(t.getType()) && !(existing(t.getPos()) instanceof net.minecraft.world.level.block.entity.CrafterBlockEntity c && c.isEmpty())) return false;
+        return true;
+    }
+
+    /** Nothing next to pos that fires items out of itself holds any: no dispenser or dropper (or crafter) with items. */
+    private boolean noFeeder(net.minecraft.core.BlockPos pos) {
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            net.minecraft.core.BlockPos q = pos.relative(d);
+            if (!level.getBlockState(q).hasBlockEntity()) continue;
+            net.minecraft.world.level.block.entity.BlockEntity be = existing(q);
+            if ((be instanceof net.minecraft.world.level.block.entity.DispenserBlockEntity || be instanceof net.minecraft.world.level.block.entity.CrafterBlockEntity)
+                && !((net.minecraft.world.Container) be).isEmpty()) return false;
+        }
+        return true;
     }
 
     private void tickBlockEntitiesIdle() {
@@ -193,6 +345,7 @@ public final class Env {
         if (!st.hasBlockEntity()) return true;
         net.minecraft.world.level.block.entity.BlockEntity be = existing(pos);
         if (be == null) return false;
+        if (be instanceof net.minecraft.world.level.block.entity.CampfireBlockEntity) return false;   // (cooked items drop out of it)
         if (!(be instanceof net.minecraft.world.Container c)) return true;
         if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity r && r.getLootTable() != null) return false;
         if (!c.isEmpty()) return false;
