@@ -773,6 +773,9 @@ abstract class BuildState extends Body {
     // Scaffolds
     abstract boolean rescueTowers(int x, int y, int z, int t);
     abstract void undoRope();
+    abstract boolean thrifty();
+    public long thriftCollects;
+    abstract boolean collectDrops();
     abstract void undoRopeImpl();
     abstract boolean breakUnderfoot(int sx, int sy, int sz, int bx, int by, int bz);
     abstract boolean clearBelow(int x, int y, int z);

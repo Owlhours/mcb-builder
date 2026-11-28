@@ -72,7 +72,10 @@ abstract class Scaffolds extends Stances {
     void undoRope() {
         String old = enter("undo");
         towersOff = true;
+        int had = rope.size();
         try { undoRopeImpl(); } finally { activity = old; towersOff = false; }
+        // THRIFT: what fell from the pieces it broke from a distance lies close by
+        if (had > 0 && thrifty() && collectDrops()) thriftCollects++;
     }
 
     void undoRopeImpl() {

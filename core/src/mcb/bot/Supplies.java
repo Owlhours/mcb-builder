@@ -87,6 +87,27 @@ abstract class Supplies extends Scaffolds {
         return false;
     }
 
+    /** THRIFT (client sites; off with MCB_NO_THRIFT, threshold MCB_THRIFT_MIN, default 160): the loose temporary blocks
+     *  the bot still has - carried and in the containers - are fewer than THRIFT_MIN. From then on what its breaking
+     *  drops is picked up whenever there is room, not only once it carries fewer than 16: lying about, it vanishes
+     *  after five minutes, and on tall builds that was a third of the 320 the bench gives. Builds that never run low
+     *  never get here. */
+    static final boolean THRIFT = System.getenv("MCB_NO_THRIFT") == null;
+    static final int THRIFT_MIN = Integer.parseInt(System.getenv().getOrDefault("MCB_THRIFT_MIN", "160"));
+
+    boolean thrifty() {
+        if (!THRIFT || depot) return false;
+        int n = looseCarried();
+        if (looseStates.length == 0) n += inDepot(scaffoldItem);
+        else for (int k = 0; k < looseStates.length; k++) {
+            int it = StateInfo.item[looseStates[k]];
+            boolean seen = false;
+            for (int j = 0; j < k && !seen; j++) seen = StateInfo.item[looseStates[j]] == it;
+            if (!seen) n += inDepot(it);
+        }
+        return n < THRIFT_MIN;
+    }
+
     int looseCarried() {
         if (looseStates.length == 0) return count(scaffoldItem);
         int n = 0;
@@ -173,7 +194,7 @@ abstract class Supplies extends Scaffolds {
      *  build blocks the bot broke (taken up again, or mined through) drop like any other. */
     boolean collectDrops(int want) {
         if (depot || NO_COLLECT || ticks - lastCollect < 100 || !rope.isEmpty() || !c.onGround()) return false;
-        boolean wantLoose = looseCarried() < 16 && !looseInStock(), wantTower = count(towerItem) < 8 && inDepot(towerItem) == 0;
+        boolean wantLoose = (looseCarried() < 16 && !looseInStock()) || (thrifty() && freeSlots() > 0), wantTower = count(towerItem) < 8 && inDepot(towerItem) == 0;
         boolean wantItem = want != ItemInfo.NONE && count(want) == 0 && inDepot(want) == 0;
         if (!wantLoose && !wantTower && !wantItem) return false;
         lastCollect = ticks;
