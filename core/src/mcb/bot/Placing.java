@@ -123,12 +123,29 @@ abstract class Placing extends Moves {
         boolean wanted = false;
         for (int d = 0; d < 6 && !wanted; d++) wanted = StateInfo.interactive[g.get(x + DX[d], y + DY[d], z + DZ[d])];
         if (!wanted || onTower()) return false;   // (sneaking on scaffolding means sinking through it)
+        if (SNEAK_CHECK && !sneakClickable(x, y, z, sp)) { sneaksSaved++; return false; }
         c.keys(false, false, false, false, false, true, false);
         tick(); tick();
         boolean ok = tryPlace(x, y, z, t, sp);
         c.releaseKeys();
         tick();
         return ok;
+    }
+
+    /** SNEAK_CHECK (MCB_SNEAKCHECK turns it on): before sneaking for a second try (3 ticks), the faces tryPlace would
+     *  look at are looked at from the sneaking eyes (0.35 lower, the bot does not move): with none in reach and view,
+     *  the sneaking try cannot place either. In a build full of hoppers and chests every cell of a sweep that failed
+     *  standing cost those 3 ticks (3aa40858: about a third of its ticks). */
+    static final boolean SNEAK_CHECK = System.getenv("MCB_SNEAKCHECK") != null;
+    public long sneaksSaved;
+    boolean sneakClickable(int x, int y, int z, Spec sp) {
+        var e = c.eye();
+        boolean needsSupport = !oracle.floats(sp.first);
+        for (int d = 0; d < 6; d++) {
+            if (needsSupport && g.in(x + DX[d], y + DY[d], z + DZ[d]) && scaffold.contains(g.idx(x + DX[d], y + DY[d], z + DZ[d]))) continue;
+            if (findClick(x, y, z, sp.first, sp.table, e.x, e.y - 0.35, e.z, true, 1 << d, click)) return true;
+        }
+        return false;
     }
 
     boolean tryPlace(int x, int y, int z, int t, Spec sp) {
