@@ -1158,12 +1158,13 @@ public final class Builder extends Supplies {
             }
             else { skip(i, "occupied by another block"); return SKIP; }
         }
-        if (count(scaffoldItem) < 12 && !stranded && !looseInStock()) askLow();
-        if (count(sp.item) == 0 || (count(scaffoldItem) < 12 && !stranded && looseInStock())) {
+        int looseNow = LOOSE_ALL ? looseCarried() : count(scaffoldItem);
+        if (looseNow < 12 && !stranded && !looseInStock()) askLow();
+        if (count(sp.item) == 0 || (looseNow < 12 && !stranded && looseInStock())) {
             // cut off from the chests a moment ago: this cell waits; the way there is tried again later
             if (stranded && count(sp.item) == 0 && ticks - strandedTick < 1200) { deferWhy = "stranded"; return DEFER; }
             mustFetch = sp.item;
-            if (verbose) log("restock wanted: " + (count(sp.item) == 0 ? "no " + sp.item : "loose blocks low (" + count(scaffoldItem) + ")") + " placed=" + placed + " for " + rel(x, y, z) + " free=" + freeSlots());
+            if (verbose) log("restock wanted: " + (count(sp.item) == 0 ? "no " + sp.item : "loose blocks low (" + count(scaffoldItem) + "/" + looseNow + ")") + " placed=" + placed + " for " + rel(x, y, z) + " free=" + freeSlots());
             restock(y);
             mustFetch = ItemInfo.NONE;
             // (the client mod) nothing of it in the containers any more: the owner is asked for more (the build waits), then
