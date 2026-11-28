@@ -233,15 +233,16 @@ abstract class Supplies extends Scaffolds {
         return got > 0;
     }
 
+    /** LOOSE_ALL (client sites with several loose kinds; off with MCB_NO_LOOSEALL): the loose blocks carried are all
+     *  kinds together (Builder's "loose blocks low"), and restock keeps the kinds it carries; see restock0Impl. */
+    static final boolean LOOSE_ALL = System.getenv("MCB_NO_LOOSEALL") == null;
+
     /**
      * (The client mod, after a death) Picks up what lies within r of (x, y, z), where the player died: everything
      * there is its own. Walks to each item it sees, nearest first, without new temporary blocks (it carries none);
      * if it sees none, it first walks to the ground under the spot and looks again. Gives up on an item it cannot
      * get to, and stops after maxTicks. Returns the number of items it picked up.
      */
-    /** LOOSE_ALL (client sites with several loose kinds; off with MCB_NO_LOOSEALL): the loose blocks carried are all
-     *  kinds together (Builder's "loose blocks low"), and restock keeps the kinds it carries; see restock0Impl. */
-    static final boolean LOOSE_ALL = System.getenv("MCB_NO_LOOSEALL") == null;
 
     public int pickUpAround(int x, int y, int z, double r, long maxTicks) { return pickUpAround(x, y, z, r, maxTicks, false); }
 
