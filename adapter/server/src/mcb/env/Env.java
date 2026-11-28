@@ -142,7 +142,7 @@ public final class Env {
      * hoppers tick. In idle ticks (see tick) the finding of the previous idle tick is kept until anything can have
      * changed it. Headless only (not in live mode). Only with HOPPER_KEEP: else idle ticks only (tickBlockEntitiesIdle).
      *
-     * HOPPER_KEEP (MCB_HOPPER_KEEP turns the gate on): the finding is also kept across full ticks, so the hoppers are not
+     * HOPPER_KEEP (MCB_HOPPER_KEEP turns the gate on; idle crafters are left out too, see GateCrafter): the finding is also kept across full ticks, so the hoppers are not
      * looked at again every tick - only after something that can have changed it. What it rests on, besides the
      * above: no dispenser, dropper or crafter next to a hopper or its source holds anything (empty ones fire nothing),
      * every other ticker is of a kind that moves no items out of itself (ITEM_SAFE, campfires empty) - so with all
@@ -207,6 +207,19 @@ public final class Env {
         @Override public String getType() { return inner.getType(); }
     }
 
+    /** A crafter's ticker (with HOPPER_KEEP): its tick does nothing while craftingTicksRemaining <= 0 (CrafterBlockEntity
+     *  .serverTick returns at once; the wrapper around it only reads the block state), so then it is left out. */
+    private static final class GateCrafter implements net.minecraft.world.level.block.entity.TickingBlockEntity {
+        final net.minecraft.world.level.block.entity.TickingBlockEntity inner;
+        final net.minecraft.world.level.block.entity.CrafterBlockEntity be;
+        GateCrafter(net.minecraft.world.level.block.entity.TickingBlockEntity inner, net.minecraft.world.level.block.entity.CrafterBlockEntity be) { this.inner = inner; this.be = be; }
+        @Override public void tick() { if (be.isRemoved() || (int) CRAFTING_TICKS.get(be) > 0) inner.tick(); }
+        @Override public boolean isRemoved() { return inner.isRemoved(); }
+        @Override public net.minecraft.core.BlockPos getPos() { return inner.getPos(); }
+        @Override public String getType() { return inner.getType(); }
+    }
+    private static final java.lang.invoke.VarHandle CRAFTING_TICKS = varHandle(net.minecraft.world.level.block.entity.CrafterBlockEntity.class, "craftingTicksRemaining", int.class);
+
     /** Before a tick: the gate first in the level's list (at the player, whose chunk ticks), hopper tickers wrapped -
      *  those in the list once, those waiting to be added before every tick. */
     @SuppressWarnings("unchecked")
@@ -232,7 +245,9 @@ public final class Env {
     private void wrapHoppers(java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> l, int from) {
         for (int i = from, n = l.size(); i < n; i++) {
             net.minecraft.world.level.block.entity.TickingBlockEntity t = l.get(i);
-            if (!(t instanceof GateHopper) && t != gate && t != tail && "minecraft:hopper".equals(t.getType())) l.set(i, new GateHopper(t));
+            if (t instanceof GateHopper || t instanceof GateCrafter || t == gate || t == tail) continue;
+            if ("minecraft:hopper".equals(t.getType())) l.set(i, new GateHopper(t));
+            else if (CRAFTING_TICKS != null && "minecraft:crafter".equals(t.getType()) && existing(t.getPos()) instanceof net.minecraft.world.level.block.entity.CrafterBlockEntity c) l.set(i, new GateCrafter(t, c));
         }
     }
 
