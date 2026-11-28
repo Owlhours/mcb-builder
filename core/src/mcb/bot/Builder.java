@@ -1087,6 +1087,21 @@ public final class Builder extends Supplies {
     static final boolean DEPOT_PACE = System.getenv("MCB_NO_DEPOT_PACE") == null;
     static final long DEPOT_PACE_MIN = Long.parseLong(System.getenv().getOrDefault("MCB_DEPOT_PACE_MIN", "1000"));
 
+    /** ROPE_LITTER (MCB_ROPE_LITTER=<n>, depot builds; off when unset): ROPE_FAR's test. Far rope leaves the bot's way
+     *  standing; with this, not while more than n of its loose blocks (not columns, not the rope now being taken in)
+     *  already stand in the build. Unset: exactly behindPace(). */
+    static final int ROPE_LITTER = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPE_LITTER", "-1"));
+    public long litterRefused;
+    boolean ropeFarOk() {
+        if (!behindPace()) return false;
+        if (ROPE_LITTER < 0 || !depot) return true;
+        int n = -rope.size();
+        for (var it = scaffold.iterator(); it.hasNext(); ) { int i = it.nextInt(); if (!StateInfo.scaffolding[g.cur[i]]) n++; }
+        if (n <= ROPE_LITTER) return true;
+        litterRefused++;
+        return false;
+    }
+
     /** ROPE_FAR: is the build behind its pace - at the rate so far, would placing every target cell alone take more
      *  than 60 % of the ticks allowed? Asked once 2 % of the cells (300 at least) stand; a build found behind stays so. */
     boolean behindPace() {
@@ -1118,10 +1133,13 @@ public final class Builder extends Supplies {
                 // there, but not set the way it should be (a door that should stand open, a repeater's delay ...)
                 for (int attempt = 0; attempt < 4 && !matches(g.get(x, y, z), t); attempt++) {
                     if (!c.onGround()) settle();
-                    if (!aimAtBlock(x, y, z)) {
-                        Stance st = planStance(x, y, z, null, true);
+                    if (!aimGate(x, y, z, t)) {
+                        Stance st;
+                        aimDirs = gateDirs(g.get(x, y, z), t);
+                        try { st = planStance(x, y, z, null, true); } finally { aimDirs = 0xF; }
+                        if (TRACE && verbose && failLogs++ < 300) log("adjust stance for " + rel(x, y, z) + " " + StateInfo.name(g.get(x, y, z)) + ": " + (st == null ? "none" : rel(st.x, st.y, st.z)) + " | standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick);
                         if (st == null || !goTo(st)) break;
-                        if (!aimAtBlock(x, y, z)) { badStand.add(g.idx(st.x, st.y, st.z)); continue; }
+                        if (!aimGate(x, y, z, t)) { badStand.add(g.idx(st.x, st.y, st.z)); continue; }
                     }
                     adjust(x, y, z, t);
                 }

@@ -218,15 +218,42 @@ abstract class Placing extends Moves {
                 double dist = Math.sqrt(dx * dx + dy * dy + dz * dz), hd = Math.sqrt(dx * dx + dz * dz);
                 if (dist > 4.45 || dist < 1e-6) continue;
                 float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+                if (aimDirs != 0xF && !yawOk(yaw)) continue;
                 Hit hit = oracle.pick(c, yaw, pitch);
                 if (hit != null && hit.x == x && hit.y == y && hit.z == z) { c.look(yaw, pitch); return true; }
+            }
+        }
+        // GATE_FACE: points lined up with an allowed direction, at the eye's own x (or z) where the box allows it
+        if (aimDirs != 0xF) for (int k = 0; k < b.length; k += 6) {
+            double x0 = x + b[k], y0 = y + b[k + 1], z0 = z + b[k + 2], x1 = x + b[k + 3], y1 = y + b[k + 4], z1 = z + b[k + 5];
+            for (int d = 0; d < 4; d++) {
+                if ((aimDirs >> d & 1) == 0) continue;
+                // (2D values: 0 south +z, 1 west -x, 2 north -z, 3 east +x)
+                int sx = d == 3 ? 1 : d == 1 ? -1 : 0, sz = d == 0 ? 1 : d == 2 ? -1 : 0;
+                double px, pz;
+                if (sx != 0) {
+                    pz = Math.max(z0 + 0.01, Math.min(z1 - 0.01, e.z));
+                    px = sx > 0 ? (x0 > e.x ? x0 + 0.005 : x1 - 0.005) : (x1 < e.x ? x1 - 0.005 : x0 + 0.005);
+                } else {
+                    px = Math.max(x0 + 0.01, Math.min(x1 - 0.01, e.x));
+                    pz = sz > 0 ? (z0 > e.z ? z0 + 0.005 : z1 - 0.005) : (z1 < e.z ? z1 - 0.005 : z0 + 0.005);
+                }
+                for (double py : new double[] {(y0 + y1) / 2, y1 - 0.01, y0 + 0.01}) {
+                    double dx = px - e.x, dy = py - e.y, dz = pz - e.z;
+                    double dist = Math.sqrt(dx * dx + dy * dy + dz * dz), hd = Math.sqrt(dx * dx + dz * dz);
+                    if (dist > 4.45 || hd < 1e-6) continue;
+                    float yaw = yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+                    if (!yawOk(yaw)) continue;
+                    Hit hit = oracle.pick(c, yaw, pitch);
+                    if (hit != null && hit.x == x && hit.y == y && hit.z == z) { c.look(yaw, pitch); return true; }
+                }
             }
         }
         // AIM_GRID (MCB_NO_AIMGRID turns it off): none of those points in view - a thin part (a closed trapdoor in the
         // top half of its cell, a fence gate) may still show a strip of a face: a 3 x 3 grid on every face of every box
         if (AIM_GRID) {
             // (first the way the bot looks now: right after a placement that is the ray of the placing click)
-            Hit now = oracle.pick(c, c.yaw(), c.pitch());
+            Hit now = aimDirs != 0xF && !yawOk(c.yaw()) ? null : oracle.pick(c, c.yaw(), c.pitch());
             if (now != null && now.x == x && now.y == y && now.z == z) { aimGrid++; return true; }
         }
         if (AIM_GRID) for (int k = 0; k < b.length; k += 6) {
@@ -241,6 +268,7 @@ abstract class Placing extends Moves {
                 double dist = Math.sqrt(dx * dx + dy * dy + dz * dz), hd = Math.sqrt(dx * dx + dz * dz);
                 if (dist > 4.45 || dist < 1e-6) continue;
                 float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+                if (aimDirs != 0xF && !yawOk(yaw)) continue;
                 Hit hit = oracle.pick(c, yaw, pitch);
                 if (hit != null && hit.x == x && hit.y == y && hit.z == z) { c.look(yaw, pitch); aimGrid++; return true; }
             }
@@ -249,6 +277,51 @@ abstract class Placing extends Moves {
     }
     static final boolean AIM_GRID = System.getenv("MCB_NO_AIMGRID") == null;
     public long aimGrid;
+
+    /** GATE_FACE (MCB_GATEFACE turns it on): a closed fence gate opens away from the player, and vanilla turns it
+     *  round first when the player looks at its back (FenceGateBlock: facing == the player's direction's opposite ->
+     *  facing = the player's direction). A gate to be opened is clicked only with a look whose direction keeps (or
+     *  makes) the target's facing; aimDirs holds the directions allowed (bit = Direction's 2D value: 0 south, 1 west,
+     *  2 north, 3 east), and planStance looks for a spot on the right side. */
+    static final boolean GATE_FACE = System.getenv("MCB_GATEFACE") != null;
+    int aimDirs = 0xF;
+    private static int[] gateFacing;
+    /** The facing of a fence gate state (2D value), -1 if none. */
+    static int gateDir(int s) {
+        if (gateFacing == null || gateFacing.length != StateInfo.name.length) { int[] f = new int[StateInfo.name.length]; java.util.Arrays.fill(f, -2); gateFacing = f; }
+        int v = gateFacing[s];
+        if (v == -2) {
+            String n = StateInfo.name[s];
+            v = !StateInfo.fenceGate[s] ? -1 : n.contains("facing=south") ? 0 : n.contains("facing=west") ? 1 : n.contains("facing=north") ? 2 : n.contains("facing=east") ? 3 : -1;
+            gateFacing[s] = v;
+        }
+        return v;
+    }
+    /** The look directions a click on `now` may have on the way to `t` (0xF: any). */
+    static int gateDirs(int now, int t) {
+        if (!GATE_FACE || !StateInfo.fenceGate[now] || !StateInfo.fenceGate[t]) return 0xF;
+        // (an open gate closes with its facing kept; a closed gate that is to stay closed is not clicked)
+        if (!StateInfo.closedGate[now] || StateInfo.closedGate[t]) return 0xF;
+        int ft = gateDir(t), fn = gateDir(now);
+        if (ft < 0 || fn < 0) return 0xF;
+        if (fn == ft) return 0xF & ~(1 << ((ft + 2) & 3));
+        if (fn == ((ft + 2) & 3)) return 1 << ft;
+        return 0xF;   // (turned sideways: no click turns it back)
+    }
+    /** aimAtBlock for a click that is to turn `x,y,z` into `t` (gateDirs). */
+    boolean aimGate(int x, int y, int z, int t) {
+        aimDirs = gateDirs(g.get(x, y, z), t);
+        try { return aimAtBlock(x, y, z); } finally { aimDirs = 0xF; }
+    }
+    static int dirOfYaw(double yaw) { return (int) Math.floor(yaw / 90.0 + 0.5) & 3; }
+    /** The look keeps clear of the boundary between two directions by a degree. */
+    boolean yawOk(double yaw) { return (aimDirs >> dirOfYaw(yaw - 1) & 1) != 0 && (aimDirs >> dirOfYaw(yaw + 1) & 1) != 0; }
+    /** For planStance: could a look from (ex, ez) at the middle of cell (x, z) be allowed? */
+    boolean stanceDirOk(int x, int z, double ex, double ez) {
+        if (aimDirs == 0xF) return true;
+        double dx = x + 0.5 - ex, dz = z + 0.5 - ez;
+        return Math.abs(dx) + Math.abs(dz) < 1e-6 || yawOk(yawTo(dx, dz));
+    }
 
     /** Right-clicks a placed block until its click-settable properties match (repeater delay, open trapdoor ...). */
     void adjust(int x, int y, int z, int t) {
@@ -260,7 +333,7 @@ abstract class Placing extends Moves {
             int now = g.get(x, y, z);
             if (now == 0 || matches(now, t) || StateInfo.loose[now] != StateInfo.loose[t]) break;
             var e = c.eye();
-            if (!aimAtBlock(x, y, z)) { if (TRACE && verbose && failLogs++ < 300) log("adjust " + rel(x, y, z) + " " + StateInfo.name(now) + ": not in view from " + String.format("%.2f,%.2f,%.2f", e.x - g.ox, e.y - g.oy, e.z - g.oz)); break; }
+            if (!aimGate(x, y, z, t)) { if (TRACE && verbose && failLogs++ < 300) log("adjust " + rel(x, y, z) + " " + StateInfo.name(now) + ": not in view from " + String.format("%.2f,%.2f,%.2f", e.x - g.ox, e.y - g.oy, e.z - g.oz)); break; }
             c.clickUse();
             tick();
             if (g.get(x, y, z) == now) { tick(); if (g.get(x, y, z) == now) {
