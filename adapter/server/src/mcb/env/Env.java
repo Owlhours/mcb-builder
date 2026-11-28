@@ -142,7 +142,7 @@ public final class Env {
      * hoppers tick. In idle ticks (see tick) the finding of the previous idle tick is kept until anything can have
      * changed it. Headless only (not in live mode). Only with HOPPER_KEEP: else idle ticks only (tickBlockEntitiesIdle).
      *
-     * HOPPER_KEEP (MCB_HOPPER_KEEP turns the gate on; idle crafters are left out too, see GateCrafter): the finding is also kept across full ticks, so the hoppers are not
+     * HOPPER_KEEP (on; MCB_NO_HOPPER_KEEP turns the gate off; idle crafters are left out too, see GateCrafter): the finding is also kept across full ticks, so the hoppers are not
      * looked at again every tick - only after something that can have changed it. What it rests on, besides the
      * above: no dispenser, dropper or crafter next to a hopper or its source holds anything (empty ones fire nothing),
      * every other ticker is of a kind that moves no items out of itself (ITEM_SAFE, campfires empty, spawners that spawn
@@ -152,7 +152,7 @@ public final class Env {
      * level's ticker list is what it was (a new ticker - a moving piston, a block entity placed - means look again); the
      * bot did nothing (noteAction), no administrative change (busy, pinSite).
      */
-    static final boolean HOPPER_KEEP = System.getenv("MCB_HOPPER_KEEP") != null;
+    static final boolean HOPPER_KEEP = System.getenv("MCB_NO_HOPPER_KEEP") == null;
     /** Tickers that move no items out of themselves and take none in by themselves (campfires: only when empty). */
     private static final java.util.Set<String> ITEM_SAFE = java.util.Set.of("minecraft:crafter", "minecraft:furnace", "minecraft:blast_furnace",
         "minecraft:smoker", "minecraft:brewing_stand", "minecraft:campfire", "minecraft:soul_campfire", "minecraft:beacon", "minecraft:conduit", "minecraft:bell",
