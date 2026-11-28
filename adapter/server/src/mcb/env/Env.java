@@ -145,7 +145,8 @@ public final class Env {
      * HOPPER_KEEP (MCB_HOPPER_KEEP turns the gate on; idle crafters are left out too, see GateCrafter): the finding is also kept across full ticks, so the hoppers are not
      * looked at again every tick - only after something that can have changed it. What it rests on, besides the
      * above: no dispenser, dropper or crafter next to a hopper or its source holds anything (empty ones fire nothing),
-     * every other ticker is of a kind that moves no items out of itself (ITEM_SAFE, campfires empty) - so with all
+     * every other ticker is of a kind that moves no items out of itself (ITEM_SAFE, campfires empty, spawners that spawn
+     * nothing) - so with all
      * hoppers inert nothing in a tick can put an item into a hopper or its source; nothing but the players is in the
      * world (looked at every tick: an item entity, a minecart, a copper golem, a mob - no skip, look again); the
      * level's ticker list is what it was (a new ticker - a moving piston, a block entity placed - means look again); the
@@ -253,10 +254,10 @@ public final class Env {
 
     /** At the start of the block entity phase: are there hoppers, and is every one inert (see above)? */
     private boolean allHoppersInert() { return allHoppersInert0(); }
-    /** MCB_HOPPER_DEBUG: why the first 40 looks at the hoppers found them not inert. */
+    /** MCB_HOPPER_DEBUG: why the first 40 looks at the hoppers (then every 500th) found them not inert. */
     static final boolean HOPPER_DEBUG = System.getenv("MCB_HOPPER_DEBUG") != null;
     private int hdbg;
-    private boolean no(String why) { if (HOPPER_DEBUG && hdbg++ < 40) System.out.println("HOPPERDBG " + why); return false; }
+    private boolean no(String why) { if (HOPPER_DEBUG && (hdbg++ < 40 || hdbg % 500 == 0)) System.out.println("HOPPERDBG #" + hdbg + " t" + level.getGameTime() + " " + why); return false; }
     private boolean allHoppersInert0() {
         hopperScans++;
         java.util.List<?> list = (java.util.List<?>) blockEntityTickers;
@@ -291,6 +292,7 @@ public final class Env {
     }
 
     private boolean itemSafe(net.minecraft.world.level.block.entity.TickingBlockEntity t) {
+        if ("minecraft:mob_spawner".equals(t.getType())) return emptySpawner(t.getPos());
         if (!ITEM_SAFE.contains(t.getType())) return false;
         if (t.getType().endsWith("campfire")) {
             if (!(existing(t.getPos()) instanceof net.minecraft.world.level.block.entity.CampfireBlockEntity c)) return false;
@@ -298,6 +300,18 @@ public final class Env {
         }
         if ("minecraft:crafter".equals(t.getType()) && !(existing(t.getPos()) instanceof net.minecraft.world.level.block.entity.CrafterBlockEntity c && c.isEmpty())) return false;
         return true;
+    }
+
+    private static final java.lang.invoke.VarHandle SPAWN_POTENTIALS = varHandle(net.minecraft.world.level.BaseSpawner.class, "spawnPotentials", net.minecraft.util.random.WeightedList.class),
+        NEXT_SPAWN = varHandle(net.minecraft.world.level.BaseSpawner.class, "nextSpawnData", net.minecraft.world.level.SpawnData.class);
+    /** A spawner that spawns nothing: no entity to spawn next and none to choose from (BaseSpawner.serverTick finds no
+     *  entity type and only delays) - a spawner placed by hand is like that. */
+    private boolean emptySpawner(net.minecraft.core.BlockPos pos) {
+        if (SPAWN_POTENTIALS == null || NEXT_SPAWN == null || !(existing(pos) instanceof net.minecraft.world.level.block.entity.SpawnerBlockEntity s)) return false;
+        net.minecraft.world.level.BaseSpawner b = s.getSpawner();
+        var pot = (net.minecraft.util.random.WeightedList<?>) SPAWN_POTENTIALS.get(b);
+        var next = (net.minecraft.world.level.SpawnData) NEXT_SPAWN.get(b);
+        return (pot == null || pot.isEmpty()) && (next == null || !next.getEntityToSpawn().contains("id"));
     }
 
     /** Nothing next to pos that fires items out of itself holds any: no dispenser or dropper (or crafter) with items. */
