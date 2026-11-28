@@ -222,7 +222,7 @@ abstract class Placing extends Moves {
                 if (hit != null && hit.x == x && hit.y == y && hit.z == z) { c.look(yaw, pitch); return true; }
             }
         }
-        // AIM_GRID (candidate, off; MCB_AIMGRID turns it on): none of those points in view - a thin part (a closed trapdoor in the
+        // AIM_GRID (MCB_NO_AIMGRID turns it off): none of those points in view - a thin part (a closed trapdoor in the
         // top half of its cell, a fence gate) may still show a strip of a face: a 3 x 3 grid on every face of every box
         if (AIM_GRID) {
             // (first the way the bot looks now: right after a placement that is the ray of the placing click)
@@ -247,7 +247,7 @@ abstract class Placing extends Moves {
         }
         return false;
     }
-    static final boolean AIM_GRID = System.getenv("MCB_AIMGRID") != null;
+    static final boolean AIM_GRID = System.getenv("MCB_NO_AIMGRID") == null;
     public long aimGrid;
 
     /** Right-clicks a placed block until its click-settable properties match (repeater delay, open trapdoor ...). */
