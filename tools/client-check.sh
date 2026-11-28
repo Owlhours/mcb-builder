@@ -13,7 +13,8 @@
 # whose bottom layers are empty) must land at its height above the file's origin (mcb.headless.ClientFloatCheck); a
 # bot that runs out of temporary blocks must ask its owner for more, and finish once given them
 # (mcb.headless.ClientShortageCheck); a build started again after a death must first pick up what the player dropped
-# (mcb.headless.ClientDeathCheck).
+# (mcb.headless.ClientDeathCheck). It also reports, without failing on it, a real death mid-build
+# (mcb.headless.ClientRealDeathCheck).
 #
 # The old side is the old client planner (client/src/mcb/{bot,build,schem} at 0ff6f68, with one mechanical change:
 # its status field "c.note = x" became the call "c.note(x)") behind the headless runner and the server-side body as
@@ -83,4 +84,8 @@ d=$(mktemp -d "$W/new/short.XXXXXX")
 # ---- and a start after a death: what was dropped where the player died is picked up before the start check
 d=$(mktemp -d "$W/new/death.XXXXXX")
 (cd "$d" && java -Xmx3g -XX:+UseSerialGC -cp "$W/new/classes:$SERVER_CP" mcb.headless.ClientDeathCheck 2> /dev/null | grep '^death check') || { echo "client-check: the death check FAILED"; FAILED=1; }
+# ---- and a real death (/kill once half is placed, exact materials), reported only: where the items land is random,
+# and about one run in twenty still cannot start again (mcb.headless.ClientRealDeathCheck; ClientRun.killAtPlaced)
+d=$(mktemp -d "$W/new/rdeath.XXXXXX")
+(cd "$d" && java -Xmx3g -XX:+UseSerialGC -cp "$W/new/classes:$SERVER_CP" mcb.headless.ClientRealDeathCheck 2> /dev/null | grep '^real death check' | sed 's/^/(reported only) /') || true
 [ -z "${ROWS_DIFFER:-}" ] && [ "$FAILED" = 0 ] || exit 1

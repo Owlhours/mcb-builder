@@ -51,7 +51,23 @@ public final class ClientRun {
         public long ticks, placed, broken, scaffoldPlaced, scaffoldLeft, trips, refusedBreaks, fallBreaksRefused, trace, targetBlocks;
         public int surveyFailures;
         public boolean died;
+        /** (killAtPlaced) where it died, what it picked up there, and what the start check after the death said
+         *  ("" when it started again). */
+        public int[] diedAt;
+        public int pickedUp = -1, lyingAfter = -1;
+        public String restart;
+        public int climbPicked = -1;
+        public long climbLeft = -1;
     }
+    /** (checks) mcbc.Job as it was before the second, climbing try at what was dropped at a death and the wider grid for it. */
+    public static boolean NO_CLIMB_PICKUP = Boolean.getBoolean("mcb.noClimbPickup");
+
+    /** (checks) A death once the bot has placed this many blocks: killed as /kill kills (what it carries drops where
+     *  it stands), back at the start at once (doImmediateRespawn), then started again as mcbc.Job does after a death:
+     *  the world and the containers read again, first what was dropped picked up, then the start check. -1: none. */
+    public static int killAtPlaced = -1;
+    /** (checks) Exactly what the build needs in the chests (no extra). */
+    public static boolean exactMaterials;
 
     private static mcb.env.ServerOracle oracle;
 
@@ -109,7 +125,8 @@ public final class ClientRun {
         int top = Math.min(8, env.level.getMaxY() - (oy + target.sy));
         int gy1 = oy - 1 + target.sy + 1 + Math.max(0, top) - 1;
         for (Container c : containers) findAccess(env, c, gx0, gz0, gx1, gz1, oy);
-        env.pinSite(gx0 - 2, gz0 - 2, gx1 + 2, gz1 + 2, ox, oz - 2);
+        int pm = killAtPlaced >= 0 ? 18 : 2;   // (a death: the wider pickup grid's chunks too)
+        env.pinSite(gx0 - pm, gz0 - pm, gx1 + pm, gz1 + pm, ox, oz - 2);
         int seed = System.getenv("MCB_SEED") == null ? 0 : Integer.parseInt(System.getenv("MCB_SEED"));
         BotClient client = env.join("Bot" + (ox / 64), ox + 0.5 + Math.floorMod(seed, Math.max(1, Math.min(target.sx, 12))), oy, oz - 2 + 0.5);
         for (int i = 0; i < 3; i++) client.tick();
@@ -124,11 +141,7 @@ public final class ClientRun {
             int id = Block.getId(level.getBlockState(new BlockPos(x, y, z)));
             return StateInfo.air[id] ? 0 : id;
         };
-        BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
-        for (int y = oy - 1; y <= gy1; y++) for (int z = gz0; z <= gz1; z++) for (int x = gx0; x <= gx1; x++) {
-            int id = BotClient.loaded(level, x, z) ? Block.getId(level.getBlockState(q.set(x, y, z))) : stone;
-            grid.cur[grid.idx(x, y, z)] = (char) (StateInfo.air[id] ? 0 : id);
-        }
+        readGrid(level, grid, oy, gy1, gx0, gz0, gx1, gz1, stone);
         client.clearChanges();
         client.takeLoadedChunks();
         if (oracle == null) oracle = new mcb.env.ServerOracle(env);
@@ -153,7 +166,111 @@ public final class ClientRun {
         site.stock.addAll(site0.stock);
         site.containerBlocks.addAll(site0.containerBlocks);
         // ---- build
-        Builder b = ClientPlanner.builder(client, grid, site, oracle, maxFall16);
+        Builder[] cur = { null };
+        boolean[] killed = { false };
+        if (killAtPlaced >= 0) client.afterTick = () -> {
+            // the death: after a tick in which the count reached killAtPlaced, /kill (vanilla death drops)
+            if (killed[0] || cur[0] == null || cur[0].placed < killAtPlaced) return;
+            killed[0] = true;
+            out.diedAt = new int[] { (int) Math.floor(client.x()), (int) Math.floor(client.y()), (int) Math.floor(client.z()) };
+            client.player.kill(env.level);
+        };
+        Builder b = build(client, grid, site, client, out, cur);
+        long ticks0 = 0, placed0 = 0, broken0 = 0, trips0 = 0;
+        client.afterTick = null;
+        if (killed[0]) {
+            // ---- doImmediateRespawn: alive again at the start spot, with nothing
+            ticks0 = b.ticks; placed0 = b.placed; broken0 = b.broken; trips0 = b.trips;
+            try {
+                java.lang.reflect.Field dead = net.minecraft.world.entity.LivingEntity.class.getDeclaredField("dead");
+                dead.setAccessible(true);
+                dead.setBoolean(client.player, false);
+                // (the server's respawn clears this; until then it takes no clicks from the player)
+                java.lang.reflect.Field w = net.minecraft.server.network.ServerGamePacketListenerImpl.class.getDeclaredField("waitingForRespawn");
+                w.setAccessible(true);
+                w.setBoolean(client.player.connection, false);
+            } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+            client.player.deathTime = 0;
+            client.player.setHealth(client.player.getMaxHealth());
+            client.player.getInventory().clearContent();
+            client.adminTeleport(ox + 0.5, oy, oz - 2 + 0.5);
+            // (as the real client says once the respawned world is shown; the server ignores its clicks till then)
+            client.player.connection.handleAcceptPlayerLoad(new net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket());
+            for (int i = 0; i < 45; i++) client.tick();
+            if (Boolean.getBoolean("mcb.verbose")) System.out.println("REVIVED alive=" + client.player.isAlive() + " loaded=" + client.player.connection.hasClientLoaded() + " hp=" + client.player.getHealth() + " mode=" + client.player.gameMode() + " removed=" + client.player.isRemoved() + " pos=" + client.x() + "," + client.y() + "," + client.z() + " dead=" + client.dead());
+            // ---- mcbc.Job.run again: the site, the dropped items, the containers, the start check
+            readGrid(level, grid, oy, gy1, gx0, gz0, gx1, gz1, stone);
+            client.clearChanges();
+            client.takeLoadedChunks();
+            Site s0 = new Site(target, ox, oy, oz, carried(client));
+            for (Site.Stock st : site0.stock) {
+                Site.Stock n = new Site.Stock(mcb.build.ItemInfo.AIR, 0, st.chestX, st.chestY, st.chestZ, 0);
+                n.ax = st.ax; n.ay = st.ay; n.az = st.az; n.px = st.px; n.py = st.py; n.pz = st.pz;
+                if (s0.stock.stream().noneMatch(o -> o.chestX == n.chestX && o.chestY == n.chestY && o.chestZ == n.chestZ)) s0.stock.add(n);
+            }
+            s0.containerBlocks.addAll(site0.containerBlocks);
+            // (mcbc.Job: the pickup on a grid wider by DEATH_MARGIN; the build's grid read again after it)
+            int dm = NO_CLIMB_PICKUP ? 0 : 16, dr = NO_CLIMB_PICKUP ? 12 : 18;
+            Grid pg = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, gx0 - dm, gz0 - dm, nx + 2 * dm, nz + 2 * dm, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
+            pg.outside = grid.outside;
+            readGrid(level, pg, oy, gy1, gx0 - dm, gz0 - dm, gx1 + dm, gz1 + dm, stone);
+            client.clearChanges();
+            Builder r2 = ClientPlanner.builder(client, pg, s0, oracle, maxFall16);
+            r2.maxTicks = Long.MAX_VALUE;
+            out.pickedUp = r2.pickUpAround(out.diedAt[0], out.diedAt[1], out.diedAt[2], dr, 5000);
+            out.lyingAfter = 0;
+            int[] li = client.lyingItems(96);
+            for (int k = 4; k < li.length; k += 5) out.lyingAfter += li[k];
+            if (Boolean.getBoolean("mcb.verbose")) for (int k = 0; k + 4 < li.length; k += 5)
+                System.out.println("LYING " + (li[k] - ox) + "," + (li[k + 1] - oy) + "," + (li[k + 2] - oz) + " " + mcb.mc.BlockFacts.item(li[k + 3]) + " x" + li[k + 4] + " died@" + (out.diedAt[0] - ox) + "," + (out.diedAt[1] - oy) + "," + (out.diedAt[2] - oz) + " bot@" + (client.x() - ox) + "," + (client.y() - oy) + "," + (client.z() - oz));
+            r2.survey();
+            Map<Integer, Integer> have2;
+            Site site2;
+            List<String> shortList;
+            for (int attempt = 0; ; attempt++) {
+                have2 = carried(client);
+                for (Site.Stock st : s0.stock) if (st.count > 0) have2.merge(st.item, st.count, Integer::sum);
+                site2 = new Site(target, ox, oy, oz, have2);
+                site2.stock.addAll(s0.stock);
+                site2.containerBlocks.addAll(s0.containerBlocks);
+                Map<Integer, Integer> need = site2.stillNeeded(mcb.mc.Convert.view(level));
+                shortList = new ArrayList<>();
+                for (var e : need.entrySet()) { int h = have2.getOrDefault(e.getKey(), 0); if (h < e.getValue()) shortList.add((e.getValue() - h) + " " + mcb.mc.BlockFacts.item(e.getKey())); }
+                int loose = have2.getOrDefault(site2.scaffoldItem, 0), tower = have2.getOrDefault(mcb.build.ItemInfo.SCAFFOLDING, 0);
+                if (loose < 32) shortList.add((32 - loose) + " loose");
+                if (tower < 16) shortList.add((16 - tower) + " scaffolding");
+                // (mcbc.Job) short, and some of what was dropped still lies there: climb to it
+                if (shortList.isEmpty() || attempt > 0 || NO_CLIMB_PICKUP || r2.lyingAround(out.diedAt[0], out.diedAt[1], out.diedAt[2], dr) == 0) break;
+                out.climbPicked = r2.pickUpAroundClimbing(out.diedAt[0], out.diedAt[1], out.diedAt[2], dr, 5000);
+                if (out.climbPicked == 0) break;
+            }
+            readGrid(level, grid, oy, gy1, gx0, gz0, gx1, gz1, stone);
+            client.clearChanges();
+            client.takeLoadedChunks();
+            out.climbLeft = out.climbPicked < 0 ? -1 : r2.scaffoldLeft();
+            out.restart = shortList.isEmpty() ? "" : "short of " + String.join(", ", shortList);
+            if (shortList.isEmpty()) b = build(client, grid, site2, client, out, cur);
+            else b.status = "not started again: " + out.restart;
+        }
+        out.status = b.status;
+        out.ticks = ticks0 + b.ticks; out.placed = placed0 + b.placed; out.broken = broken0 + b.broken; out.trips = trips0 + b.trips;
+        out.scaffoldPlaced = b.scaffoldPlaced; out.scaffoldLeft = b.scaffoldLeft();
+        out.refusedBreaks = b.refusedBreaks; out.fallBreaksRefused = b.fallBreaksRefused; out.died = b.died;
+        out.trace = client.trace;
+        for (int i = 0; i < 5; i++) env.tickServer();
+        out.judge = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(env.level)), new mcb.mc.GameSurvival(env.level));
+        env.server.getPlayerList().remove(client.player);
+        env.wipe(grid.x0, oy, grid.z0, grid.x0 + grid.nx - 1, oy + grid.ny, grid.z0 + grid.nz - 1);
+        for (int i = 0; i < 3; i++) env.tickServer();
+        env.unpinSite();
+        env.setFallDamage(false);
+        return out;
+    }
+
+    private static Builder build(BotClient bc, Grid grid, Site site, BotClient client, Outcome out, Builder[] cur) {
+        Builder b = ClientPlanner.builder(bc, grid, site, oracle, maxFall16);
+        cur[0] = b;
+        b.verbose = Boolean.getBoolean("mcb.verbose");
         b.maxTicks = 48L * 3600 * 20;
         b.shortage = owner == null ? item -> false : item -> owner.test(client, item);
         try {
@@ -170,19 +287,15 @@ public final class ClientRun {
         } catch (RuntimeException e) {
             b.status = "crash: " + e;
         }
-        out.status = b.status;
-        out.ticks = b.ticks; out.placed = b.placed; out.broken = b.broken; out.trips = b.trips;
-        out.scaffoldPlaced = b.scaffoldPlaced; out.scaffoldLeft = b.scaffoldLeft();
-        out.refusedBreaks = b.refusedBreaks; out.fallBreaksRefused = b.fallBreaksRefused; out.died = b.died;
-        out.trace = client.trace;
-        for (int i = 0; i < 5; i++) env.tickServer();
-        out.judge = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(env.level)), new mcb.mc.GameSurvival(env.level));
-        env.server.getPlayerList().remove(client.player);
-        env.wipe(grid.x0, oy, grid.z0, grid.x0 + grid.nx - 1, oy + grid.ny, grid.z0 + grid.nz - 1);
-        for (int i = 0; i < 3; i++) env.tickServer();
-        env.unpinSite();
-        env.setFallDamage(false);
-        return out;
+        return b;
+    }
+
+    private static void readGrid(net.minecraft.server.level.ServerLevel level, Grid grid, int oy, int gy1, int gx0, int gz0, int gx1, int gz1, int stone) {
+        BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+        for (int y = oy - 1; y <= gy1; y++) for (int z = gz0; z <= gz1; z++) for (int x = gx0; x <= gx1; x++) {
+            int id = BotClient.loaded(level, x, z) ? Block.getId(level.getBlockState(q.set(x, y, z))) : stone;
+            grid.cur[grid.idx(x, y, z)] = (char) (StateInfo.air[id] ? 0 : id);
+        }
     }
 
     static Map<Integer, Integer> carried(BotClient c) {
@@ -197,7 +310,7 @@ public final class ClientRun {
         List<ItemStack> stacks = new ArrayList<>();
         addStacks(stacks, mcb.mc.BlockFacts.item(dry.scaffoldItem), scaffoldCount);
         addStacks(stacks, Items.SCAFFOLDING, towerCount);
-        for (Map.Entry<Integer, Integer> e : need.entrySet()) { int n = e.getValue(); addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), (int) Math.round((n + Math.max(4, n / 20)) * materialShare)); }
+        for (Map.Entry<Integer, Integer> e : need.entrySet()) { int n = e.getValue(); addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), exactMaterials ? n : (int) Math.round((n + Math.max(4, n / 20)) * materialShare)); }
         int perChest = 45, perStack = perChest * STACK_HEIGHT;
         int chestStacks = Math.max(1, (stacks.size() + perStack - 1) / perStack);
         int depotCols = Math.max(3, Math.min(24, (target.sx + 1) / 2));

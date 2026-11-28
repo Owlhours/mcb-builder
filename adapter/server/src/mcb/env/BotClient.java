@@ -255,7 +255,15 @@ public final class BotClient implements mcb.game.Client {
     public long trace = 0xcbf29ce484222325L;
     private void traceIn(long v) { trace = (trace ^ v) * 0x100000001b3L; }
 
+    /** (checks) Run at the end of each tick; null: nothing. */
+    public Runnable afterTick;
+
     @Override public void tick() {
+        tick0();
+        if (afterTick != null) afterTick.run();
+    }
+
+    private void tick0() {
         ticks++;
         traceIn(Float.floatToIntBits(yaw)); traceIn(Float.floatToIntBits(pitch));
         traceIn((kForward ? 1 : 0) | (kBack ? 2 : 0) | (kLeft ? 4 : 0) | (kRight ? 8 : 0) | (kJump ? 16 : 0) | (kSneak ? 32 : 0) | (kSprint ? 64 : 0)
