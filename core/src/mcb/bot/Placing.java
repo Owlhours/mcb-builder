@@ -682,7 +682,7 @@ abstract class Placing extends Moves {
         // (profile: a sweep from the same cell with no tick and no change to the world since the last one, which put
         // nothing in place: it asks the same questions again)
         boolean repeat = ticks == sweepTicks && worldEdits == sweepEdits && g.idx(cx(), cy(), cz()) == sweepCell && sweepNone;
-        // SWEEP_ONCE (candidate, off; MCB_SWEEP_ONCE): such a sweep is left out. A bot shut in where it stands tries one
+        // SWEEP_ONCE (MCB_NO_SWEEPONCE turns it off): such a sweep is left out. A bot shut in where it stands tries one
         // stance after another; each try swept first (two failing searches for every cell in reach) and then found
         // no route, without a tick in between - for hours on he4afb455.
         if (repeat && SWEEP_ONCE) { sweeping = false; sweepRepeats++; return; }
@@ -720,7 +720,7 @@ abstract class Placing extends Moves {
         }
     }
     boolean sweeping;
-    static final boolean SWEEP_ONCE = System.getenv("MCB_SWEEP_ONCE") != null;
+    static final boolean SWEEP_ONCE = System.getenv("MCB_NO_SWEEPONCE") == null;
     long sweepTicks = -1, sweepEdits = -1; int sweepCell = -1; boolean sweepNone;
     public long sweeps, sweepRepeats, sweepRepeatExpanded;
     String sweepStats() { return sweeps + "/" + sweepRepeats + "/" + sweepRepeatExpanded; }
