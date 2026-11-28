@@ -222,8 +222,28 @@ abstract class Placing extends Moves {
                 if (hit != null && hit.x == x && hit.y == y && hit.z == z) { c.look(yaw, pitch); return true; }
             }
         }
+        // AIM_GRID (candidate, off; MCB_AIMGRID turns it on): none of those points in view - a thin part (a closed trapdoor in the
+        // top half of its cell, a fence gate) may still show a strip of a face: a 3 x 3 grid on every face of every box
+        if (AIM_GRID) for (int k = 0; k < b.length; k += 6) {
+            double[] lo = {x + b[k], y + b[k + 1], z + b[k + 2]}, hi = {x + b[k + 3], y + b[k + 4], z + b[k + 5]};
+            for (int axis = 0; axis < 3; axis++) for (int side = 0; side < 2; side++) for (int u = 0; u < 3; u++) for (int v = 0; v < 3; v++) {
+                double[] pt = new double[3];
+                int a1 = (axis + 1) % 3, a2 = (axis + 2) % 3;
+                pt[axis] = side == 0 ? lo[axis] + 0.005 : hi[axis] - 0.005;
+                pt[a1] = lo[a1] + (hi[a1] - lo[a1]) * (0.15 + 0.35 * u);
+                pt[a2] = lo[a2] + (hi[a2] - lo[a2]) * (0.15 + 0.35 * v);
+                double dx = pt[0] - e.x, dy = pt[1] - e.y, dz = pt[2] - e.z;
+                double dist = Math.sqrt(dx * dx + dy * dy + dz * dz), hd = Math.sqrt(dx * dx + dz * dz);
+                if (dist > 4.45 || dist < 1e-6) continue;
+                float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+                Hit hit = oracle.pick(c, yaw, pitch);
+                if (hit != null && hit.x == x && hit.y == y && hit.z == z) { c.look(yaw, pitch); aimGrid++; return true; }
+            }
+        }
         return false;
     }
+    static final boolean AIM_GRID = System.getenv("MCB_AIMGRID") != null;
+    public long aimGrid;
 
     /** Right-clicks a placed block until its click-settable properties match (repeater delay, open trapdoor ...). */
     void adjust(int x, int y, int z, int t) {
