@@ -124,9 +124,12 @@ abstract class Placing extends Moves {
         for (int d = 0; d < 6 && !wanted; d++) wanted = StateInfo.interactive[g.get(x + DX[d], y + DY[d], z + DZ[d])];
         if (!wanted || onTower()) return false;   // (sneaking on scaffolding means sinking through it)
         if (SNEAK_CHECK && !sneakClickable(x, y, z, sp)) { sneaksSaved++; return false; }
+        boolean pre = SNEAK_AUDIT && sneakClickable(x, y, z, sp);
         c.keys(false, false, false, false, false, true, false);
         tick(); tick();
         boolean ok = tryPlace(x, y, z, t, sp);
+        if (SNEAK_AUDIT) { if (ok && !pre) { sneakMissed++; var e2 = c.eye(); log("SNEAKAUDIT missed " + rel(x, y, z) + " eye " + String.format("%.3f,%.3f,%.3f", e2.x - g.ox, e2.y - g.oy, e2.z - g.oz)); } else if (ok) sneakHit++; else sneakFail++;
+            long n = sneakMissed + sneakHit + sneakFail; if ((n & 255) == 0 || (ok && !pre)) System.out.println("SNEAKAUDIT n=" + n + " hit=" + sneakHit + " fail=" + sneakFail + " missed=" + sneakMissed + (ok && !pre ? " at " + rel(x, y, z) : "")); }
         c.releaseKeys();
         tick();
         return ok;
@@ -138,6 +141,9 @@ abstract class Placing extends Moves {
      *  standing cost those 3 ticks (3aa40858: about a third of its ticks). */
     static final boolean SNEAK_CHECK = System.getenv("MCB_SNEAKCHECK") != null;
     public long sneaksSaved;
+    /** (measuring) MCB_SNEAK_AUDIT: sneaking tries as before, counted against what sneakClickable said beforehand. */
+    static final boolean SNEAK_AUDIT = System.getenv("MCB_SNEAK_AUDIT") != null;
+    public long sneakMissed, sneakHit, sneakFail;
     boolean sneakClickable(int x, int y, int z, Spec sp) {
         var e = c.eye();
         boolean needsSupport = !oracle.floats(sp.first);
@@ -295,12 +301,12 @@ abstract class Placing extends Moves {
     static final boolean AIM_GRID = System.getenv("MCB_NO_AIMGRID") == null;
     public long aimGrid;
 
-    /** GATE_FACE (MCB_GATEFACE turns it on): a closed fence gate opens away from the player, and vanilla turns it
+    /** GATE_FACE (on; MCB_NO_GATEFACE turns it off): a closed fence gate opens away from the player, and vanilla turns it
      *  round first when the player looks at its back (FenceGateBlock: facing == the player's direction's opposite ->
      *  facing = the player's direction). A gate to be opened is clicked only with a look whose direction keeps (or
      *  makes) the target's facing; aimDirs holds the directions allowed (bit = Direction's 2D value: 0 south, 1 west,
      *  2 north, 3 east), and planStance looks for a spot on the right side. */
-    static final boolean GATE_FACE = System.getenv("MCB_GATEFACE") != null;
+    static final boolean GATE_FACE = System.getenv("MCB_NO_GATEFACE") == null;
     int aimDirs = 0xF;
     private static int[] gateFacing;
     /** The facing of a fence gate state (2D value), -1 if none. */
