@@ -888,6 +888,7 @@ abstract class Moves extends BuildState {
                 int x = path[i * 3], y = path[i * 3 + 1] - 1, z = path[i * 3 + 2];
                 boolean pOk = pillar(x, y, z);
                 if (pOk) rope.add(new int[] {Nav.PILLAR, x, y, z, x, y + 1, z, g.idx(x, y, z)});
+                if (!pOk && STALE_CHECK && !depot && count(scaffoldItem) == 0) checkScaffold();
                 if (!pOk) return fail("pillar at " + rel(x, y, z) + " have=" + count(scaffoldItem) + " cell=" + StateInfo.name(g.get(x, y, z)) + " below=" + StateInfo.name(g.get(x, y - 1, z)));
                 i++;
             } else if (m == Nav.BRIDGE) {
@@ -956,6 +957,7 @@ abstract class Moves extends BuildState {
                 long had = nTowerBlocks;
                 boolean tOk = tower(x, path[(i - 1) * 3 + 1], z, toY);
                 if (nTowerBlocks > had) roped += ropeIn(x, z, toY);
+                if (!tOk && STALE_CHECK && !depot && count(towerItem) == 0) checkScaffold();
                 if (!tOk) return fail("tower at " + rel(x, toY, z) + " from y=" + (path[(i - 1) * 3 + 1] - g.oy) + " have=" + count(towerItem) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
                 i = j;
             } else if (m == Nav.WING) {
@@ -1196,6 +1198,12 @@ abstract class Moves extends BuildState {
      * adding blocks to it as needed, and climbs there. Blocks are added the way a player does it: the first one
      * onto the floor, further ones by clicking the column from inside it (they appear on top).
      */
+    /** STALE_CHECK (client sites; off with MCB_NO_STALECHECK): a climb that failed for want of blocks (none carried)
+     *  reads what is left again (checkScaffold), so that the next way is planned without that kind. The clean-up kept
+     *  planning a scaffolding column to its last piece with none left (0 carried, 0 in the containers, 99 loose blocks
+     *  carried), failing at once each time, until the time was up (bc49ece0). */
+    static final boolean STALE_CHECK = System.getenv("MCB_NO_STALECHECK") == null;
+
     boolean tower(int x, int y, int z, int toY) {
         String old = enter("tower");
         try { return towerImpl(x, y, z, toY); } finally { activity = old; }

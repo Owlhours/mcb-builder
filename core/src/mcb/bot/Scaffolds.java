@@ -91,7 +91,12 @@ abstract class Scaffolds extends Stances {
             // builds for pieces of its own way (pillar, bridge) that lie 6 or more blocks behind it: they stand as
             // ordinary scaffolding and go with the clean-up, or when the bot next passes. (Walking back for them was up
             // to a third of all ticks of builds that ran out of time; applied to every build it cost as many as it won.)
-            if (ROPE_FAR && !there && !cleaning && !mainDone && behindPace() && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) >= 6) {
+            // ROPE_OUT (client sites; off with MCB_NO_ROPEOUT): a way with pieces outside the box is taken down now - left
+            // standing, they fail the bench run, are of no use as a way up into the build, and from the ground later (the
+            // clean-up) they are the dearest of all to climb for
+            boolean out = ROPE_OUT && !depot && !cleaning && ropeOutside()
+                    && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) <= ROPE_OUT_D;
+            if (ROPE_FAR && !(out && ROPE_OUT_FARTOO) && !there && !cleaning && !mainDone && behindPace() && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) >= 6) {
                 ropeOrphaned += rope.size();
                 rope.clear();
                 break;
@@ -105,6 +110,12 @@ abstract class Scaffolds extends Stances {
                 if (HUNG_BACK && !there && cleaning && !noScaffoldNav && c.onGround()
                         && hungWorth(rope.size(), Math.max(1, e[5] - g.oy)) && behindPace()) {
                     there = hungWayBack(e[4], e[5], e[6]);
+                }
+                // ROPE_OUT: the same climb back in the main pass, from where the bot is now (close by, mostly)
+                if (out && ROPE_OUT_CLIMB && !there && !noScaffoldNav && c.onGround() && !g.inBox(bx, by, bz) && by - g.oy >= ROPE_OUT_H) {
+                    ropeOutClimbs++;
+                    there = hungWayBack(e[4], e[5], e[6]);
+                    if (there) ropeOutBack++;
                 }
             }
             boolean ok = false;
@@ -407,6 +418,10 @@ abstract class Scaffolds extends Stances {
                 restock(g.oy + g.sy);
                 checkScaffold();
             }
+            // CLEAN_CHECK (client sites; off with MCB_NO_CLEANCHECK): what is carried and in the containers is looked at
+            // every round - with the chests empty the restock above never runs, and the clean-up went on planning
+            // columns of scaffolding it no longer had (none left; the loose blocks it carried would have done)
+            else if (CLEAN_CHECK && !depot) checkScaffold();
             // MAGMA_SNEAK (revision "magmasneak"): the clean-up walks the same floors as the main pass: hurt, it steps aside and
             // recovers as it does there before going on to the next piece
             if (MAGMA_SNEAK) guardHealth();
@@ -622,6 +637,26 @@ abstract class Scaffolds extends Stances {
     /** MCB_OWNDOWN, a measurement that is off (not taken on 2026-11-18: within noise over the seeds): see cleanupImpl. */
     static final boolean OWN_DOWN = System.getenv("MCB_OWNDOWN") != null;
     boolean ownDown;
+    /** CLEAN_CHECK, ROPE_OUT: see cleanup and undoRopeImpl. ROPE_OUT applies once ROPE_OUT_N (MCB_ROPEOUT_N, default 1)
+     *  pieces of the rope stand outside the box; ROPE_OUT_FARTOO (off with MCB_NO_ROPEOUTFARTOO): such a way is taken
+     *  down even when ROPE_FAR would leave it, however far back it is. */
+    static final boolean CLEAN_CHECK = System.getenv("MCB_NO_CLEANCHECK") == null;
+    static final boolean ROPE_OUT = System.getenv("MCB_NO_ROPEOUT") == null;
+    public long ropeOutClimbs, ropeOutBack;
+
+    /** ROPE_OUT: does a piece of the bot's own way (the rope) stand outside the box, ROPE_OUT_H (MCB_ROPEOUT_H, default
+     *  8) or more above its floor? (Lower ones the clean-up takes from the ground, cheaply.) */
+    static final int ROPE_OUT_D = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEOUT_D", "1000"));
+    static final boolean ROPE_OUT_FARTOO = System.getenv("MCB_NO_ROPEOUTFARTOO") == null;
+    static final boolean ROPE_OUT_CLIMB = System.getenv("MCB_NO_ROPEOUTCLIMB") == null;
+    static final int ROPE_OUT_H = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEOUT_H", "8"));
+    static final int ROPE_OUT_N = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEOUT_N", "1"));
+    boolean ropeOutside() {
+        int n = 0;
+        for (int[] r : rope) if (scaffold.contains(r[7]) && g.yOf(r[7]) - g.oy >= ROPE_OUT_H && !g.inBox(g.xOf(r[7]), g.yOf(r[7]), g.zOf(r[7]))) n++;
+        return n >= ROPE_OUT_N;
+    }
+
     /** On unless MCB_NO_ROPEFAR is set (simulator revision "ropefar"): see undoRopeImpl. */
     static final boolean ROPE_FAR = System.getenv("MCB_NO_ROPEFAR") == null;
     /** Measurement switches of OWN_DOWN, both off (simulator: the same variables): a piece climbed for in vain twice is
