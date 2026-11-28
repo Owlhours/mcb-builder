@@ -239,11 +239,52 @@ abstract class Supplies extends Scaffolds {
      * if it sees none, it first walks to the ground under the spot and looks again. Gives up on an item it cannot
      * get to, and stops after maxTicks. Returns the number of items it picked up.
      */
-    public int pickUpAround(int x, int y, int z, double r, long maxTicks) {
+    public int pickUpAround(int x, int y, int z, double r, long maxTicks) { return pickUpAround(x, y, z, r, maxTicks, false); }
+
+    /** (restock) Fetch just this, not the usual load; null: the usual. */
+    Map<Integer, Integer> fetchOnly;
+
+    /**
+     * (The client mod, after a death, when what it picked up with {@link #pickUpAround} and what the containers hold
+     * is not enough) The rest of what lies within r of (x, y, z) is where the bot cannot walk: on the walls or the
+     * roof where it died. A second try that climbs to it: first temporary blocks from the containers (only those) if
+     * it carries too few, then each item with the usual ways up, which are all taken down again after (the rope, then
+     * a clean-up of whatever else it put up). Call it after
+     * {@link #survey}. Returns the number of items it picked up there.
+     */
+    public int pickUpAroundClimbing(int x, int y, int z, double r, long maxTicks) {
+        long start = ticks;
+        int before = lyingAround(x, y, z, r);
+        if (before == 0) return 0;
+        if (looseCarried() < 32 && looseInStock()) {
+            fetchOnly = new LinkedHashMap<>();
+            fetchOnly.put(scaffoldItem, 64);
+            try { restock0(0); } finally { fetchOnly = null; }
+            checkScaffold();
+        }
+        pickUpAround(x, y, z, r, Math.max(1, maxTicks - (ticks - start)), true);
+        if (!rope.isEmpty()) undoRope();
+        // (what it put up on the way and could not take down with the rope: the build that follows does not know it)
+        if (!scaffold.isEmpty()) cleanup();
+        return Math.max(0, before - lyingAround(x, y, z, r));
+    }
+
+    /** The items lying within r of (x, y, z). */
+    public int lyingAround(int x, int y, int z, double r) {
+        int[] li = c.lyingItems(96);
+        int n = 0;
+        for (int k = 0; k + 4 < li.length; k += 5) {
+            double sx = li[k] - x, sy = li[k + 1] - y, sz = li[k + 2] - z;
+            if (sx * sx + sy * sy + sz * sz <= r * r) n += li[k + 4];
+        }
+        return n;
+    }
+
+    int pickUpAround(int x, int y, int z, double r, long maxTicks, boolean climb) {
         long start = ticks;
         int before = carriedItems();
         String old = enter("collect");
-        noScaffoldNav = true;
+        noScaffoldNav = !climb;
         it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap failed = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
         boolean walkedThere = false;
         try {
@@ -276,7 +317,10 @@ abstract class Supplies extends Scaffolds {
                 boolean ok = (cx() == ix && cy() == iy && cz() == iz) || (search(ix, iy, iz, 100000) && travel());
                 for (int w = 0; w < 12 && ok && carriedItems() <= had; w++) tick();   // (an item can be picked up only after a moment)
                 collectWalks++;
-                if (!ok || carriedItems() <= had) failed.addTo(g.idx(ix, iy, iz), ok ? 1 : 2);
+                if (!ok || carriedItems() <= had) {
+                    failed.addTo(g.idx(ix, iy, iz), ok ? 1 : 2);
+                    if (verbose) log("pick up: no item from " + rel(ix, iy, iz) + (ok ? " (got there)" : " (no way there)") + " climb=" + climb + " loose=" + looseCarried() + " cell=" + StateInfo.name(g.get(ix, iy, iz)) + " below=" + StateInfo.name(g.get(ix, iy - 1, iz)));
+                }
             }
         } finally { noScaffoldNav = false; activity = old; }
         int got = Math.max(0, carriedItems() - before);
@@ -446,6 +490,7 @@ abstract class Supplies extends Scaffolds {
                 }
             }
         }
+        if (fetchOnly != null) { need.clear(); need.putAll(fetchOnly); }
         List<Site.Stock> todo = new ArrayList<>();
         Map<Integer, Integer> missing = new LinkedHashMap<>();
         for (var e : need.entrySet()) { int m = e.getValue() - count(e.getKey()); if (m > 0) missing.put(e.getKey(), m); }

@@ -529,23 +529,34 @@ public final class Job {
         }
     }
 
-    private void run() {
-        ClientLevel level = mc.level;
-        phase = "reading the site";
-        // the grid from the client's world
-        int nx = gx1 - gx0 + 1, nz = gz1 - gz0 + 1, ny = gy1 - (oy - 1) + 1;
+    /** After a death the dropped items are picked up on a grid this much wider each way (and within DEATH_R of the
+     *  spot): thrown from high up the build, they land well beyond the usual margin. */
+    static final int DEATH_MARGIN = 16, DEATH_R = 18;
+
+    /** The grid round the site (wider by extra each way), read from the client's world. */
+    private Grid readGrid(ClientLevel level, int extra) {
+        int x0 = gx0 - extra, z0 = gz0 - extra, x1 = gx1 + extra, z1 = gz1 + extra;
+        int nx = x1 - x0 + 1, nz = z1 - z0 + 1, ny = gy1 - (oy - 1) + 1;
         int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        grid = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, gx0, gz0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
-        grid.outside = (x, y, z) -> {
+        Grid gr = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, x0, z0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
+        gr.outside = (x, y, z) -> {
             if (!LocalClient.loaded(level, x, z)) return stone;
             int id = Block.getId(level.getBlockState(new BlockPos(x, y, z)));
             return StateInfo.air[id] ? 0 : id;
         };
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
-        for (int y = oy - 1; y <= gy1; y++) for (int z = gz0; z <= gz1; z++) for (int x = gx0; x <= gx1; x++) {
+        for (int y = oy - 1; y <= gy1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
             int id = LocalClient.loaded(level, x, z) ? Block.getId(level.getBlockState(q.set(x, y, z))) : stone;
-            grid.cur[grid.idx(x, y, z)] = (char) (StateInfo.air[id] ? 0 : id);
+            gr.cur[gr.idx(x, y, z)] = (char) (StateInfo.air[id] ? 0 : id);
         }
+        return gr;
+    }
+
+    private void run() {
+        ClientLevel level = mc.level;
+        phase = "reading the site";
+        // the grid from the client's world
+        grid = readGrid(level, 0);
         client.clearChanges();
         client.takeLoadedChunks();
         ClientOracle oracle = new ClientOracle(client);
@@ -557,9 +568,10 @@ public final class Job {
         // started again after a death: first what the player dropped where it died (items vanish after 5 minutes)
         if (diedAt != null && System.currentTimeMillis() - diedMs < 280_000) {
             phase = "picking up what was dropped at the death";
-            reader = new Builder(client, grid, site0, oracle, Rules.client(Config.maxFall16));
+            reader = new Builder(client, readGrid(level, DEATH_MARGIN), site0, oracle, Rules.client(Config.maxFall16));
+            client.clearChanges();
             reader.maxTicks = Long.MAX_VALUE;
-            int got = reader.pickUpAround(diedAt[0], diedAt[1], diedAt[2], 12, Math.max(200, (280_000 - (System.currentTimeMillis() - diedMs)) / 50));
+            int got = reader.pickUpAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R, Math.max(200, (280_000 - (System.currentTimeMillis() - diedMs)) / 50));
             McbcMod.event("after the death: picked up " + got + " items near " + diedAt[0] + " " + diedAt[1] + " " + diedAt[2]);
             if (got > 0) Driver.say("picked up " + got + " of the items dropped at the death");
         }
@@ -569,22 +581,40 @@ public final class Job {
             reader.survey();
             for (String f : reader.surveyFailures) Driver.say("supply container " + f);
         }
-        Map<Integer, Integer> have = carried();
-        for (Site.Stock s : site0.stock) if (s.count > 0) have.merge(s.item, s.count, Integer::sum);
-        site = new Site(target, ox, oy, oz, have);
-        site.stock.addAll(site0.stock);
-        site.containerBlocks.addAll(site0.containerBlocks);
+        Map<Integer, Integer> have;
+        List<String> shortList;
+        for (int attempt = 0; ; attempt++) {
+            have = carried();
+            for (Site.Stock s : site0.stock) if (s.count > 0) have.merge(s.item, s.count, Integer::sum);
+            site = new Site(target, ox, oy, oz, have);
+            site.stock.addAll(site0.stock);
+            site.containerBlocks.addAll(site0.containerBlocks);
 
-        // enough of everything?
-        Map<Integer, Integer> need = site.stillNeeded(mcb.mc.Convert.view(level));
-        List<String> shortList = new ArrayList<>();
-        for (var e : need.entrySet()) {
-            int h = have.getOrDefault(e.getKey(), 0);
-            if (h < e.getValue()) shortList.add((e.getValue() - h) + " " + itemName(e.getKey()));
+            // enough of everything?
+            Map<Integer, Integer> need = site.stillNeeded(mcb.mc.Convert.view(level));
+            shortList = new ArrayList<>();
+            for (var e : need.entrySet()) {
+                int h = have.getOrDefault(e.getKey(), 0);
+                if (h < e.getValue()) shortList.add((e.getValue() - h) + " " + itemName(e.getKey()));
+            }
+            int loose = have.getOrDefault(site.scaffoldItem, 0), tower = have.getOrDefault(mcb.build.ItemInfo.SCAFFOLDING, 0);
+            if (loose < 32) shortList.add((32 - loose) + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
+            if (tower < 16) shortList.add((16 - tower) + " scaffolding");
+            // short, and some of what was dropped still lies there (up on the build, out of walking reach): climb to it
+            if (shortList.isEmpty() || attempt > 0 || reader == null || diedAt == null || System.currentTimeMillis() - diedMs >= 270_000) break;
+            if (reader.lyingAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R) == 0) break;
+            phase = "climbing to what was dropped at the death";
+            int got = reader.pickUpAroundClimbing(diedAt[0], diedAt[1], diedAt[2], DEATH_R, Math.max(200, (280_000 - (System.currentTimeMillis() - diedMs)) / 50));
+            McbcMod.event("after the death: climbed to and picked up " + got + " more items near " + diedAt[0] + " " + diedAt[1] + " " + diedAt[2]);
+            if (got == 0) break;
+            Driver.say("picked up " + got + " more of the items dropped at the death");
         }
-        int loose = have.getOrDefault(site.scaffoldItem, 0), tower = have.getOrDefault(mcb.build.ItemInfo.SCAFFOLDING, 0);
-        if (loose < 32) shortList.add((32 - loose) + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
-        if (tower < 16) shortList.add((16 - tower) + " scaffolding");
+        if (diedAt != null && reader != null) {
+            // (the reader moved about on a grid of its own: the build's grid is read afresh)
+            grid = readGrid(level, 0);
+            client.clearChanges();
+            client.takeLoadedChunks();
+        }
         if (!shortList.isEmpty()) {
             endText = "not started: short of " + String.join(", ", shortList) + ". Put them in your inventory or a supply container, then /mcbc build again.";
             phase = "short of materials";
