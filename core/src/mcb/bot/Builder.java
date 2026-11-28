@@ -1087,24 +1087,34 @@ public final class Builder extends Supplies {
     static final boolean DEPOT_PACE = System.getenv("MCB_NO_DEPOT_PACE") == null;
     static final long DEPOT_PACE_MIN = Long.parseLong(System.getenv().getOrDefault("MCB_DEPOT_PACE_MIN", "1000"));
 
-    /** ROPE_LITTER (MCB_ROPE_LITTER=<n>, depot builds; off when unset): ROPE_FAR's test. Far rope leaves the bot's way
-     *  standing; with this, not while more than n of its loose blocks (not columns, not the rope now being taken in)
-     *  already stand in the build. Unset: exactly behindPace(). */
-    static final int ROPE_LITTER = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPE_LITTER", "-1"));
+    /** ROPE_LITTER (depot builds; MCB_ROPE_LITTER=<n>, default 64, -1 turns it off): far rope (Scaffolds, ROPE_FAR)
+     *  leaves the bot's way standing when the build is behind its pace. With DEPOT_PACE that is every big depot build,
+     *  and the pieces left standing pile up (02dc970d: 2,822 orphaned, ticks 0.88M -> 2.16M). So while the bot takes a
+     *  rope in (undoRope, main pass), the build does not count as behind its pace once more than n of the bot's loose
+     *  blocks (not columns, not the rope itself) already stand: the bot walks back for its rope as before. Done here,
+     *  around undoRope, so that P's Scaffolds stays as it is; in undoRope's main-pass part behindPace() is asked only
+     *  by ROPE_FAR. Full tier: 284 = 284, ticks -4.0%, 02dc970d 2.16M -> 1.01M. */
+    static final int ROPE_LITTER = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPE_LITTER", "64"));
+    private boolean undoingRope;
     public long litterRefused;
-    boolean ropeFarOk() {
-        if (!behindPace()) return false;
-        if (ROPE_LITTER < 0 || !depot) return true;
+    @Override void undoRope() {
+        boolean was = undoingRope;
+        undoingRope = true;
+        try { super.undoRope(); } finally { undoingRope = was; }
+    }
+    private boolean ropeLitterHigh() {
+        if (ROPE_LITTER < 0 || !depot || cleaning || mainDone) return false;
         int n = -rope.size();
         for (var it = scaffold.iterator(); it.hasNext(); ) { int i = it.nextInt(); if (!StateInfo.scaffolding[g.cur[i]]) n++; }
-        if (n <= ROPE_LITTER) return true;
+        if (n <= ROPE_LITTER) return false;
         litterRefused++;
-        return false;
+        return true;
     }
 
     /** ROPE_FAR: is the build behind its pace - at the rate so far, would placing every target cell alone take more
      *  than 60 % of the ticks allowed? Asked once 2 % of the cells (300 at least) stand; a build found behind stays so. */
     boolean behindPace() {
+        if (undoingRope && ropeLitterHigh()) return false;
         if (behind) return true;
         if (cellsTotal < 0) { long n = 0; for (int t : g.tgt) if (t != 0) n++; cellsTotal = n; }
         if (!depot && CLIENT_PACE) return behind = true;
