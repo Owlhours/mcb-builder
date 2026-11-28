@@ -64,7 +64,7 @@ public final class Nav {
 
     /** A search that is kept alive between questions: its own nodes and heap (swapped in while it runs). */
     static final class Kept {
-        int[] stamp, cost, parent; byte[] how; long[] heap = new long[1024]; int heapSize, epoch;
+        int[] stamp, cost, parent; byte[] how; NavQueue heap = new NavQueue(); int epoch;
         boolean live; long key; int expanded; int tx, ty, tz;
         /** the cells expanded so far, in order */
         int[] closed = new int[1024]; int nClosed;
@@ -80,10 +80,10 @@ public final class Nav {
     public int newExpanded;
     void dropKept() { for (Kept k : keptSearch) k.live = false; }
     private void swapKept(Kept k) {
-        int[] a; byte[] b; long[] h; int n;
+        int[] a; byte[] b; NavQueue h; int n;
         a = stamp; stamp = k.stamp; k.stamp = a; a = cost; cost = k.cost; k.cost = a; a = parent; parent = k.parent; k.parent = a;
         b = how; how = k.how; k.how = b; h = heap; heap = k.heap; k.heap = h;
-        n = heapSize; heapSize = k.heapSize; k.heapSize = n; n = epoch; epoch = k.epoch; k.epoch = n;
+        n = epoch; epoch = k.epoch; k.epoch = n;
     }
 
     /**
@@ -104,8 +104,8 @@ public final class Nav {
         finally { swapKept(k); kept = null; keptWasResumed = keptResume; keptResume = false; }
     }
     private int epoch;
-    private long[] heap = new long[1024];
-    private int heapSize;
+    /** The open list (NavQueue: how it is kept does not change what is taken when). */
+    private NavQueue heap = new NavQueue();
     public int scaffoldPenalty = 40;
     public int towerPenalty = 3;
     public int perchPenalty = 0;   // (tried 40: far more scaffolding and time for nothing)
@@ -164,35 +164,9 @@ public final class Nav {
         if (FOOT_MEMO) { foot = new int[n]; landVal = new int[n]; mineVal = new int[n]; }
     }
 
-    private void push(long key, int node) {
-        if (heapSize == heap.length) heap = java.util.Arrays.copyOf(heap, heap.length * 2);
-        long v = (key << 32) | (node & 0xffffffffL);
-        int i = heapSize++;
-        while (i > 0) {
-            int p = (i - 1) >> 1;
-            if (heap[p] <= v) break;
-            heap[i] = heap[p];
-            i = p;
-        }
-        heap[i] = v;
-    }
+    private void push(long key, int node) { heap.push((key << 32) | (node & 0xffffffffL)); }
 
-    private long pop() {
-        long top = heap[0];
-        long v = heap[--heapSize];
-        int i = 0;
-        while (true) {
-            int l = 2 * i + 1;
-            if (l >= heapSize) break;
-            int r = l + 1;
-            int m = r < heapSize && heap[r] < heap[l] ? r : l;
-            if (heap[m] >= v) break;
-            heap[i] = heap[m];
-            i = m;
-        }
-        heap[i] = v;
-        return top;
-    }
+    private long pop() { return heap.pop(); }
 
     private int tx, ty, tz;
 
@@ -258,8 +232,7 @@ public final class Nav {
     private void goOnOnce() {
         once = true;
         wentOnce = true;
-        long[] old = java.util.Arrays.copyOf(heap, heapSize);
-        heapSize = 0;
+        long[] old = heap.drain();
         for (long v : old) {
             int n = (int) v;
             int h = heuristic(g.xOf(n), g.yOf(n), g.zOf(n));
@@ -408,7 +381,7 @@ public final class Nav {
     private boolean search0(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         // (a kept search, see searchKept; `resume`: go on where the last question stopped)
         final boolean resume = kept != null && keptResume;
-        if (!resume) { epoch++; heapSize = 0; }
+        if (!resume) { epoch++; heap.clear(); }
         once = false;
         expanded = resume ? kept.expanded : 0;
         final int expandedBefore = expanded;
@@ -426,29 +399,13 @@ public final class Nav {
         if (resume && (kept.tx != gx || kept.ty != gy || kept.tz != gz)) {
             // aim the search at this question's goal: every open cell gets its key for the new goal (entries that
             // are out of date are dropped on the way), and the heap is put in order again
-            int n = 0;
-            for (int j = 0; j < heapSize; j++) {
-                long v = heap[j];
+            long[] open = heap.drain();
+            for (long v : open) {
                 int node = (int) v, x = g.xOf(node), y = g.yOf(node), z = g.zOf(node), c = cost[node];
                 tx = kept.tx; ty = kept.ty; tz = kept.tz;
                 if ((int) (v >>> 32) != c + heuristic(x, y, z)) continue;
                 tx = gx; ty = gy; tz = gz;
-                heap[n++] = ((long) (c + heuristic(x, y, z)) << 32) | (node & 0xffffffffL);
-            }
-            heapSize = n;
-            for (int st = n / 2 - 1; st >= 0; st--) {
-                long v = heap[st];
-                int i = st;
-                while (true) {
-                    int l = 2 * i + 1;
-                    if (l >= n) break;
-                    int r = l + 1;
-                    int m = r < n && heap[r] < heap[l] ? r : l;
-                    if (heap[m] >= v) break;
-                    heap[i] = heap[m];
-                    i = m;
-                }
-                heap[i] = v;
+                heap.push(((long) (c + heuristic(x, y, z)) << 32) | (node & 0xffffffffL));
             }
             kept.tx = gx; kept.ty = gy; kept.tz = gz;
             tx = gx; ty = gy; tz = gz;
@@ -483,7 +440,7 @@ public final class Nav {
         boolean found = false;
         // (a continued search: the goal counts as found once it has been reached at all)
         boolean spent = false;
-        while (!spent && heapSize > 0) {
+        while (!spent && heap.size() > 0) {
             if (resume && stamp[goal] == epoch) { build(goal); goalCost = cost[goal]; reached = goal; found = true; break; }
             long top = pop();
             int i = (int) top;
@@ -672,7 +629,7 @@ public final class Nav {
         if (kept != null) {
             // (a goal reached by the very last expansion of a continued search)
             if (resume && !found && !spent && stamp[goal] == epoch) { build(goal); goalCost = cost[goal]; reached = goal; found = true; }
-            exhausted = !found && heapSize == 0;
+            exhausted = !found && heap.size() == 0;
             // (what was really expanded: the cell at which the budget ran out went back on the heap)
             int real = countSpent ? expanded : spent ? Math.max(expandedBefore, expanded - 1) : expanded;
             if (countSpent) expanded = keptBudget + 1;
@@ -681,7 +638,7 @@ public final class Nav {
             totalExpanded += newExpanded;
             return found;
         }
-        exhausted = heapSize == 0 && expanded <= maxExpand;
+        exhausted = heap.size() == 0 && expanded <= maxExpand;
         totalExpanded += expanded;
         newExpanded = expanded;
         return false;
