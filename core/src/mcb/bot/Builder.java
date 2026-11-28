@@ -1080,9 +1080,12 @@ public final class Builder extends Supplies {
      *  came on there. A client build counts as behind its pace from the start. */
     static final boolean CLIENT_PACE = !"off".equals(System.getenv("MCB_CLIENT_PACE"));
 
-    /** DEPOT_PACE (candidate, off; MCB_DEPOT_PACE turns it on): depot sites count as behind pace from the start, as client
-     *  sites do (CLIENT_PACE), so the pace-gated speed-ups (cover tour, far rope, walk-way wings, near clean ...) are on. */
-    static final boolean DEPOT_PACE = System.getenv("MCB_DEPOT_PACE") != null;
+    /** DEPOT_PACE (MCB_NO_DEPOT_PACE turns it off): a depot build of at least DEPOT_PACE_MIN target cells counts as
+     *  behind its pace from the start, as client builds do (CLIENT_PACE), so the pace-gated speed-ups (cover tour, far
+     *  rope, walk-way wings, near clean ...) are on throughout. Full tier: ticks -20%; on the builds under 1000 cells
+     *  the few ticks won came with lost builds (6be96f44, 012c962d), hence the floor. */
+    static final boolean DEPOT_PACE = System.getenv("MCB_NO_DEPOT_PACE") == null;
+    static final long DEPOT_PACE_MIN = Long.parseLong(System.getenv().getOrDefault("MCB_DEPOT_PACE_MIN", "1000"));
 
     /** ROPE_FAR: is the build behind its pace - at the rate so far, would placing every target cell alone take more
      *  than 60 % of the ticks allowed? Asked once 2 % of the cells (300 at least) stand; a build found behind stays so. */
@@ -1090,7 +1093,7 @@ public final class Builder extends Supplies {
         if (behind) return true;
         if (cellsTotal < 0) { long n = 0; for (int t : g.tgt) if (t != 0) n++; cellsTotal = n; }
         if (!depot && CLIENT_PACE) return behind = true;
-        if (depot && DEPOT_PACE) return behind = true;
+        if (depot && DEPOT_PACE && cellsTotal >= DEPOT_PACE_MIN) return behind = true;
         if (cellsPlaced < Math.max(300, cellsTotal / 50)) return false;
         behind = (double) ticks * cellsTotal / cellsPlaced > maxTicks * 0.60;
         return behind;
