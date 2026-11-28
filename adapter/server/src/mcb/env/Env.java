@@ -157,7 +157,8 @@ public final class Env {
     private static final java.util.Set<String> ITEM_SAFE = java.util.Set.of("minecraft:crafter", "minecraft:furnace", "minecraft:blast_furnace",
         "minecraft:smoker", "minecraft:brewing_stand", "minecraft:campfire", "minecraft:soul_campfire", "minecraft:beacon", "minecraft:conduit", "minecraft:bell",
         "minecraft:sign", "minecraft:hanging_sign", "minecraft:daylight_detector", "minecraft:enchanting_table", "minecraft:sculk_sensor",
-        "minecraft:calibrated_sculk_sensor", "minecraft:sculk_catalyst", "minecraft:sculk_shrieker", "minecraft:creaking_heart");
+        "minecraft:calibrated_sculk_sensor", "minecraft:sculk_catalyst", "minecraft:sculk_shrieker", "minecraft:creaking_heart",
+        "minecraft:shulker_box", "minecraft:jukebox", "minecraft:beehive", "minecraft:bee_nest", "minecraft:end_gateway");
     private boolean hoppersKnown, hoppersInert, idleTick, skipHoppers, gateIn;
     private int expectedTickers = -1;
     private final GateTicker gate = new GateTicker();
