@@ -69,13 +69,16 @@ abstract class Scaffolds extends Stances {
     boolean rescuing;
     final IntOpenHashSet rescueFailed = new IntOpenHashSet();
 
+    static final boolean TAKE_BACK = Sw.env("MCB_NO_TAKEBACK") == null;
+
     void undoRope() {
         String old = enter("undo");
         towersOff = true;
         int had = rope.size();
         try { undoRopeImpl(); } finally { activity = old; towersOff = false; }
         // THRIFT: what fell from the pieces it broke from a distance lies close by
-        if (had > 0 && thrifty() && collectDrops()) thriftCollects++;
+        if (had > 0 && pickupMode()) { if (collectFresh()) thriftCollects++; }
+        else if (had > 0 && thrifty() && collectDrops()) thriftCollects++;
     }
 
     void undoRopeImpl() {
@@ -96,7 +99,10 @@ abstract class Scaffolds extends Stances {
             // clean-up) they are the dearest of all to climb for
             boolean out = ROPE_OUT && !depot && !cleaning && ropeOutside()
                     && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) <= ROPE_OUT_D;
-            if (ROPE_FAR && !(out && ROPE_OUT_FARTOO) && !there && !cleaning && !mainDone && behindPace() && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) >= 6) {
+            // TAKE_BACK (with PICKUP; off with MCB_NO_TAKEBACK): with a finite supply the bot walks back for its way as
+            // before ROPE_FAR - pieces left standing are pieces it no longer has, and taken in they drop where it picks them up
+            // (KEEP_NEAR with KEEP_BACK: also - a kept rope left behind is a whole way for the clean-up to climb for)
+            if (ROPE_FAR && !((TAKE_BACK || (KEEP_NEAR && KEEP_BACK)) && pickupMode()) && !(out && ROPE_OUT_FARTOO) && !there && !cleaning && !mainDone && behindPace() && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) >= 6) {
                 ropeOrphaned += rope.size();
                 rope.clear();
                 break;
@@ -212,7 +218,11 @@ abstract class Scaffolds extends Stances {
 
     boolean removeScaffold(int i) {
         String old = enter("unscaffold");
-        try { return removeScaffoldImpl(i); } finally { activity = old; }
+        boolean ok;
+        try { ok = removeScaffoldImpl(i); } finally { activity = old; }
+        // PICKUP: what the taking down dropped lies close by
+        if (ok && pickupMode()) collectFresh();
+        return ok;
     }
 
     static final boolean CAREFUL = System.getenv("MCB_NO_CAREFUL") == null;   // (on; the variable switches it off for a comparison)

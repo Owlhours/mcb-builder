@@ -3,6 +3,7 @@ package mcb.env;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import java.util.ArrayDeque;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.core.Direction;
 import net.minecraft.network.HashedStack;
 import net.minecraft.network.protocol.Packet;
@@ -165,6 +166,14 @@ public final class BotClient implements mcb.game.Client {
     @Override public float pitch() { return pitch; }
     @Override public mcb.game.Vec3 eye() { Vec3 e = player.getEyePosition(); return new mcb.game.Vec3(e.x, e.y, e.z); }
     @Override public double reach() { return player.blockInteractionRange(); }
+    private BlockHitResult forcedHit;
+    @Override public void forceHit(mcb.game.Hit h) {
+        forcedHit = new BlockHitResult(new Vec3(h.px, h.py, h.pz), Direction.from3DDataValue(h.face), new BlockPos(h.x, h.y, h.z), false);
+    }
+    @Override public void setReach(double r) {
+        var a = player.getAttribute(Attributes.BLOCK_INTERACTION_RANGE);
+        if (a != null) a.setBaseValue(r);
+    }
     @Override public boolean sneaking() { return player.isShiftKeyDown(); }
     @Override public float health() { return player.getHealth(); }
     @Override public boolean dead() { return player.isDeadOrDying(); }
@@ -255,6 +264,10 @@ public final class BotClient implements mcb.game.Client {
     public long trace = 0xcbf29ce484222325L;
     private void traceIn(long v) { trace = (trace ^ v) * 0x100000001b3L; }
 
+    /** (multibot) The team this bot ticks with, and the thread its planner runs on; null: alone. */
+    public Team team;
+    Thread thread;
+
     /** (checks) Run at the end of each tick; null: nothing. */
     public Runnable afterTick;
 
@@ -284,6 +297,7 @@ public final class BotClient implements mcb.game.Client {
         wantSlot = -1;
         if (!screenOpen()) {
             hit = player.pick(player.blockInteractionRange(), 1.0f, false);
+            if (forcedHit != null) { hit = forcedHit; forcedHit = null; }
             handleKeybinds();
             if (missTime > 0) missTime--;
         } else {
@@ -301,8 +315,8 @@ public final class BotClient implements mcb.game.Client {
         // which chunks are kept loaded around the player; do that part here.
         if (!env.pinned()) env.level.getChunkSource().move(player);
 
-        // --- the server's tick ---
-        env.tick(player);
+        // --- the server's tick --- (multibot: once per round of the team, see Team)
+        if (team != null) team.endTurn(this); else env.tick(player);
         acceptTeleports();
         traceIn(Double.doubleToLongBits(player.getX())); traceIn(Double.doubleToLongBits(player.getY())); traceIn(Double.doubleToLongBits(player.getZ()));
     }

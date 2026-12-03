@@ -105,6 +105,10 @@ public interface Client {
     /** Items lying on the ground within r blocks of the player, as {x, y, z, item, count} per item entity (x, y, z the
      *  cell it lies in). Empty where broken blocks drop nothing, or where this client cannot see them. */
     default int[] lyingItems(double r) { return new int[0]; }
+    /** (cheat ladder) The next use click lands on this hit instead of what the crosshair rests on. */
+    default void forceHit(Hit h) { throw new UnsupportedOperationException("forceHit"); }
+    /** (cheat ladder) Interaction range in blocks. */
+    default void setReach(double r) { }
     /** What the bot is doing, for a status display. */
     default void note(String what) { }
 }

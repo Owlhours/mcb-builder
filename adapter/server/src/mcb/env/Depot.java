@@ -44,7 +44,7 @@ public final class Depot {
         addStacks(stacks, net.minecraft.world.item.Items.SCAFFOLDING, towerCount);
         for (Map.Entry<Integer, Integer> e : need.entrySet()) {
             int n = e.getValue();
-            addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(4, n / 20));
+            addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(Integer.getInteger("resMin", 4), (int) (n * Double.parseDouble(System.getProperty("resFrac", "0.05"))))); // (multibot round 2: -DresMin/-DresFrac; default = max(4, n/20))
         }
         // (the last row of every chest stays empty: room to put things back)
         int perChest = 45;

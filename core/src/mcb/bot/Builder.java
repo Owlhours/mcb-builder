@@ -126,7 +126,7 @@ public final class Builder extends Supplies {
             // what was put off: one more try each, now that everything else stands - first from places the bot can
             // leave again, then from anywhere (it breaks its way out afterwards and repairs that from outside)
             { int nd = 0; for (int cell : deferred) if (needs(cell)) nd++; noteMainDone(nd); }
-            mainDone = true;
+            mainDone = true; egScafAtMain = scaffoldPlaced; long[] egPre = egMark();
             lateToo = false;
             deferredPass(false);
             undoRope();
@@ -137,10 +137,42 @@ public final class Builder extends Supplies {
             deferredPass(false);
             undoRope();
             reconcile();
+            egStageEnd("pre", egPre);
             status = "built";
             buildTicks = ticks; buildWallMs = System.currentTimeMillis() - wallStart;
+            builtUse = new java.util.TreeMap<>(tickUse); builtScaffold = scaffold.size();
             endGame();
-            if (REPAIR) repair();
+            // (multibot round 2, -Dhelp=true) through with its own clean-up: take over part of a partner's standing
+            // scaffolding (whole columns of it, away from where the partner is) and clean that up too, again and again
+            if (helpClean != null) for (int h = 0; h < 40 && !timeShort() && helpClean.getAsBoolean(); h++) {
+                long h0 = ticks; int had = scaffold.size();
+                helps++; endGame(); helpTicks += ticks - h0;
+                // (HELP_STOP) what was taken over mostly still stands: this bot is no use at it, stop helping
+                if (HELP_STOP && scaffold.size() * 2 > had) break;
+            }
+            // (multibot round 2, -Dshare=true) through with its own: take over columns a partner still has cells left
+            // in (put off, failed), with their stock, and build them as the rest of the programme was (MultiRun.steal2)
+            if (shareTail != null) for (int h = 0; h < 40 && !timeShort() && shareTail.getAsBoolean(); h++) {
+                long h0 = ticks; shares++;
+                mainLoop();
+                deferredPass(false);
+                undoRope();
+                reconcile();
+                deferredPass(true);
+                undoRope();
+                reconcile();
+                endGame();
+                shareTicks += ticks - h0;
+            }
+            // (multibot) the repair pass is had once, by the last bot still at work, over the whole build: it takes
+            // over every cell and whatever temporary blocks its partners left standing (soloRepair answers that)
+            // (multibot round 2) tail=own: each bot first repairs its own columns; tail=split: the bots wait for one
+            // another, then split what is still bad by column (MultiRun.splitTail) and repair their parts side by side
+            if (REPAIR) {
+                if (ownRepair) { long r0 = ticks; repair(); repairTicks += ticks - r0; }
+                if (tailSplit != null && tailSplit.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; splitRepairs++; }
+                if (soloRepair == null || soloRepair.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; soloRepairTicks += ticks - r0; }
+            }
             // OWN_DOWN: the last word on the scaffolding is had from the ground. The rounds above can end with the bot
             // up on the build, on what it put up to get there - and from up there it cannot take its own way down
             // away. It goes back to the chests, by whatever that takes, and takes down what can be had from there with
@@ -172,11 +204,75 @@ public final class Builder extends Supplies {
             }
             status = "done";
         } catch (OutOfTime e) {
-            status = died ? "died" : ticks >= maxTicks ? "out of time" : "wall limit";
+            status = died ? "died" : ticks - freed >= maxTicks ? "out of time" : "wall limit";
         }
         c.releaseKeys();
         c.holdAttack(false);
     }
+
+    // ---- (multibot) work handed between bots (see mcb.headless.MultiRun)
+    /** Asked when the bot has nothing of its own left in the main programme: true when it was given more. */
+    public java.util.function.BooleanSupplier steal;
+    /** Asked before the repair pass: false = skip it (a partner still at work will have it). */
+    public java.util.function.BooleanSupplier soloRepair;
+    /** (round 2) Asked after the own end game: true when part of a partner's scaffolding was handed over. */
+    public java.util.function.BooleanSupplier helpClean, shareTail;
+    public long shares, shareTicks;
+    static final boolean HELP_STOP = Boolean.getBoolean("helpStop");
+    /** (round 2) ticks by activity and scaffolding standing when "built" (what the tail after it is made of) */
+    public java.util.TreeMap<String, Long> builtUse; public int builtScaffold;
+    public long helps, helpTicks;
+    /** (round 2) The pieces of temporary blocks standing (own). */
+    public int tempCount() { return scaffold.size(); }
+    /** (round 2) Repair the own columns first, before the solo/split pass. */
+    public boolean ownRepair;
+    /** (round 2) Waits for the partners, takes a share of what is still bad; true when that share has work. */
+    public java.util.function.BooleanSupplier tailSplit;
+    /** (round 2) ticks spent in repair passes / in the solo one / waiting at the tail barrier; split passes had */
+    public long repairTicks, soloRepairTicks, waitTicks, splitRepairs;
+    /** (round 2) taking stock from the chests just now (its ledger must not change under it) */
+    public boolean isRestocking() { return restocking; }
+    /** (round 2) A temporary block of mine is now a partner's to take down: forget it. */
+    public void dropTemp(int i) { unmarkStray(i); }
+    /** (round 2) Bad cells of a column by this bot's picture, whoever owns them (judge kinds 1-3). */
+    public int badIn(int x, int z) {
+        var m = mine; mine = null;
+        try { int n = 0; for (int y = g.oy; y < g.oy + g.sy; y++) if (badKind(g.idx(x, y, z)) != 0) n++; return n; }
+        finally { mine = m; }
+    }
+    /** (round 2) Adds what the missing/wrong cells of a column take (by item) into m, whoever owns them. */
+    public void badItems(int x, int z, java.util.Map<Integer, Integer> m) {
+        var mm = mine; mine = null;
+        try {
+            for (int y = g.oy; y < g.oy + g.sy; y++) {
+                int i = g.idx(x, y, z), k = badKind(i);
+                if (k != 1 && k != 2) continue;
+                int t = g.tgt[i];
+                if (StateInfo.itemCount[t] == 0) continue;
+                m.merge(StateInfo.item[t], (int) StateInfo.itemCount[t], Integer::sum);
+                int extra = StateInfo.contentItem[t];
+                if (extra != mcb.build.ItemInfo.NONE) m.merge(extra, 1, Integer::sum);
+            }
+        } finally { mine = mm; }
+    }
+    /** Whatever stands in cell i is a temporary block to take down (a partner's, left behind). */
+    public void adoptStray(int i) { if (g.cur[i] != 0 && markStray(i)) adopted++; }
+    /** (multibot) partner temporary blocks seen and left alone; partner blocks taken over at the end. */
+    public long partnerTemp, adopted;
+    /** Cells of this bot's own temporary blocks. */
+    public int[] tempCells() { return scaffold.toIntArray(); }
+    /** Still in the main programme (cells may be taken from it). */
+    public boolean inMain() { return colNext != null && !mainDone; }
+    /** A column is no longer this bot's (ownership already changed): forget its next cell. */
+    public void dropColumn(int x, int z) { setNext(x, z, NONE); }
+    /** A column is now this bot's (ownership already changed): its next cell. */
+    public void takeColumn(int x, int z) { setNext(x, z, scanColumn(x, g.oy, z)); }
+    /** needs(i), for code outside the package. */
+    public boolean wouldNeed(int i) { return needs(i); }
+    /** Cells of a column still to do, by this bot's picture and ownership. */
+    public int remainingIn(int x, int z) { int n = 0; for (int y = g.oy; y < g.oy + g.sy; y++) if (needs(g.idx(x, y, z))) n++; return n; }
+    /** Target cells of a column still to do by this bot's picture, whoever owns them. */
+    public int openIn(int x, int z) { int n = 0; for (int y = g.oy; y < g.oy + g.sy; y++) { int i = g.idx(x, y, z); int t = g.tgt[i]; if (t != 0 && !skipped.get(i) && !matches(g.cur[i], t) && !StateInfo.secondary[t]) n++; } return n; }
 
     /** True when the ticks left are about what taking down the standing scaffolding will need. */
     /** The main programme: the nearest allowed cell, again and again, until none is left or time is short. */
@@ -185,11 +281,13 @@ public final class Builder extends Supplies {
             while (true) {
                 // near the end of the time allowed: what stands must still be cleared of scaffolding, and a few
                 // blocks short is better than scaffolding all over
-                if (timeShort()) { if (verbose) log("time is running out: " + (maxTicks - ticks) + " ticks left, " + scaffold.size() + " scaffold blocks standing - on to the clean-up"); break; }
+                if (timeShort()) { if (verbose) log("time is running out: " + (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " scaffold blocks standing - on to the clean-up"); break; }
                 // COVER_TOUR: the spot nearby that serves the most cells first (coverTour)
                 if (coverTour()) { guard = 0; continue; }
                 int i = pickNext();
                 if (i < 0) {
+                    // (multibot) nothing of my own left that may go now: take over part of a partner's share
+                    if (blocked.isEmpty() && steal != null && steal.getAsBoolean()) { guard = 0; continue; }
                     // everything that may go next has been tried and found no way: let those cells wait (they may
                     // hang from something built later) and move on above them
                     if (blocked.isEmpty()) break;
@@ -348,6 +446,8 @@ public final class Builder extends Supplies {
     /** Everything after the build proper: the clean-up rounds, the put-off cells in between, the rounds that may
      *  break through, and the mending of what they broke. */
     void endGame() {
+            egBest = Long.MAX_VALUE;
+            long[] m0 = egMark();
             cleanup();
             websToo = true;
             // cells that waited for scaffolding under them to go
@@ -363,7 +463,10 @@ public final class Builder extends Supplies {
             undoRope();
             reconcile();
             cleanup();
+            egStageEnd("eg0", m0);
+            egInRounds = true;
             for (int round = 0; round < 3 && (!scaffold.isEmpty() || anyDeferred()) && !timeShort(); round++) {
+                long[] mr = egMark();
                 // what is left is walled in: go in through the build, then put back what was taken out
                 forceMine = true;
                 acceptTraps = true;
@@ -378,7 +481,10 @@ public final class Builder extends Supplies {
                 undoRope();
                 reconcile();
                 cleanup();
+                if (!egStageEnd("egR", mr) && EG_CAP) break;
             }
+            egInRounds = false;
+            long[] mt = egMark();
             if (!scaffold.isEmpty()) {
                 // the last cells may have been placed from somewhere the bot cannot leave: out it comes (breaking
                 // through if it must), the scaffolding goes, the hole is mended from outside
@@ -440,6 +546,15 @@ public final class Builder extends Supplies {
                 // passes), with nothing new put up for it (scaffolding for this would stand at the end: in three
                 // builds one to five pieces left became 40 to 112) and without breaking out again to get anywhere
                 // (that broke more than was mended; nothing follows this pass, so the bot need not get back).
+                if (EG_HOPE_LAST && !scaffold.isEmpty() && !timeShort()) {
+                    hopeLast++;
+                    egHopeOff = true;
+                    forceMine = true;
+                    unreachable.clear();
+                    badStand.clear();
+                    try { cleanup(); } finally { forceMine = false; egHopeOff = false; }
+                    undoRope();
+                }
                 if (brokenToMend() > 0 && !timeShort()) {
                     int missing = brokenToMend();
                     unreachable.clear();
@@ -451,6 +566,7 @@ public final class Builder extends Supplies {
                     reconcile();
                     mended += missing - brokenToMend();
                 }
+                egStageEnd("egT", mt);
             }
     }
 
@@ -466,6 +582,7 @@ public final class Builder extends Supplies {
 
     /** What the judge would say of a cell, by the bot's picture: 0 right or not judged, 1 missing, 2 wrong, 3 left over. */
     int badKind(int i) {
+        if (mine != null && !mine.test(i)) return 0;
         int a = g.tgt[i], w = g.cur[i];
         if (StateInfo.air[w]) w = 0;
         if (a != 0 && (StateInfo.decorative(a) || StateInfo.gameMaster(a))) return 0;
@@ -662,13 +779,14 @@ public final class Builder extends Supplies {
         inRepair = true;
         for (int round = 0; round < 3; round++) {
             if (timeShort()) break;
+            long[] mp = egMark();
             long[] before = new long[1];
             java.util.ArrayList<int[]> secs = failingSections(before);
             if (secs.isEmpty()) break;
             undoRope();
             unreachable.clear();
             badStand.clear();
-            boolean whole = secs.size() > 6 && maxTicks - ticks > 150000;
+            boolean whole = secs.size() > 6 && maxTicks + freed - ticks > 150000;
             int queued = 0;
             if (whole) queued = requeue(g.ox, g.oy, g.oz, g.ox + g.sx - 1, g.oy + g.sy - 1, g.oz + g.sz - 1);
             else {
@@ -712,6 +830,7 @@ public final class Builder extends Supplies {
             endGame();   // the clean-up again in full
             long[] after = new long[1];
             failingSections(after);
+            egStageEnd("rep", mp);
             if (verbose) log("repair round " + round + ": bad cells " + before[0] + " -> " + after[0]);
             if (after[0] >= before[0]) break;
         }
@@ -729,7 +848,7 @@ public final class Builder extends Supplies {
         undoRope();
     }
 
-    boolean timeShort() { return maxTicks - ticks < 45L * scaffold.size() + 40000; }
+    boolean timeShort() { return maxTicks + freed - ticks < 45L * scaffold.size() + 40000; }
 
     /** Cells the bot broke out of the build itself that are still missing. */
     int brokenToMend() {
@@ -739,6 +858,7 @@ public final class Builder extends Supplies {
     }
 
     static final boolean SAME_FAIL = System.getenv("MCB_NO_SAMEFAIL") == null;
+    static final boolean SF_EARLY = Boolean.getBoolean("sfEarly");
     final java.util.HashMap<Integer, Long> failedAs = new java.util.HashMap<>();
     /** set when the repair pass begins (the build fails by the bot's own picture) */
     boolean inRepair;
@@ -753,6 +873,75 @@ public final class Builder extends Supplies {
             h = h * 1000003L + v;
         }
         return h * 31 + (count(StateInfo.item[g.tgt[i]]) > 0 ? 1 : 0);
+    }
+
+    /** EG_SF2 (endgame experiment, MCB_EG_SF2; implies -DsfEarly): a cell that failed with "no face to click from
+     *  anywhere" (no stance, pillar stances included, gives a click: geometry only) is not tried again under other rules
+     *  (traps, breaking through ...) either, until something within two cells of it changes. */
+    static final boolean EG_SF2 = Sw.env("MCB_EG_SF2") != null;
+    /** EG_HOPE (endgame experiment, MCB_EG_HOPE): a piece of scaffolding that a clean-up allowed to break through left
+     *  standing is not gone for again by the next such clean-up while nothing within two cells of it has changed (the
+     *  end game's rounds ran that clean-up up to five times; on a few hopeless pieces each time ~4k ticks of breaking in,
+     *  getting stuck and mending). Plain clean-ups still try them. */
+    static final boolean EG_HOPE = System.getenv("MCB_EG_HOPE") != null;
+    /** EG_HOPE_R (MCB_EG_HOPE=r): only in the end game's three rounds; the turns after them (the last word on what stands) try all */
+    static final boolean EG_HOPE_R = "r".equals(System.getenv("MCB_EG_HOPE"));
+    boolean egInRounds;
+    /** EG_HOPE_LAST (MCB_EG_HOPE=last): as EG_HOPE, and when pieces still stand after the end game's last turns, one more
+     *  clean-up that may break through goes for all of them (the pieces left standing fail the build) */
+    static final boolean EG_HOPE_LAST = "last".equals(System.getenv("MCB_EG_HOPE"));
+    boolean egHopeOff;
+    public long hopeLast;
+    final java.util.HashMap<Integer, Long> hopeAs = new java.util.HashMap<>();
+    public long hopeSkipped;
+    final java.util.HashMap<Integer, Long> noFaceAs = new java.util.HashMap<>();
+    public long sf2Skips, egSwept;
+    /** EG_SF2 radius (MCB_EG_SF2=<n>, n >= 3: the cells within n count; any other value: 2, as the samefail signature).
+     *  Clicks are had from up to ~5 blocks away, so what makes a face reachable can stand further off than 2. */
+    static final int EG_SF2_R = EG_SF2 && Sw.env("MCB_EG_SF2").matches("[0-9]+") && Integer.parseInt(Sw.env("MCB_EG_SF2")) >= 3 ? Integer.parseInt(Sw.env("MCB_EG_SF2")) : 2;
+    long failSig0(int i) { return failSig0(i, 2); }
+    long failSig0(int i, int r) {
+        long h = 17;
+        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+        for (int dy = -r; dy <= r; dy++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
+            int v = 0;
+            if (g.in(x + dx, y + dy, z + dz)) { int n = g.idx(x + dx, y + dy, z + dz); v = scaffold.contains(n) ? 0 : g.cur[n]; }
+            h = h * 1000003L + v;
+        }
+        return h * 31 + (count(StateInfo.item[g.tgt[i]]) > 0 ? 1 : 0);
+    }
+    /** EG_SWEEP (endgame experiment, MCB_EG_SWEEP): after a put-off cell's try, the other put-off cells within reach of
+     *  where the bot stands go in from here, with nothing new put up (plain blocks only: no falling, multi, potted,
+     *  scaffolding or door-order cells; the pass's own rules for late, cobweb and mend-only cells kept). */
+    static final boolean EG_SWEEP = Sw.env("MCB_EG_SWEEP") != null;
+    void egSweep(int[] cells, boolean[] done, boolean traps) {
+        if (!c.onGround()) return;
+        boolean again = true;
+        for (int round = 0; again && round < 8; round++) {
+            again = false;
+            int bx = cx(), by = cy(), bz = cz();
+            for (int j = 0; j < cells.length; j++) {
+                if (done[j]) continue;
+                int i = cells[j], x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+                if (Math.abs(x - bx) > 4 || Math.abs(z - bz) > 4 || y > by + 5 || y < by - 4) continue;
+                if (!needs(i) || g.cur[i] != 0 || bodyIn(x, y, z)) continue;
+                if (!lateToo && isLate(i)) continue;
+                if (WEB_LATE && !websToo && isCobweb(g.tgt[i])) continue;
+                if (mendOnly && !brokenOut.contains(i)) continue;
+                if (waitsForDoor(i)) continue;
+                int t = g.tgt[i];
+                Spec sp = spec(t);
+                if (!sp.placeable || sp.multi || sp.content != ItemInfo.NONE || StateInfo.gravity[t] || StateInfo.scaffolding[t] || StateInfo.tnt[t]) continue;
+                if (count(sp.item) == 0) continue;
+                if (noRoofing && g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z))) continue;
+                if (placeFromHere(x, y, z, t, sp)) {
+                    cellsPlaced++; egSwept++;
+                    done[j] = true; deferred.remove(i); failedAs.remove(i); noFaceAs.remove(i);
+                    egTry(i, PLACED, 0, 0, isLate(i));
+                    again = true;
+                }
+            }
+        }
     }
 
     /** RETRY_SCAF (client sites; MCB_NO_RETRYSCAF turns it off): a cell skipped because the bot's own scaffolding stood
@@ -816,16 +1005,84 @@ public final class Builder extends Supplies {
                 if (mendOnly && !brokenOut.contains(cell)) continue;
                 // (revision "samefail") in the repair pass: a cell that failed under these rules with these surroundings is
                 // not tried again until something within two cells of it has changed (scaffolding not counted)
-                boolean sf = SAME_FAIL && mainDone && inRepair;
-                if (sf) { Long was = failedAs.get(cell); if (was != null && was == failSig(cell, traps)) continue; }
+                // (multibot round 2, -DsfEarly=true: from the end of the main programme on, not only in the repair pass)
+                boolean sf = SAME_FAIL && mainDone && (inRepair || SF_EARLY || EG_SF2);
+                if (sf) {
+                    Long was = failedAs.get(cell);
+                    if (was != null && was == failSig(cell, traps)) continue;
+                    // (EG_SF2) found with no face to click from anywhere: under any rules, until something nearby changes
+                    if (EG_SF2 && !helperChainNow) { Long nf = noFaceAs.get(cell); if (nf != null && nf == failSig0(cell, EG_SF2_R)) { sf2Skips++; continue; } }
+                }
+                long eT0 = ticks, eS0 = scaffoldPlaced; boolean eLate = isLate(cell);
                 int r = doCell(cell);
+                if (mainDone) egTry(cell, r, ticks - eT0, scaffoldPlaced - eS0, eLate);
+                if (r == PLACED) egRoundPlaced++;
+                egRoundTries++;
                 if (sf) { if (r == PLACED) failedAs.remove(cell); else failedAs.put(cell, failSig(cell, traps)); }
+                if (sf && EG_SF2) { if (r == DEFER && "no face to click from anywhere".equals(deferWhy) && !helperChainNow) noFaceAs.put(cell, failSig0(cell, EG_SF2_R)); else noFaceAs.remove(cell); }
+                // (EG_SWEEP) from where the bot is now: the other put-off cells it can place without a step
+                if (EG_SWEEP && mainDone) egSweep(cells, done, traps);
                 if (r != DEFER) deferred.remove(cell);
             }
         } finally {
             acceptTraps = false;
+            if (mainDone && egRoundTries > 0) { egRounds++; if (egRoundPlaced == 0) egRoundsEmpty++; }
+            egRoundTries = 0; egRoundPlaced = 0;
         }
     }
+
+    // ---- (endgame experiment) counters of the passes over put-off cells after the main programme; read only
+    long egRoundTries, egRoundPlaced;
+    public long egRounds, egRoundsEmpty, egCleanCalls, egCleanTicks, egCleanScaf, egClean1T, egClean1S, egClean1St, egCleanRestSt, egCleanEmpty;
+    /** per cell: tries, ticks, scaffold put up, placed (0/1), late (0/1) */
+    final java.util.HashMap<Integer, long[]> egCell = new java.util.HashMap<>();
+    final java.util.TreeMap<String, Integer> egWhy = new java.util.TreeMap<>();
+    void egTry(int cell, int r, long dt, long ds, boolean late) {
+        long[] a = egCell.computeIfAbsent(cell, k -> new long[5]);
+        a[0]++; a[1] += dt; a[2] += ds; if (r == PLACED) a[3] = 1; if (late) a[4] = 1;
+        if (r != PLACED) egWhy.merge(r == SKIP ? "skip" : String.valueOf(deferWhy), 1, Integer::sum);
+    }
+    /** One field for the result row: what the end game was spent on. */
+    public String egStats() {
+        long tries = 0, tTry = 0, sTry = 0, okCells = 0, never = 0, tNever = 0, sNever = 0, trNever = 0, multi = 0, tMultiOk = 0, late = 0, tLate = 0, sLate = 0, lateNever = 0, wasted = 0, tWasted = 0, sWasted = 0;
+        for (long[] a : egCell.values()) {
+            tries += a[0]; tTry += a[1]; sTry += a[2];
+            if (a[3] == 1) okCells++; else { never++; tNever += a[1]; sNever += a[2]; trNever += a[0]; }
+            if (a[0] >= 2) multi++;
+            if (a[4] == 1) { late++; tLate += a[1]; sLate += a[2]; if (a[3] == 0) lateNever++; }
+        }
+        StringBuilder w = new StringBuilder();
+        egWhy.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(4).forEach(e -> w.append(e.getKey().replace(' ', '_').replace(';', ',')).append(':').append(e.getValue()).append(','));
+        return "post=" + (ticks - mainTicksAt) + ";main=" + mainTicksAt + ";built=" + buildTicks + ";rounds=" + egRounds + ";empty=" + egRoundsEmpty
+            + ";cells=" + egCell.size() + ";ok=" + okCells + ";never=" + never + ";multi=" + multi + ";tries=" + tries + ";tTry=" + tTry + ";sTry=" + sTry
+            + ";trNever=" + trNever + ";tNever=" + tNever + ";sNever=" + sNever + ";late=" + late + ";lateNever=" + lateNever + ";tLate=" + tLate + ";sLate=" + sLate
+            + ";cleans=" + egCleanCalls + ";tClean=" + egCleanTicks + ";sClean=" + egCleanScaf + ";tClean1=" + egClean1T + ";sClean1=" + egClean1S + ";stand1=" + egClean1St + ";standRest=" + egCleanRestSt + ";cleanEmpty=" + egCleanEmpty + ";scafMain=" + scaffoldAtMain + ";scafPost=" + (scaffoldPlaced - egScafAtMain) + ";repairT=" + repairTicks + ";why=" + w + ";sf2=" + sf2Skips + ";swept=" + egSwept + ";kept=" + ropeKept + ";hope=" + hopeSkipped + ";hopeLast=" + hopeLast + ";st=" + egStageStr();
+    }
+    long egScafAtMain;
+    /** per stage: ticks, ticks of stages that placed no cell and left no fewer pieces standing, count, useless count */
+    final java.util.TreeMap<String, long[]> egStage = new java.util.TreeMap<>();
+    String egStageStr() { StringBuilder b = new StringBuilder(); egStage.forEach((k, a) -> b.append(k).append(':').append(a[0]).append('/').append(a[1]).append('/').append(a[2]).append('/').append(a[3]).append(',')); return b.toString(); }
+    long[] egMark() { return new long[] {ticks, egNeed(), scaffold.size()}; }
+    /** EG_CAP: the least of (cells to do + pieces standing) at the end of any end-game round so far */
+    long egBest = Long.MAX_VALUE;
+    /** target cells still to do (by the bot's picture) */
+    long egNeed() { long n = 0; for (int i = 0; i < g.tgt.length; i++) if (g.tgt[i] != 0 && needs(i)) n++; return n; }
+    /** true when the stage since m left fewer target cells to do or fewer pieces standing */
+    boolean egStageEnd(String name, long[] m) {
+        long need = egNeed();
+        // useful: less to do or fewer pieces standing than at its start, and (rounds) a new best of the two together
+        boolean useful = need < m[1] || scaffold.size() < m[2];
+        if (!name.equals("pre")) { if (need + scaffold.size() >= egBest) useful = false; else egBest = need + scaffold.size(); }
+        long[] a = egStage.computeIfAbsent((inRepair ? "r" : "") + name, k -> new long[4]);
+        long dt = ticks - m[0];
+        if (verbose) log("EGSTAGE " + name + " ticks=" + dt + " useful=" + useful + " need " + m[1] + " -> " + need + " standing " + m[2] + " -> " + scaffold.size());
+        a[0] += dt; a[2]++;
+        if (!useful) { a[1] += dt; a[3]++; }
+        return useful;
+    }
+    /** EG_CAP (endgame experiment, MCB_EG_CAP): the end game's rounds stop at the first one that placed no cell and left
+     *  no fewer pieces standing (they ran 3 times while anything was put off, whether or not anything came of them) */
+    static final boolean EG_CAP = Sw.env("MCB_EG_CAP") != null;
 
     /** Marks the start of a stage of the run in the log (with the tick, so that what each stage costs can be read off). */
     void phase(String what) { if (verbose) log("PHASE " + what + " | scaffold blocks standing: " + scaffold.size()); }
@@ -1062,13 +1319,29 @@ public final class Builder extends Supplies {
         if (!out) { looseAsked = false; if (count(scaffoldItem) >= 12 || looseInStock()) lowAsked = false; return; }
         if (looseAsked) return;
         looseAsked = true;
+        looseOut++;
         if (shortage.test(scaffoldItem)) { survey(); restock(y); checkScaffold(); }
     }
 
     /** The clean-up needs temporary blocks too (to climb to what stands high): asked for first when there are none. */
     @Override void cleanup() {
         if (!scaffold.isEmpty()) askForLoose(cy());
+        long eT0 = ticks, eS0 = scaffoldPlaced; int eSt = scaffold.size();
+        if (EG_HOPE && forceMine && mainDone && leaveAlone == null && (egInRounds || !EG_HOPE_R) && !egHopeOff) {
+            // (EG_HOPE) pieces a clean-up that could break through has already given up on, with nothing around them changed since
+            IntOpenHashSet skip = new IntOpenHashSet();
+            for (int i : scaffold) { Long h = hopeAs.get(i); if (h != null && h == failSig0(i)) skip.add(i); }
+            hopeSkipped += skip.size();
+            leaveAlone = skip;
+            try { super.cleanup(); } finally { leaveAlone = null; }
+            for (int i : scaffold) if (!skip.contains(i)) hopeAs.put(i, failSig0(i));
+        } else
         super.cleanup();
+        if (mainDone) {
+            egCleanCalls++; egCleanTicks += ticks - eT0; egCleanScaf += scaffoldPlaced - eS0;
+            if (egCleanCalls == 1) { egClean1T = ticks - eT0; egClean1S = scaffoldPlaced - eS0; egClean1St = eSt; } else egCleanRestSt += eSt;
+            if (eSt == 0) egCleanEmpty++;
+        }
     }
 
     /** ROPE_FAR: target cells placed, the target cells of the build, and whether the build was found behind its pace. */
@@ -1123,6 +1396,15 @@ public final class Builder extends Supplies {
         behind = (double) ticks * cellsTotal / cellsPlaced > maxTicks * 0.60;
         return behind;
     }
+
+    /** GATE_PLACE (MCB_NO_GATEPLACE turns it off): an open fence gate is placed with the facing its target has (a
+     *  closed gate takes the facing of the look that places it), not merely along the right axis. Opening a gate that
+     *  faces the target's way takes a click from any side but its back; one placed the other way round needs a click
+     *  looking the target's way, which against a wall no stand gives (decor-loss: gates-corridor, 4 of 8 gates shut and
+     *  backwards, in `blocked` silently). Tried from the usual stances, then from the fine search of placeClose
+     *  (spots off the middle of a block: on the stairs beside a gate against a wall, at the wall side, looking down past
+     *  the gate's far edge); otherwise the cell waits for the end, and then goes in either way round as before. */
+    public long gateStrictPlaced, gateClose, gateLooseFallback;
 
     int doCell0(int i) {
         if (WATCH != null && g.xOf(i) - g.ox == WATCH[0] && g.yOf(i) - g.oy == WATCH[1] && g.zOf(i) - g.oz == WATCH[2]) log("WATCH doCell: waitsForDoor=" + waitsForDoor(i) + " acceptTraps=" + acceptTraps + " deferred=" + deferred.contains(i));
@@ -1203,7 +1485,14 @@ public final class Builder extends Supplies {
             int below = g.get(x, y - 1, z);
             if (below == 0 || StateInfo.walkThrough[below] || StateInfo.replaceable[below] || (g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z)))) { deferWhy = "gravity block without support"; return DEFER; }
         }
+        // GATE_PLACE: an open fence gate goes in already facing the target's way (see the switch)
+        boolean gateCell = GATE_PLACE && StateInfo.fenceGate[t] && !StateInfo.closedGate[t] && gateDir(t) >= 0 && !gateLoose.contains(i);
         int r = attempt(x, y, z, t, sp, true);
+        if (gateCell && r == DEFER) {
+            // (from beside a gate against a wall only a spot off the middle of a block will do)
+            if (placeClose(x, y, z, t, sp)) { fromClose++; gateClose++; r = PLACED; }
+            else if (!mainDone) { deferWhy = "gate: no click that gives its facing yet"; return DEFER; }
+        }
         // (the last resorts below wait until everything else stands: see placeHelper)
         boolean noFace = mainDone && r == DEFER && "no face to click from anywhere".equals(deferWhy);
         if (r == DEFER) {
@@ -1238,6 +1527,14 @@ public final class Builder extends Supplies {
         if (r == DEFER && noFace && placeFromInside(x, y, z, t, sp)) { fromInside++; r = PLACED; }
         // ... or from right beside it, off the middle of the block and sneaking (things that want a steep view)
         if (r == DEFER && noFace && placeClose(x, y, z, t, sp)) { fromClose++; r = PLACED; }
+        if (gateCell && r == PLACED) gateStrictPlaced++;
+        if (gateCell && r != PLACED && mainDone) {
+            // nowhere to give it its facing from: either way round, as before (opened later if some stand allows it)
+            gateLoose.add(i);
+            gateLooseFallback++;
+            if (TRACE && verbose) log("gate " + rel(x, y, z) + " " + StateInfo.name(t) + ": no click with its facing; placed either way round");
+            r = attempt(x, y, z, t, sp, true);
+        }
         return r;
     }
 
@@ -1313,6 +1610,8 @@ public final class Builder extends Supplies {
             int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
             if (y < g.oy) continue;
             int t = g.tgt[i];
+            // (multibot) a partner's temporary block: theirs to take down, unless it stands in a cell I am to build
+            if (teamTemp != null && teamTemp.test(i) && !(t != 0 && mine != null && mine.test(i))) { partnerTemp++; continue; }
             // (a piston's head is part of the piston: breaking it would take the piston with it)
             // (nor is the upper half of a door, the head of a bed ... that came with its other part, even where the
             // target leaves that cell empty: breaking it would take the whole thing)

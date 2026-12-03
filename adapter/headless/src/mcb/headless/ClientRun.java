@@ -50,6 +50,9 @@ public final class ClientRun {
         public String status = "";
         public long ticks, placed, broken, scaffoldPlaced, scaffoldLeft, trips, refusedBreaks, fallBreaksRefused, trace, targetBlocks;
         public int surveyFailures;
+        /** (cheat ladder) removed, looseOut, freed, freedUp, freedDown */
+        public long[] ladder = new long[6];
+        public String skips = "";
         public boolean died;
         /** (killAtPlaced) where it died, what it picked up there, and what the start check after the death said
          *  ("" when it started again). */
@@ -97,7 +100,7 @@ public final class ClientRun {
         Outcome out = new Outcome();
         Target target = new Target(schem);
         out.targetBlocks = target.blocks;
-        int ox = 64, oz = 64;
+        int[] sxz = BuildRun.siteXZ(); int ox = sxz[0], oz = sxz[1];
         int oy = env.level.getMinY();   // (the first air layer above the ground)
         { BlockPos.MutableBlockPos g = new BlockPos.MutableBlockPos(ox, oy, oz); while (!env.level.getBlockState(g).isAir()) g.setY(++oy); }
         env.setFallDamage(true);
@@ -165,6 +168,7 @@ public final class ClientRun {
         Site site = new Site(target, ox, oy, oz, have);
         site.stock.addAll(site0.stock);
         site.containerBlocks.addAll(site0.containerBlocks);
+        if (System.getenv("MCB_CLIENTRUN_DEBUG") != null) { long nl = 0; for (Site.Stock st : site.stock) if (st.item == site.scaffoldItem) nl += st.count; System.out.println("SITE loose=" + StateInfo.name(site.scaffoldState) + " item=" + site.scaffoldItem + " inChests=" + nl + " stacks=" + site.stock.size() + " scaffoldingInChests=" + site.stock.stream().filter(q -> q.item == mcb.build.ItemInfo.SCAFFOLDING).mapToInt(q -> q.count).sum() + " surveyFailures=" + out.surveyFailures + " carried=" + carried(client)); }
         // ---- build
         Builder[] cur = { null };
         boolean[] killed = { false };
@@ -255,6 +259,8 @@ public final class ClientRun {
         out.status = b.status;
         out.ticks = ticks0 + b.ticks; out.placed = placed0 + b.placed; out.broken = broken0 + b.broken; out.trips = trips0 + b.trips;
         out.scaffoldPlaced = b.scaffoldPlaced; out.scaffoldLeft = b.scaffoldLeft();
+        out.ladder = new long[] { b.scaffoldRemoved, b.looseOut, b.freed, b.freedUp, b.freedDown, b.scaffoldPeak };
+        out.skips = b.skipReasons.toString();
         out.refusedBreaks = b.refusedBreaks; out.fallBreaksRefused = b.fallBreaksRefused; out.died = b.died;
         out.trace = client.trace;
         for (int i = 0; i < 5; i++) env.tickServer();

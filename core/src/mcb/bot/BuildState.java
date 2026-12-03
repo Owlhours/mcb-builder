@@ -41,6 +41,8 @@ abstract class BuildState extends Body {
     final Click click = new Click();
     final IntOpenHashSet badStand = new IntOpenHashSet();
     public long skippedCells, trips, scaffoldPlaced, replans, plans, planFails;
+    /** (cheat ladder) temporary pieces taken out again / times the bot found itself without any loose block */
+    public long scaffoldRemoved, looseOut, scaffoldPeak;
     /** Wall-clock budget for one build in milliseconds (a safety net for the batch runner; 0 = none). */
     public long wallLimitMs;
     long wallStart = System.currentTimeMillis();
@@ -149,6 +151,7 @@ abstract class BuildState extends Body {
     @Override public void tick() {
         super.tick();
         tickUse.merge(activity, 1L, Long::sum);
+        if (Cheat.ANY && Cheat.freeActivity(activity)) { freed++; if (Cheat.FREE_UP && (activity.equals("pillar") || activity.equals("bridge") || activity.equals("tower"))) freedUp++; else freedDown++; }
         if (!restocking && c.screenOpen() && !inventoryOpenByMe) {
             // a click opened some block's screen (a chest, a hopper ...): close it again, or the bot stands frozen
             strayScreens++;
@@ -177,7 +180,8 @@ abstract class BuildState extends Body {
         // the remembered way out (see wayOut): gone when anything was taken away, or something now stands in it
         worldEdits++;   // (THOUGHT_WAY: a world-in-thought is the same only while nothing really changes)
         if (exitValid && (StateInfo.air[state] || exitCells.contains(i))) exitValid = false;
-        if (StateInfo.air[state]) { if (scaffold.remove(i)) scaffoldInColumn[col(x, z)]--; }
+        if (StateInfo.air[state] && scaffold.contains(i)) lastTempGone = ticks;   // (PICKUP: its drop is about to land)
+        if (StateInfo.air[state]) { if (scaffold.remove(i)) { scaffoldInColumn[col(x, z)]--; scaffoldRemoved++; churnGone.put(i, ticks); } }
         else if (appeared.size() < 100000) appeared.add(i);
         // a finished cell that changed again (toggled by a stray click, lost its support ...) is looked at once more
         if (g.tgt[i] != 0 && colNext != null && g.inBox(x, y, z) && colNext[col(x, z)] > y && changedAgain.size() < 100000) changedAgain.add(i);
@@ -193,7 +197,51 @@ abstract class BuildState extends Body {
     static final int[] WATCH = System.getenv("MCB_WATCH") == null ? null : java.util.Arrays.stream(System.getenv("MCB_WATCH").split(",")).mapToInt(Integer::parseInt).toArray();
 
     void addScaffold(int x, int y, int z) {
-        if (scaffold.add(g.idx(x, y, z))) { scaffoldInColumn[col(x, z)]++; scaffoldPlaced++; scafLog.add(g.idx(x, y, z)); }
+        if (scaffold.add(g.idx(x, y, z))) { scaffoldInColumn[col(x, z)]++; scaffoldPlaced++; scafLog.add(g.idx(x, y, z)); if (scaffold.size() > scaffoldPeak) scaffoldPeak = scaffold.size(); churnNote(g.idx(x, y, z)); }
+    }
+
+    // (frugal experiment, diagnostics; read by the headless runner) where temporary pieces come from: purpose (the first
+    // planner frame above the move that put the piece down) x activity; how often a cell is scaffolded again, and how soon
+    // after it was taken down; and, each time goTo takes the rope down, how far the next stance is from the rope's end
+    public final java.util.TreeMap<String, Long> churnBy = new java.util.TreeMap<>(), churnUd = new java.util.TreeMap<>();
+    public final java.util.HashMap<String, Long> churnChain = new java.util.HashMap<>();
+    final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap churnCount = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+    final it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap churnGone = new it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap();
+    public long churnRepeat, churnSoon, churnSoon2k, keepUsed;
+    long ropeStartTarget = -1;
+    int churnLogs;
+    static final boolean CHURN_CHAIN = System.getenv("MCB_CHURN_CHAIN") != null;
+    static final boolean CHURN_LOG = System.getenv("MCB_CHURN_LOG") != null;
+    static final java.util.Set<String> PLUMBING = java.util.Set.of("addScaffold", "churnNote", "pillar", "pillarImpl", "bridge", "bridgeImpl", "tower", "towerImpl",
+            "travel", "travelImpl", "follow", "wing", "placeHelper", "goTo", "route", "routePlan");
+    void churnNote(int i) {
+        java.util.List<String> fr = StackWalker.getInstance().walk(st -> st.filter(f -> f.getClassName().startsWith("mcb.bot")).limit(14).map(StackWalker.StackFrame::getMethodName).toList());
+        String why = "?";
+        for (String f : fr) if (!PLUMBING.contains(f)) { why = f; break; }
+        churnBy.merge(why + "/" + activity, 1L, Long::sum);
+        if (rope.isEmpty()) ropeStartTarget = placed - scaffoldPlaced;
+        if (CHURN_CHAIN) churnChain.merge(activity + " " + String.join("<", fr.subList(1, fr.size())), 1L, Long::sum);
+        if (churnCount.addTo(i, 1) > 0) churnRepeat++;
+        if (churnGone.containsKey(i)) { long dt = ticks - churnGone.get(i); if (dt <= 600) churnSoon++; else if (dt <= 2400) churnSoon2k++; }
+    }
+    static String bin(int v, int[] edges) { int k = 0; while (k < edges.length && v > edges[k]) k++; return k == 0 ? "<=" + edges[0] : k == edges.length ? ">" + edges[k - 1] : "" + edges[k]; }
+    /** goTo is about to take the rope down for stance st (weights: pieces on the rope) */
+    void churnUndo(int[] top, Stance st) {
+        int dh = Math.max(Math.abs(st.x - top[4]), Math.abs(st.z - top[6])), dy = st.y - top[5], n = rope.size();
+        long cells = ropeStartTarget < 0 ? -1 : (placed - scaffoldPlaced) - ropeStartTarget;
+        churnUd.merge("h" + bin(dh, new int[] {0, 1, 2, 4, 8}) + "y" + bin(dy, new int[] {-3, -1, 0, 2}), (long) n, Long::sum);
+        churnUd.merge("n" + bin(n, new int[] {1, 3, 7, 15}), (long) n, Long::sum);
+        churnUd.merge("c" + bin((int) cells, new int[] {0, 1, 3, 7}), (long) n, Long::sum);
+        boolean on = cx() == top[4] && cy() == top[5] && cz() == top[6];
+        churnUd.merge("k" + (st.cap ? "cap" : st.column > 0 ? "col" : st.lean >= 0 ? "lean" : "nat") + (on ? "On" : "Off") + (top[0] == Nav.PILLAR ? "P" : "B"), (long) n, Long::sum);
+        if (CHURN_LOG && churnLogs++ < 400) System.out.println("[t" + ticks + "] CHURN undo n=" + n + " cells=" + cells + " bot=" + rel(cx(), cy(), cz()) + " top=" + rel(top[4], top[5], top[6]) + " kind=" + top[0] + " -> st=" + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " cap=" + st.cap + " carried=" + count(scaffoldItem));
+    }
+    public String churnStats() {
+        StringBuilder sb = new StringBuilder("keep=" + keepUsed + ";orph=" + ropeOrphaned + "/" + ropeUndone + ";rep=" + churnRepeat + ";soon600=" + churnSoon + ";soon2400=" + churnSoon2k + ";cells=" + churnCount.size() + ";cby=");
+        churnBy.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue(), a.getValue())).limit(14).forEach(e -> sb.append(e.getKey()).append(':').append(e.getValue()).append(','));
+        sb.append(";ud=");
+        churnUd.forEach((k, v) -> sb.append(k).append(':').append(v).append(','));
+        return sb.toString();
     }
 
     /** Scaffolding is a quick-to-break block; a stray target block may take far longer to break by hand. */
@@ -266,8 +314,19 @@ abstract class BuildState extends Body {
 
     boolean needs(int i) {
         int t = g.tgt[i];
-        return t != 0 && !skipped.get(i) && !matches(g.cur[i], t) && !StateInfo.secondary[t];
+        return t != 0 && !skipped.get(i) && !matches(g.cur[i], t) && !StateInfo.secondary[t] && (mine == null || mine.test(i));
     }
+
+    /** (multibot) The cells this bot is to build (by grid index; null: all). Others' cells count as done for it. */
+    public java.util.function.IntPredicate mine;
+    /** (multibot) A partner's temporary block stands in this cell (left alone unless it is in a target cell of mine). */
+    public java.util.function.IntPredicate teamTemp;
+    /** (multibot) Partners draw on the same chests: take only what the own share needs, and exactly that. */
+    public boolean sharedSupply;
+    /** (multibot) Chest slots a partner draws on too (after work was handed over): taken from exactly, like sharedSupply. */
+    public final java.util.Set<mcb.build.Site.Stock> exactStacks = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    /** (multibot) Is a temporary block of this bot's own in cell i? */
+    public boolean ownsTemp(int i) { return scaffold.contains(i); }
 
     void skip(int i, String why) {
         if (skipped.get(i)) return;
@@ -696,7 +755,7 @@ abstract class BuildState extends Body {
     /** The invariant monitor (see Builder.monitorExit): times the bot was found with no way back to the chests, and when first. */
     long shutEpisodes, firstShut;
     final long[] exitSamples = new long[3];
-    long mainTicksAt, putOffAtMain, scaffoldAtMain;
+    public long mainTicksAt, putOffAtMain, scaffoldAtMain;
 
     public String navStats() { return "ticksBy=" + tickUse + mainStats + " alreadyShut=" + shutCount() + " hurt=" + hurts + " retreats=" + retreatCount() + (hurtAt == null ? "" : " first at " + hurtAt) + " END stubs=" + stubsLeft() + " unsafeSpots=" + unsafeCount() + " routes=" + routesTravelled + " routeSteps=" + routeSteps + " helped=" + helped + " fromInside=" + fromInside + " chained=" + chained + " fromClose=" + fromClose + " pits=" + pits + " escapes=" + escapes + " mined=" + mined + " strays=" + strays + " misplaced=" + misplaced + " traps avoided/checks/searches=" + trapsAvoided + "/" + trapChecks + "/" + trapSearches + " towerBlocks=" + nTowerBlocks + " roped=" + roped + " rescued=" + towersRescued + " gates=" + gatesPassed + " rope undone/orphaned=" + ropeUndone + "/" + ropeOrphaned + " stances self/natural/lean/pillar=" + nSelf + "/" + nNatural + "/" + nLean + "/" + nPillarStance + " moves pillar/bridge/dig=" + nPillarMoves + "/" + nBridgeMoves + "/" + nDigMoves
         + " buildTicks=" + buildTicks + " buildWall=" + buildWallMs + "ms " + "searches=" + nav.searches + " expanded=" + nav.totalExpanded + " sweeps/repeats/repeatExpanded=" + sweepStats() + " plans=" + plans + " planFails=" + planFails + " predictions=" + oracle.predictions; }
@@ -775,8 +834,14 @@ abstract class BuildState extends Body {
     abstract boolean rescueTowers(int x, int y, int z, int t);
     abstract void undoRope();
     abstract boolean thrifty();
+    abstract boolean pickupMode();
+    abstract boolean finiteSupply();
+    abstract int looseCarried();
+    /** PICKUP: when a temporary piece of the bot's last went (broken, by it or anything else). */
+    long lastTempGone = Long.MIN_VALUE / 2;
     public long thriftCollects;
     abstract boolean collectDrops();
+    abstract boolean collectFresh();
     abstract void undoRopeImpl();
     abstract boolean breakUnderfoot(int sx, int sy, int sz, int bx, int by, int bz);
     abstract boolean clearBelow(int x, int y, int z);

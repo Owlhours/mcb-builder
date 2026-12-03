@@ -625,6 +625,8 @@ abstract class Moves extends BuildState {
         if (!mayBreak(x, y, z)) return -1;           // (Rules.ownBlocksOnly: nothing outside the box but the bot's own blocks)
         int w = g.get(x, y, z);
         if (w == 0) return 0;
+        // (multibot) a partner's finished work or temporary blocks are not dug through, unless there is no other way
+        if (mine != null && !desperate) { int i = g.idx(x, y, z); if ((g.tgt[i] != 0 && !mine.test(i)) || (teamTemp != null && teamTemp.test(i))) return -1; }
         if (StateInfo.gravity[g.get(x, y + 1, z)]) return -1;
         // (broken ice leaves water behind, and water runs)
         if (StateInfo.ice[w]) return -1;
@@ -718,6 +720,13 @@ abstract class Moves extends BuildState {
     static final boolean ROPE_KEEP = System.getenv("MCB_NO_ROPEKEEP") == null;
     static final int ROPE_KEEP_D = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEKEEP_D", "4")), ROPE_KEEP_MAX = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEKEEP_MAX", "32"));
     public long ropeKept;
+    static final boolean EG_KEEP = System.getenv("MCB_EG_KEEP") != null;
+    static final boolean KEEP_NEAR = Sw.env("MCB_KEEP2") != null;
+    /** KEEP_NEAR: the bot also walks back for its rope (ROPE_FAR does not leave it standing) - MCB_KEEP2_BACK=1. A kept
+     *  rope left behind is a whole way for the clean-up to climb for (bc49ece0: 1,983 pieces orphaned without it). */
+    static final boolean KEEP_BACK = Sw.env("MCB_KEEP2_BACK") != null;
+    static final int KEEP_NEAR_D = Integer.parseInt(System.getenv().getOrDefault("MCB_KEEP2_D", "4"));
+    static final int KEEP_MAX = Integer.parseInt(System.getenv().getOrDefault("MCB_KEEP_MAX", "160"));
 
     boolean goTo(Stance st) {
         endLean();
@@ -732,10 +741,18 @@ abstract class Moves extends BuildState {
                 boolean keep = !st.cap && top[0] == Nav.PILLAR && st.x == top[4] && st.z == top[6] && st.y > top[5] && cx() == top[4] && cz() == top[6];
                 // ROPE_KEEP (client sites; MCB_NO_ROPEKEEP): the next stance is close by at about the height of the rope's
                 // end, where the bot stands: the rope stays and the way goes on from its end (across, not down and up again)
-                if (!keep && ROPE_KEEP && !depot && !st.cap && Math.abs(cx() - top[4]) + Math.abs(cz() - top[6]) <= 2 && cy() == top[5] && c.onGround()
+                // (EG_KEEP, endgame experiment, MCB_EG_KEEP: the same on depot sites, in the passes over put-off cells after the main programme)
+                if (!keep && ROPE_KEEP && (!depot || (EG_KEEP && mainDone && !cleaning)) && !st.cap && Math.abs(cx() - top[4]) + Math.abs(cz() - top[6]) <= 2 && cy() == top[5] && c.onGround()
                         && st.y >= top[5] - 1 && Math.abs(st.x - top[4]) + Math.abs(st.z - top[6]) <= ROPE_KEEP_D
                         && rope.size() < ROPE_KEEP_MAX && count(scaffoldItem) >= 8 + Math.abs(st.x - top[4]) + Math.abs(st.z - top[6])) { keep = true; ropeKept++; }
-                if (!keep && !keepRope) undoRope();
+                // KEEP_NEAR (frugal experiment; on with MCB_KEEP2=1, finite supply only - PICKUP's pickupMode): the next stance
+                // is close to where the bot stands now (on its own way or on the build) and not below it: the rope stays and
+                // the way goes on from here - a block or two of pillar or bridge from where it is, instead of taking the
+                // whole way down and putting a new one up beside it (on bc49ece0 a 16+ block pillar served ~5 cells each)
+                if (!keep && KEEP_NEAR && pickupMode() && !st.cap && c.onGround() && st.y >= cy() - 1
+                        && Math.max(Math.abs(st.x - cx()), Math.abs(st.z - cz())) <= KEEP_NEAR_D && rope.size() < KEEP_MAX
+                        && count(scaffoldItem) >= 8 + Math.abs(st.x - cx()) + Math.abs(st.z - cz()) + Math.max(0, st.y - cy())) { keep = true; keepUsed++; }
+                if (!keep && !keepRope) { churnUndo(top, st); undoRope(); }
             }
             towersOff = st.moss;
             nav.extraEffort = st.column * 400;

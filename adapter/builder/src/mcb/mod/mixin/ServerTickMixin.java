@@ -16,5 +16,6 @@ public abstract class ServerTickMixin {
     @Inject(method = "processPacketsAndTick", at = @At("RETURN"))
     private void mcb$afterTick(boolean sprinting, CallbackInfo ci) {
         mcb.mod.Job.afterTick((MinecraftServer) (Object) this);
+        mcb.mod.HumanRun.afterTick((MinecraftServer) (Object) this);
     }
 }

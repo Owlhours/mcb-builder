@@ -95,8 +95,51 @@ abstract class Supplies extends Scaffolds {
     static final boolean THRIFT = System.getenv("MCB_NO_THRIFT") == null;
     static final int THRIFT_MIN = Integer.parseInt(System.getenv().getOrDefault("MCB_THRIFT_MIN", "160"));
 
+    /** PICKUP (off with MCB_NO_PICKUP; threshold MCB_PICKUP_MIN, default 1000): the temporary blocks the bot has in all -
+     *  loose blocks and scaffolding, carried and in the supplies - are fewer than PICKUP_MIN, so the supply is finite and
+     *  what its breaking drops is worth picking up again. A depot whose chests hold only that few (a capped depot: the
+     *  stand-in for the client's ~320 temporary blocks) is then treated as the client treats its registered containers:
+     *  their real counts are used (looseInStock, thrifty, reclaimLoose, collectDrops) instead of "always plenty". And on
+     *  any site, its own drops lying close by are picked up whenever it has room for them (collectDrops), not only once
+     *  it runs low (THRIFT: fewer than 160): left lying they despawn after 6000 ticks. A plentiful depot never gets here
+     *  (latched once found: a depot is not refilled), so nothing changes there. */
+    static final boolean PICKUP = System.getenv("MCB_NO_PICKUP") == null;
+    static final int PICKUP_MIN = Integer.parseInt(System.getenv().getOrDefault("MCB_PICKUP_MIN", "1000"));
+    private boolean pickupLatched;
+    public long pickupCollects;
+    /** (pickup experiment, counts) collectDrops: throttled, on rope, in the air, nothing wanted, none lying, none takeable, done */
+    public final long[] pickWhy = new long[7];
+
+    /** Are the temporary blocks to be had few enough to count (see PICKUP)? Client sites: always (as before). */
+    boolean finiteSupply() {
+        if (!depot) return true;
+        if (!PICKUP) return false;
+        if (pickupLatched) return true;
+        long n = looseCarried() + inDepot(scaffoldItem) + count(towerItem) + inDepot(towerItem);
+        return pickupLatched = n < PICKUP_MIN;
+    }
+
+    /** PICKUP: drops of temporary blocks are picked up whenever there is room (see PICKUP). */
+    /** PICKUP: items walked to in one go (was 8: a long way taken in drops more than that) - MCB_PICK_ROUNDS */
+    static final int PICK_ROUNDS = Integer.parseInt(System.getenv().getOrDefault("MCB_PICK_ROUNDS", "48"));
+    static final boolean PICK_DIAG = System.getenv("MCB_PICK_DIAG") != null;
+    static final boolean PICK_CLIMB = System.getenv("MCB_NO_PICKCLIMB") == null;
+    static final int PICK_CLIMB_MIN = Integer.parseInt(System.getenv().getOrDefault("MCB_PICK_CLIMB_MIN", "1"));
+    public long pickClimbs;
+    /** Own drops (loose blocks, scaffolding) lying within 2 blocks of (x, y, z) at the same level, from a lyingItems list. */
+    int lyingAt(int[] li, int x, int y, int z) {
+        int n = 0;
+        for (int k = 0; k + 4 < li.length; k += 5)
+            if ((isLoose(li[k + 3]) || li[k + 3] == towerItem) && li[k + 1] == y && Math.abs(li[k] - x) <= 2 && Math.abs(li[k + 2] - z) <= 2) n += li[k + 4];
+        return n;
+    }
+    static final boolean PICK_ROPE = System.getenv("MCB_NO_PICKROPE") == null;
+    static final int PICK_ROOM = System.getenv("MCB_NO_PICKROOM") != null ? 0 : Integer.parseInt(System.getenv().getOrDefault("MCB_PICK_ROOM", "4"));
+
+    boolean pickupMode() { return PICKUP && finiteSupply() && freeSlots() > 0; }
+
     boolean thrifty() {
-        if (!THRIFT || depot) return false;
+        if (!THRIFT || !finiteSupply()) return false;
         int n = looseCarried();
         if (looseStates.length == 0) n += inDepot(scaffoldItem);
         else for (int k = 0; k < looseStates.length; k++) {
@@ -121,7 +164,7 @@ abstract class Supplies extends Scaffolds {
      * before they vanish (a route without new temporary blocks or breaking anything). True if it got any.
      */
     boolean looseInStock() {
-        if (depot || inDepot(scaffoldItem) > 0) return true;
+        if (!finiteSupply() || inDepot(scaffoldItem) > 0) return true;
         for (int st : looseStates) if (inDepot(StateInfo.item[st]) > 0) return true;
         return false;
     }
@@ -135,7 +178,7 @@ abstract class Supplies extends Scaffolds {
     public long reclaimed;
 
     boolean reclaimLoose() {
-        if (depot || !RECLAIM || ticks - lastReclaim < 200 || !rope.isEmpty() || !c.onGround() || cleaning) return false;
+        if (!finiteSupply() || !RECLAIM || ticks - lastReclaim < 200 || !rope.isEmpty() || !c.onGround() || cleaning) return false;
         if (looseCarried() >= 16 || looseInStock()) return false;
         lastReclaim = ticks;
         String old = enter("reclaim");
@@ -192,17 +235,33 @@ abstract class Supplies extends Scaffolds {
 
     /** ... and (want: a build block none of which is carried or in the containers any more) what of it lies about -
      *  build blocks the bot broke (taken up again, or mined through) drop like any other. */
-    boolean collectDrops(int want) {
-        if (depot || NO_COLLECT || ticks - lastCollect < 100 || !rope.isEmpty() || !c.onGround()) return false;
-        boolean wantLoose = (looseCarried() < 16 && !looseInStock()) || (thrifty() && freeSlots() > 0), wantTower = count(towerItem) < 8 && inDepot(towerItem) == 0;
+    boolean collectDrops(int want) { return collectDrops(want, false); }
+
+    /** PICKUP: right after the bot took pieces down - what they dropped lies by it now; not held back by the 100-tick pause. */
+    boolean collectFresh() { return pickupMode() && collectDrops(ItemInfo.NONE, PICK_FRESH); }
+    /** PICK_FRESH (with PICKUP; off with MCB_NO_PICKFRESH): see collectFresh. */
+    static final boolean PICK_FRESH = System.getenv("MCB_NO_PICKFRESH") == null;
+
+    boolean collectDrops(int want, boolean fresh) {
+        boolean pick = pickupMode();
+        // PICK_ROPE (with PICKUP; off with MCB_NO_PICKROPE): up on its own way too (the rope not yet taken in), for drops on
+        // the floor it stands on, close by - most of what is lost lies on the build's upper floors, where the bot was
+        boolean onRope = !rope.isEmpty();
+        if (!finiteSupply() || NO_COLLECT) return false;
+        if (!fresh && ticks - lastCollect < 100) { pickWhy[0]++; return false; }
+        if (onRope && !(pick && PICK_ROPE)) { pickWhy[1]++; return false; }
+        if (!c.onGround()) { pickWhy[2]++; return false; }
+        boolean wantLoose = (looseCarried() < 16 && !looseInStock()) || (thrifty() && freeSlots() > 0) || pick, wantTower = (count(towerItem) < 8 && inDepot(towerItem) == 0) || pick;
         boolean wantItem = want != ItemInfo.NONE && count(want) == 0 && inDepot(want) == 0;
-        if (!wantLoose && !wantTower && !wantItem) return false;
+        if (!wantLoose && !wantTower && !wantItem) { pickWhy[3]++; if (verbose && PICK_DIAG) log("PICKDIAG nothing wanted free=" + freeSlots() + " fresh=" + fresh); return false; }
         lastCollect = ticks;
         String old = enter("collect");
         int before = looseCarried() + count(towerItem) + (wantItem ? count(want) : 0);
         try {
-            for (int round = 0; round < 8; round++) {
-                int[] li = c.lyingItems(COLLECT_R);
+            // PICKUP: a piece that went a moment ago - what it dropped is still falling (only items on the ground are seen)
+            if (pick) for (int w = 0; w < 16 && ticks - lastTempGone < 16; w++) tick();
+            for (int round = 0; round < (pick ? PICK_ROUNDS : 8); round++) {
+                int[] li = c.lyingItems(onRope ? 8 : COLLECT_R);
                 int best = -1;
                 double bd = Double.MAX_VALUE;
                 for (int k = 0; k + 4 < li.length; k += 5) {
@@ -210,26 +269,40 @@ abstract class Supplies extends Scaffolds {
                     if (!((wantLoose && isLoose(it)) || (wantTower && it == towerItem) || (wantItem && it == want))) continue;
                     int x = li[k], y = li[k + 1], z = li[k + 2];
                     if (!g.in(x, y, z) || (cx() == x && cy() == y && cz() == z)) continue;
+                    if (onRope && Math.abs(y - cy()) > 1) continue;
                     int key = g.idx(x, y, z);
                     if (ticks - collectFailed.getOrDefault(key, Long.MIN_VALUE / 2) < 1200) continue;
                     double dx = x + 0.5 - c.x(), dy = y - c.y(), dz = z + 0.5 - c.z();
                     double d = dx * dx + dy * dy * 4 + dz * dz;
                     if (d < bd) { bd = d; best = k; }
                 }
-                if (best < 0) break;
+                if (best < 0) { pickWhy[round == 0 ? (li.length == 0 ? 4 : 5) : 6]++; break; }
                 int x = li[best], y = li[best + 1], z = li[best + 2];
                 int had = looseCarried() + count(towerItem) + (wantItem ? count(want) : 0);
                 boolean ok;
                 noScaffoldNav = true;
-                try { ok = search(x, y, z, 20000) && travel(); } finally { noScaffoldNav = false; }
+                try {
+                    ok = search(x, y, z, 20000);
+                    // PICK_CLIMB (with PICKUP; off with MCB_NO_PICKCLIMB): a heap of its own drops up on the build, out of
+                    // walking reach - most of what is lost lies on its upper floors - is climbed to with the usual ways,
+                    // which it takes in again (and picks up) after; only with loose blocks enough to climb, and not from
+                    // its own way up
+                    if (!ok && pick && PICK_CLIMB && !onRope && looseCarried() >= 16 && lyingAt(li, x, y, z) >= PICK_CLIMB_MIN) {
+                        noScaffoldNav = false;
+                        ok = search(x, y, z, 20000);
+                        if (ok) pickClimbs++;
+                    }
+                    ok = ok && travel();
+                } finally { noScaffoldNav = false; }
                 for (int w = 0; w < 3; w++) tick();
                 collectWalks++;
                 if (!ok || looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) <= had) collectFailed.put(g.idx(x, y, z), ticks);
+                if (verbose && PICK_DIAG) log("PICKDIAG item " + rel(x, y, z) + " ok=" + ok + " got=" + (looseCarried() + count(towerItem) - had) + " free=" + freeSlots() + " fresh=" + fresh + " round=" + round);
                 if (wantItem && count(want) > 0) break;
             }
         } finally { activity = old; }
         int got = looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) - before;
-        if (got > 0) { collected += got; checkScaffold(); }
+        if (got > 0) { collected += got; if (pick) pickupCollects += got; checkScaffold(); }
         return got > 0;
     }
 
@@ -357,6 +430,7 @@ abstract class Supplies extends Scaffolds {
             restocking = false;
         }
         if (verbose) log("after restock: " + inventorySummary());
+        if (count(scaffoldItem) == 0) looseOut++;
         if (verbose && count(scaffoldItem) == 0) {
             StringBuilder sb = new StringBuilder("no loose blocks after restock; item=" + scaffoldItem + " depot:");
             int n = 0;
@@ -516,6 +590,24 @@ abstract class Supplies extends Scaffolds {
                 }
             }
         }
+        // (multibot) a bot takes no more of a kind than its own share of the build still needs: the chests hold the
+        // build's needs plus a small reserve, and a full stack fetched for one cell leaves a partner without
+        if (sharedSupply) {
+            Map<Integer, Integer> own = new java.util.HashMap<>();
+            for (int y = g.oy; y < g.oy + g.sy; y++) for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+                int i = g.idx(x, y, z);
+                if (!needs(i)) continue;
+                int t = g.tgt[i];
+                own.merge(StateInfo.item[t], Math.max(1, StateInfo.itemCount[t]), Integer::sum);
+                int extra = StateInfo.contentItem[t];
+                if (extra != ItemInfo.NONE) own.merge(extra, 1, Integer::sum);
+            }
+            for (var e : need.entrySet()) {
+                int it = e.getKey();
+                if (it == scaffoldItem || it == towerItem) continue;
+                e.setValue(Math.min(e.getValue(), own.getOrDefault(it, 0) + 2));
+            }
+        }
         if (fetchOnly != null) { need.clear(); need.putAll(fetchOnly); }
         List<Site.Stock> todo = new ArrayList<>();
         Map<Integer, Integer> missing = new LinkedHashMap<>();
@@ -609,7 +701,9 @@ abstract class Supplies extends Scaffolds {
                 }
                 // (registered containers, where the loose blocks may lie in the last container visited) build material
                 // does not take the slots still wanted for temporary blocks
-                if (!depot && s.item != mustFetch && !isLoose(s.item) && s.item != towerItem && freeSlots() <= tempSlotsWanted(need)) { if (j == k) s.count = -s.count - 1; continue; }
+                if (finiteSupply() && s.item != mustFetch && !isLoose(s.item) && s.item != towerItem && freeSlots() <= tempSlotsWanted(need)) { if (j == k) s.count = -s.count - 1; continue; }
+                // PICK_ROOM (with PICKUP; off with MCB_NO_PICKROOM): nor the last PICK_ROOM free slots - the drops it picks up need room
+                if (PICK_ROOM > 0 && pickupMode() && s.item != mustFetch && !isLoose(s.item) && s.item != towerItem && freeSlots() <= PICK_ROOM) { if (j == k) s.count = -s.count - 1; continue; }
                 int before = count(s.item);
                 if (freeSlots() == 0 && order.indexOf(s.item) < 8) {
                     // no room for something urgent: the least urgent stack carried goes back into this chest
@@ -626,9 +720,10 @@ abstract class Supplies extends Scaffolds {
                         if (menuSlot < c.menuSize()) { c.clickSlot(menuSlot, 0, SlotClick.QUICK_MOVE); tick(); deposited = true; }
                     }
                 }
-                if (SWAP_IN && !depot && freeSlots() == 0 && (isLoose(s.item) || s.item == towerItem) && swapIn(s, need)) { deposited = true; swapsIn++; continue; }
+                if (SWAP_IN && finiteSupply() && freeSlots() == 0 && (isLoose(s.item) || s.item == towerItem) && swapIn(s, need)) { deposited = true; swapsIn++; continue; }
                 c.clickSlot(s.slot, 0, SlotClick.QUICK_MOVE);
                 tick();
+                if ((sharedSupply || exactStacks.contains(s)) && EXACT_TAKE && s.item != scaffoldItem && s.item != towerItem && need.containsKey(s.item)) putBack(s, count(s.item) - need.get(s.item));
                 s.count = c.menuSlot(s.slot).getCount();
                 if (count(s.item) == before) { if (verbose) log("taking " + s.item + " from slot " + s.slot + " did not arrive; free=" + freeSlots()); if (j == k) s.count = -s.count - 1; }
             }
@@ -649,6 +744,36 @@ abstract class Supplies extends Scaffolds {
             }
             c.closeScreen();
             tick();
+        }
+    }
+
+    /** (multibot; MCB_NO_EXACT_TAKE turns it off) A partner draws on the same chests: what was taken beyond what is
+     *  wanted goes back, by hand - the stack picked up, then one right click per item either back into the chest slot or
+     *  into the inventory slot, whichever is fewer, and the rest put down where it belongs. */
+    static final boolean EXACT_TAKE = System.getenv("MCB_NO_EXACT_TAKE") == null;
+    public long putBackItems, putBackClicks;
+    void putBack(Site.Stock s, int over) {
+        for (int inv = 35; inv >= 0 && over > 0; inv--) {
+            Stack st = c.inventorySlot(inv);
+            if (st.isEmpty() || st.getItem() != s.item) continue;
+            Stack ch = c.menuSlot(s.slot);
+            if (!ch.isEmpty() && ch.getItem() != s.item) return;
+            int q = st.getCount(), back = Math.min(over, q), keep = q - back;
+            int menuSlot = invSlot(inv);
+            if (menuSlot >= c.menuSize()) return;
+            c.clickSlot(menuSlot, 0, SlotClick.PICKUP);
+            if (back <= keep) {
+                for (int r = 0; r < back; r++) c.clickSlot(s.slot, 1, SlotClick.PICKUP);
+                c.clickSlot(menuSlot, 0, SlotClick.PICKUP);
+            } else {
+                for (int r = 0; r < keep; r++) c.clickSlot(menuSlot, 1, SlotClick.PICKUP);
+                c.clickSlot(s.slot, 0, SlotClick.PICKUP);
+            }
+            putBackClicks += Math.min(back, keep) + 2;
+            while (c.queuedSlotClicks() > 0) tick();
+            tick();
+            putBackItems += back;
+            over -= back;
         }
     }
 

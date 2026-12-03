@@ -25,11 +25,13 @@ abstract class Placing extends Moves {
     Placing(Client c, Grid g, Site site, Oracle oracle, Rules rules) { super(c, g, site, oracle, rules); }
 
     /** Does clicking the given face of a neighbour ever give the wanted state? */
-    boolean faceWorks(Spec sp, int face) {
+    boolean faceWorks(Spec sp, int face) { return faceWorks(sp, face, Integer.MIN_VALUE, 0, 0); }
+    /** (GATE_PLACE: for the cell (x,y,z); x = MIN_VALUE: no cell) */
+    boolean faceWorks(Spec sp, int face, int x, int y, int z) {
         if (sp.table == null) return true;
         int want = StateInfo.loose[sp.first];
         int from = Oracle.index(face, 0, 0, 0, false), to = Oracle.index(face, 3, Oracle.NYAW - 1, Oracle.NPITCH - 1, true);
-        for (int k = from; k <= to; k++) { int e = sp.table[k]; if (e != 0 && StateInfo.loose[e] == want) return true; }
+        for (int k = from; k <= to; k++) { int e = sp.table[k]; if (e != 0 && StateInfo.loose[e] == want && gateOk(e, sp.first, x, y, z)) return true; }
         return false;
     }
 
@@ -46,7 +48,7 @@ abstract class Placing extends Moves {
             if ((helperSkip & (1 << d)) != 0) continue;   // (that side has had its helper: see doCell)
             int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
             if (!g.in(nx, ny, nz) || ny < g.oy || g.get(nx, ny, nz) != 0 || !scaffoldOk(nx, ny, nz)) continue;
-            if (!faceWorks(sp, OPP[d])) continue;
+            if (!faceWorks(sp, OPP[d], x, y, z)) continue;
             // the helper itself needs something to be placed against
             boolean anchored = false;
             for (int e = 0; e < 6 && !anchored; e++) {
@@ -72,7 +74,7 @@ abstract class Placing extends Moves {
         int tries = 0;
         for (int d = 0; d < 6 && tries < 3; d++) {
             int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-            if (!g.in(nx, ny, nz) || ny < g.oy || g.get(nx, ny, nz) != 0 || !scaffoldOk(nx, ny, nz) || !faceWorks(sp, OPP[d])) continue;
+            if (!g.in(nx, ny, nz) || ny < g.oy || g.get(nx, ny, nz) != 0 || !scaffoldOk(nx, ny, nz) || !faceWorks(sp, OPP[d], x, y, z)) continue;
             for (int e = 0; e < 6 && tries < 3; e++) {
                 int bx = nx + DX[e], by = ny + DY[e], bz = nz + DZ[e];
                 if ((bx == x && by == y && bz == z) || !g.in(bx, by, bz) || by < g.oy || g.get(bx, by, bz) != 0 || !scaffoldOk(bx, by, bz)) continue;
@@ -99,6 +101,61 @@ abstract class Placing extends Moves {
         return -1;
     }
 
+    /** Is this state one of the bot's own temporary pieces (a loose block, scaffolding)? */
+    boolean isTempState(int want) {
+        if (StateInfo.scaffolding[want]) return true;
+        if (StateInfo.loose[want] == StateInfo.loose[scaffoldState]) return true;
+        for (int ls : looseStates) if (StateInfo.loose[ls] == StateInfo.loose[want]) return true;
+        return false;
+    }
+
+    private static final double[][] AIR_PTS = {{0.5, 0.5, 0.5}, {0.1, 0.5, 0.5}, {0.9, 0.5, 0.5}, {0.5, 0.1, 0.5}, {0.5, 0.9, 0.5}, {0.5, 0.5, 0.1}, {0.5, 0.5, 0.9}};
+    private static final int[] AIR_FACES = {1, 0, 2, 3, 4, 5};
+
+    /** (cheat ladder: air-scaf-only / air-target-only / air) The block goes into the empty cell with no face to click:
+     *  the cell must be within reach (nearest point), able to take the state where it is (the game's own rules, asked
+     *  with the click that would do it), not hold the bot's body, and - without the sight cheat - in view. */
+    @Override protected boolean airClick(int x, int y, int z, int want, double ex, double ey, double ez, boolean sneak, Click out) {
+        boolean temp = isTempState(want);
+        if (temp ? !Cheat.AIR_SCAF : !Cheat.AIR_TARGET) return false;
+        if (!g.in(x, y, z) || y < g.oy) return false;
+        int w = g.get(x, y, z);
+        if (w != 0 && !StateInfo.replaceable[w]) return false;
+        int fx = (int) Math.floor(ex), fz = (int) Math.floor(ez), fy = (int) Math.floor(ey - 1.62 + 0.001);
+        if (x == fx && z == fz && (y == fy || y == fy + 1)) return false;   // (the bot's own body is there)
+        double qx = Math.max(x, Math.min(x + 1, ex)), qy = Math.max(y, Math.min(y + 1, ey)), qz = Math.max(z, Math.min(z + 1, ez));
+        double dist = Math.sqrt((qx - ex) * (qx - ex) + (qy - ey) * (qy - ey) + (qz - ez) * (qz - ez));
+        if (dist > reach - 0.05) return false;
+        if (!Cheat.SIGHT) {
+            boolean vis = false;
+            for (double[] pt : AIR_PTS) {
+                double px = x + pt[0], py = y + pt[1], pz = z + pt[2];
+                double len = Math.sqrt((px - ex) * (px - ex) + (py - ey) * (py - ey) + (pz - ez) * (pz - ez));
+                if (len < 1e-6 || len > reach) continue;
+                if (!ray.cast(g, ex, ey, ez, px, py, pz, len - 0.01)) { vis = true; break; }
+            }
+            if (!vis) return false;
+        }
+        double dx = x + 0.5 - ex, dy = y + 0.5 - ey, dz = z + 0.5 - ez, hd = Math.sqrt(dx * dx + dz * dz);
+        float yaw = hd < 1e-6 ? 0f : yawTo(dx, dz);
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+        int it = StateInfo.item[want];
+        int wantCanon = StateInfo.loose[want];
+        for (int face : AIR_FACES) {
+            if (!oracle.floats(want)) {   // (a block that needs something to stand on: not on the bot's own scaffolding, and the game says whether it can)
+                int bx = x + DX[OPP[face]], by = y + DY[OPP[face]], bz = z + DZ[OPP[face]];
+                if (g.in(bx, by, bz) && scaffold.contains(g.idx(bx, by, bz))) continue;
+            }
+            Hit h = new Hit(x + 0.5, y + 0.5, z + 0.5, face, x, y, z, false);
+            int pred = oracle.predict(it, h, yaw, pitch, sneak);
+            if (pred == 0 || StateInfo.loose[pred] != wantCanon || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
+            out.nx = x; out.ny = y; out.nz = z; out.face = face; out.ax = x + 0.5; out.ay = y + 0.5; out.az = z + 0.5; out.yaw = yaw; out.pitch = pitch;
+            out.air = true; out.forced = false;
+            return true;
+        }
+        return false;
+    }
+
     @Override protected boolean exactClick(int x, int y, int z, int want, int nx, int ny, int nz, int face, double ax, double ay, double az, float yaw, float pitch, boolean sneak) {
         int it = StateInfo.item[want];
         if (it == ItemInfo.AIR) return true;
@@ -107,7 +164,7 @@ abstract class Placing extends Moves {
         if (believed == 0 || c.blockAt(nx, ny, nz) != believed) return true;
         Hit hit = new Hit(ax, ay, az, face, nx, ny, nz, false);
         int pred = oracle.predict(it, hit, yaw, pitch, sneak);
-        return pred != 0 && StateInfo.loose[pred] == StateInfo.loose[want] && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
+        return pred != 0 && StateInfo.loose[pred] == StateInfo.loose[want] && gateOk(pred, want, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
     }
 
     boolean placeFromHere(int x, int y, int z, int t, Spec sp) {
@@ -164,19 +221,21 @@ abstract class Placing extends Moves {
             if (!findClick(x, y, z, sp.first, sp.table, e.x, e.y, e.z, sneak, 1 << d, click)) continue;
             if (!hold(sp.item, !leaning && !sneak)) return false;
             // what would really happen? (the bot's picture can be off for odd shapes; the rules decide)
-            Hit hit = oracle.pick(c, click.yaw, click.pitch);
+            boolean force = click.air || click.forced;   // (cheat ladder: a click at the cell itself, or through a wall)
+            Hit hit = force ? new Hit(click.ax, click.ay, click.az, click.face, click.nx, click.ny, click.nz, false) : oracle.pick(c, click.yaw, click.pitch);
             if (hit == null || hit.x != click.nx || hit.y != click.ny || hit.z != click.nz
                 || hit.face != click.face) {
                 if (verbose && (tryLogs++ < 40 || watched(x, y, z))) log("tryPlace " + rel(x, y, z) + ": aimed at " + rel(click.nx, click.ny, click.nz) + " face " + click.face + " but the crosshair is on " + (hit == null ? "nothing" : rel(hit.x, hit.y, hit.z) + " face " + hit.faceName()));
                 continue;
             }
             int pred = oracle.predict(sp.item, hit, click.yaw, click.pitch, sneak);
-            if (pred == 0 || (StateInfo.loose[pred] != StateInfo.loose[sp.first] && !shootFor(pred, sp.first)) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) {
+            if (pred == 0 || (StateInfo.loose[pred] != StateInfo.loose[sp.first] && !shootFor(pred, sp.first)) || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) {
                 if (verbose && (tryLogs++ < 40 || watched(x, y, z))) log("tryPlace " + rel(x, y, z) + ": click on " + rel(click.nx, click.ny, click.nz) + " face " + click.face + " would give " + StateInfo.name(pred) + " at " + rel(oracle.placedX, oracle.placedY, oracle.placedZ) + ", wanted " + StateInfo.name(sp.first) + " yaw=" + click.yaw + " pitch=" + click.pitch + " sneak=" + sneak);
                 continue;
             }
             if (sp.chest && StateInfo.canon[pred] != StateInfo.canon[chestWant(x, y, z, t)]) continue;
             c.look(click.yaw, click.pitch);
+            if (force) { c.forceHit(hit); if (click.air) { if (isTempState(sp.first)) Cheat.airScaf++; else Cheat.airTarget++; } else Cheat.sightClicks++; }
             c.clickUse();
             if (sneak) c.sneak(true);
             tick();
@@ -565,7 +624,7 @@ abstract class Placing extends Moves {
                 int it = sp.item;
                 Hit hit = new Hit(ax, ay, az, OPP[d], nx, ny, nz, false);
                 int pred = oracle.predict(it, hit, yaw, pitch, false);
-                if (pred != 0 && StateInfo.loose[pred] == StateInfo.loose[sp.first] && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z) return true;
+                if (pred != 0 && StateInfo.loose[pred] == StateInfo.loose[sp.first] && gateOk(pred, sp.first, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z) return true;
             }
         }
         return false;
@@ -604,7 +663,7 @@ abstract class Placing extends Moves {
                 Hit hit = oracle.pick(c, yaw, pitch);
                 if (hit == null || hit.x != nx || hit.y != ny || hit.z != nz || hit.face != OPP[d]) continue;
                 int pred = oracle.predict(sp.item, hit, yaw, pitch, false);
-                if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
+                if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
                 c.look(yaw, pitch);
                 c.clickUse();
                 tick();
@@ -705,7 +764,7 @@ abstract class Placing extends Moves {
                     hit = new Hit(ax, ay, az, OPP[d], nx, ny, nz, false);
                 }
                 int pred = oracle.predict(sp.item, hit, yaw, pitch, sneak);
-                if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
+                if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
                 if (!act) return true;
                 c.look(yaw, pitch);
                 c.clickUse();

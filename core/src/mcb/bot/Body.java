@@ -18,6 +18,8 @@ public class Body {
     public final Grid g;
     public final Ray ray = new Ray();
     public long ticks;
+    /** (cheat ladder) Ticks that ran but are not billed against the tick budget. */
+    public long freed, freedUp, freedDown;
     public long maxTicks = Long.MAX_VALUE;
     public long placed, broken, failedClicks;
     public boolean verbose;
@@ -40,7 +42,7 @@ public class Body {
 
     // ------------------------------------------------------------------ time & sync
     public void tick() {
-        if (ticks >= maxTicks) throw new OutOfTime();
+        if (ticks - freed >= maxTicks) throw new OutOfTime();
         c.tick();
         g.outsideEpoch++;   // (Grid.OUTSIDE_CACHE: the world outside the grid may have changed)
         ticks++;
@@ -375,6 +377,8 @@ public class Body {
         public int nx, ny, nz, face;
         public double ax, ay, az;
         public float yaw, pitch;
+        /** (cheat ladder) the click goes at the cell itself (air) or through a wall (sight): the hit is forced. */
+        public boolean air, forced;
     }
 
     protected static final int[] DX = {0, 0, 0, 0, -1, 1}, DY = {-1, 1, 0, 0, 0, 0}, DZ = {0, 0, -1, 1, 0, 0};
@@ -382,8 +386,20 @@ public class Body {
     // aim offsets from the face centre: {u, v}; for side faces v is the vertical one
     private static final double[][] FREE = {{0, 0}, {0.3, 0.3}, {-0.3, 0.3}, {0.3, -0.3}, {-0.3, -0.3}, {0.42, 0}, {-0.42, 0}, {0, 0.42}, {0, -0.42}};
     private static final double[][] QUAD = {{0.25, 0.25}, {-0.25, 0.25}, {0.25, -0.25}, {-0.25, -0.25}, {0.4, 0.4}, {-0.4, 0.4}, {0.4, -0.4}, {-0.4, -0.4}, {0.1, 0.25}, {-0.1, 0.25}, {0.1, -0.25}, {-0.1, -0.25}};
-    public double reach = 4.5;
+    public double reach = Cheat.REACH ? 8.0 : 4.5;
     public boolean debugClick;
+
+    /** GATE_PLACE (MCB_NO_GATEPLACE turns it off; see Builder.doCell0): an open fence gate goes in with the facing of
+     *  its target, not merely along the right axis - in every placing path (doCell, sweeps, close, inside). */
+    static final boolean GATE_PLACE = System.getenv("MCB_NO_GATEPLACE") == null;
+    /** GATE_PLACE: gate cells for which no such click was found by the end: they go in either way round, as before. */
+    final it.unimi.dsi.fastutil.ints.IntOpenHashSet gateLoose = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+    /** GATE_PLACE: may the click that gives state st go into cell (x,y,z) on the way to `want`? */
+    boolean gateOk(int st, int want, int x, int y, int z) {
+        if (!GATE_PLACE || !StateInfo.fenceGate[want] || StateInfo.closedGate[want] || !StateInfo.fenceGate[st]) return true;
+        int fw = Placing.gateDir(want);
+        return fw < 0 || Placing.gateDir(st) == fw || (g.in(x, y, z) && gateLoose.contains(g.idx(x, y, z)));
+    }
 
     /**
      * Finds a way to put the wanted state into cell (x,y,z) by clicking a face of one of its six neighbours, as
@@ -433,12 +449,14 @@ public class Body {
                     if (table != null) {
                         int st = table[Oracle.index(face, quad, Oracle.yawClass(yaw), Oracle.pitchClass(pitch), sneak)];
                         if (debugClick) System.out.println("   click dbg: face " + face + " aim " + ax + "," + ay + "," + az + " yaw " + yaw + " pitch " + pitch + " table says " + StateInfo.name(st) + " want " + StateInfo.name(want));
-                        if (st == 0 || StateInfo.loose[st] != wantCanon) continue;
+                        if (st == 0 || StateInfo.loose[st] != wantCanon || !gateOk(st, want, x, y, z)) continue;
                     }
                     if (debugClick) { boolean hitAny = ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach); System.out.println("   click dbg: ray " + hitAny + " hit " + ray.hx + "," + ray.hy + "," + ray.hz + " face " + ray.face + " wanted " + nx + "," + ny + "," + nz + " face " + face); }
-                    if (ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) && ray.hx == nx && ray.hy == ny && ray.hz == nz && ray.face == face) {
+                    boolean seen = ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) && ray.hx == nx && ray.hy == ny && ray.hz == nz && ray.face == face;
+                    if (seen || Cheat.SIGHT) {
                         // the table is coarse (view direction in steps): ask for this very click
                         if (table != null && !exactClick(x, y, z, want, nx, ny, nz, face, ax, ay, az, yaw, pitch, sneak)) continue;
+                        out.air = false; out.forced = !seen;
                         out.nx = nx; out.ny = ny; out.nz = nz; out.face = face; out.ax = ax; out.ay = ay; out.az = az; out.yaw = yaw; out.pitch = pitch;
                         return true;
                     }
@@ -446,8 +464,12 @@ public class Body {
                 }
             }
         }
-        return StateInfo.scaffolding[want] && findScaffoldClick(x, y, z, want, ex, ey, ez, sneak, out);
+        if (StateInfo.scaffolding[want] && findScaffoldClick(x, y, z, want, ex, ey, ez, sneak, out)) { out.air = false; out.forced = false; return true; }
+        return Cheat.AIR && airClick(x, y, z, want, ex, ey, ez, sneak, out);
     }
+
+    /** (cheat ladder: air) A click at the empty cell itself, where no face gives the block. */
+    protected boolean airClick(int x, int y, int z, int want, double ex, double ey, double ez, boolean sneak, Click out) { return false; }
 
     /**
      * Scaffolding goes by rules of its own: used on the side of a scaffolding block it lands on top of that column,
@@ -524,6 +546,8 @@ public class Body {
     }
 
     /** Breaks the block at (x,y,z) by aiming at the given point on it and holding attack. */
+    /** (multibot trace) what was broken, by kind; null: not kept. */
+    public java.util.Map<String, Integer> BREAK_LOG = System.getenv("MCB_MTRACE") == null ? null : new java.util.TreeMap<>();
     public boolean breakBlock(int x, int y, int z, double ax, double ay, double az, int maxTicks) {
         c.note("break " + x + "," + y + "," + z);
         int before = g.get(x, y, z);
@@ -540,7 +564,7 @@ public class Body {
         for (int t = 0; t < maxTicks; t++) {
             lookAt(ax, ay, az);
             tick();
-            if (g.get(x, y, z) == 0) { c.holdAttack(false); broken++; return true; }
+            if (g.get(x, y, z) == 0) { c.holdAttack(false); broken++; if (BREAK_LOG != null && g.in(x, y, z)) { int ti = g.tgt[g.idx(x, y, z)]; BREAK_LOG.merge((ti == 0 ? "air:" : mcb.build.StateInfo.block[ti] == mcb.build.StateInfo.block[before] ? "target:" : "other:") + mcb.build.StateInfo.name(before).replaceAll("\\[.*", ""), 1, Integer::sum); } return true; }
             var hit = c.lastHit();
             if (t > 2 && (hit == null || hit.x != x || hit.y != y || hit.z != z)) break;
         }

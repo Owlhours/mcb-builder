@@ -193,6 +193,57 @@ public final class Judge {
         void add(int v) { if (n == a.length) a = java.util.Arrays.copyOf(a, n * 2); a[n++] = v; }
     }
 
+    /**
+     * The decoration count (report only, no verdict reads it): the decorative cells the judge exempts (no collision box),
+     * right or wrong (wrong includes missing), and of the wrong ones those that could stand: the block can stay in the
+     * target as judged on the ground ({@link Survival#canSurvive}) and a player can put it there by hand (it has an item:
+     * not fire; and {@link Survival#byHand}: not a vine hanging from a vine).
+     */
+    public static Decoration decoration(Target t, char[] world, Survival survival) {
+        StateInfo.init();
+        final int sx = t.sx, sy = t.sy, sz = t.sz, oy = GROUND_TOP + 1;
+        final int air = StateInfo.defaultState("air"), grass = StateInfo.defaultState("grass_block"), dirt = StateInfo.defaultState("dirt"),
+            bedrock = StateInfo.defaultState("bedrock");
+        BlockView at = (x, qy, z) -> {
+            int y = qy - oy;
+            if (x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz) return t.ids[(y * sz + z) * sx + x];
+            if (qy > GROUND_TOP) return air;
+            if (qy == GROUND_TOP) return grass;
+            if (qy >= GROUND_TOP - 2) return dirt;
+            if (qy == GROUND_TOP - 3) return bedrock;
+            return air;
+        };
+        Decoration d = new Decoration();
+        for (int i = 0; i < t.ids.length; i++) {
+            int a = t.ids[i];
+            if (a == 0 || !StateInfo.decorative(a) || StateInfo.gameMaster(a)) continue;
+            int w = world[i];
+            if (StateInfo.air[w]) w = 0;
+            if (w != 0 && rightCell(a, w)) { d.right++; continue; }
+            d.wrong++;
+            if (StateInfo.item[a] == ItemInfo.AIR) continue;   // (fire and the like: no item to place it with)
+            int x = i % sx, y = i / (sx * sz), z = (i / sx) % sz;
+            boolean ok = true;
+            if (survival != null) {
+                try { ok = survival.canSurvive(a, x, oy + y, z, at); } catch (RuntimeException e) { ok = true; }
+                if (ok) try { ok = survival.byHand(a, x, oy + y, z, at); } catch (RuntimeException e) { ok = true; }
+            }
+            if (!ok) continue;
+            d.couldStand++;
+            if (d.examples.size() < 8) d.examples.add(StateInfo.name(a) + " <- " + (w == 0 ? "nothing" : StateInfo.name(w)) + " @" + x + "," + y + "," + z);
+        }
+        return d;
+    }
+
+    /** See {@link #decoration}. */
+    public static final class Decoration {
+        public long right, wrong, couldStand;
+        /** Up to 8 wrong cells that could stand. */
+        public java.util.List<String> examples = new java.util.ArrayList<>();
+        /** The line of the mod's /mcb judge: "decoration: N right / M wrong (K could stand)". */
+        @Override public String toString() { return "decoration: " + right + " right / " + wrong + " wrong (" + couldStand + " could stand)"; }
+    }
+
     /** @param world the built region's states, same layout as target.ids */
     public static Result judge(Target t, char[] world) { StateInfo.init(); return judge(t, world, defaultSurvival); }
 

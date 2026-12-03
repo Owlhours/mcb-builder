@@ -37,6 +37,8 @@ public final class Job {
     public static final long TICK_LIMIT = 48L * 3600 * 20;
 
     static Job current, last;
+    /** (multibot experiment) How many bots build together (-Dmcb.bots=N); 1 = the mod as released. */
+    static final int BOTS = Integer.getInteger("mcb.bots", 1);
     /** Asked for and confirmed; started after the next server tick (see {@code ServerTickMixin}). */
     static Job queued;
     private static boolean running;
@@ -82,6 +84,9 @@ public final class Job {
         Site dry = new Site(target, ox, oy, oz);
         long stacks = stacks(mcb.mc.BlockFacts.item(dry.scaffoldItem), scaffoldCount) + stacks(net.minecraft.world.item.Items.SCAFFOLDING, towerCount);
         for (Map.Entry<Integer, Integer> e : dry.requirements().entrySet()) { int n = e.getValue(); stacks += stacks(mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(4, n / 20)); }
+        // (multibot, -Dmcb.bots=N) each bot gets chests of its own: room for N sets of temporary blocks and one more
+        // stack per kind and bot (an upper bound; MultiRun.ownDepots lays them out)
+        if (BOTS > 1) stacks += (BOTS - 1) * (stacks(mcb.mc.BlockFacts.item(dry.scaffoldItem), scaffoldCount) + stacks(net.minecraft.world.item.Items.SCAFFOLDING, towerCount)) + (long) BOTS * dry.requirements().size();
         int perStack = 45 * Site.STACK_HEIGHT;
         int chestStacks = (int) Math.max(1, (stacks + perStack - 1) / perStack);
         int depotCols = Math.max(3, Math.min(24, (target.sx + 1) / 2));
@@ -168,26 +173,29 @@ public final class Job {
             applyWorldRules();
             long cleared = clearBox();
             site = new Site(target, ox, oy, oz);
-            mcb.env.Depot.setUp(env, site, scaffoldCount, towerCount);
-            env.pinSite(ox - marginX, oz - depotDepth, ox + target.sx + marginX, oz + target.sz + 6, ox, oz - 2);
-            ServerOracle oracle = new ServerOracle(env, scratch);
-            client = env.join("Builder", ox + 0.5, oy, oz - 2 + 0.5);
-            for (int i = 0; i < 3; i++) client.tick();
-            client.clearChanges();
-            int ground = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
-            grid = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, marginX, depotDepth, 6, top, ground);
-            builder = new Builder(client, grid, site, oracle);
-            builder.maxTicks = TICK_LIMIT;
-            tell.accept(Component.literal("[mcb] building " + name + " (" + target.blocks + " blocks; " + cleared + " blocks cleared, " + site.stock.size() + " stacks in the chests)"));
-            phase = "building";
-            try {
-                builder.run();
-                phase = "finished: " + builder.status;
-            } catch (Stop s) {
-                phase = "stopped";
-            } catch (RuntimeException e) {
-                phase = "crashed: " + e;
-                mcb.mod.McbMod.LOG.error("[mcb] the bot crashed", e);
+            if (BOTS > 1) runCrew(cleared);
+            else {
+                mcb.env.Depot.setUp(env, site, scaffoldCount, towerCount);
+                env.pinSite(ox - marginX, oz - depotDepth, ox + target.sx + marginX, oz + target.sz + 6, ox, oz - 2);
+                ServerOracle oracle = new ServerOracle(env, scratch);
+                client = env.join("Builder", ox + 0.5, oy, oz - 2 + 0.5);
+                for (int i = 0; i < 3; i++) client.tick();
+                client.clearChanges();
+                int ground = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
+                grid = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, marginX, depotDepth, 6, top, ground);
+                builder = new Builder(client, grid, site, oracle);
+                builder.maxTicks = TICK_LIMIT;
+                tell.accept(Component.literal("[mcb] building " + name + " (" + target.blocks + " blocks; " + cleared + " blocks cleared, " + site.stock.size() + " stacks in the chests)"));
+                phase = "building";
+                try {
+                    builder.run();
+                    phase = "finished: " + builder.status;
+                } catch (Stop s) {
+                    phase = "stopped";
+                } catch (RuntimeException e) {
+                    phase = "crashed: " + e;
+                    mcb.mod.McbMod.LOG.error("[mcb] the bot crashed", e);
+                }
             }
         } catch (Stop s) {
             phase = "stopped";
@@ -208,7 +216,55 @@ public final class Job {
         }
     }
 
-    long ticks() { return builder != null ? builder.ticks : 0; }
+    long ticks() { long t = builder != null ? builder.ticks : 0; if (crew != null) for (Builder b : crew) t = Math.max(t, b.ticks); return t; }
+    Builder[] crew;
+
+    /** (multibot) N bots, each with its own slab of columns and its own chests, in lock step (mcb.env.Team); see
+     *  mcb.headless.MultiRun, whose setup this repeats on a live server. */
+    private void runCrew(long cleared) {
+        int n = BOTS;
+        Grid g0 = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, 6, 6, 6, 1, 0);
+        int[] owner = mcb.headless.MultiRun.owners(g0, target, n, System.getProperty("mcb.split", "slab"), 4);
+        Site[] sites = new Site[n];
+        sites[0] = site;
+        for (int k = 1; k < n; k++) sites[k] = new Site(target, ox, oy, oz);
+        mcb.headless.MultiRun.ownDepots(env, sites, target, owner, n);
+        for (int k = 1; k < n; k++) { sites[k].depotRows = site.depotRows; sites[k].depotCols = site.depotCols; }
+        env.pinSite(ox - marginX, oz - depotDepth, ox + target.sx + marginX, oz + target.sz + 6, ox, oz - 2);
+        ServerOracle oracle = new ServerOracle(env, scratch);
+        BotClient[] cl = new BotClient[n];
+        for (int k = 0; k < n; k++) cl[k] = env.join(k == 0 ? "Builder" : "Builder" + (k + 1), ox + 0.5 + Math.min(target.sx - 1, (int) ((long) k * target.sx / n)), oy, oz - 2 + 0.5);
+        client = cl[0];
+        for (int i = 0; i < 3; i++) for (BotClient c : cl) c.tick();
+        for (BotClient c : cl) c.clearChanges();
+        int ground = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
+        Grid[] gs = new Grid[n];
+        crew = new Builder[n];
+        for (int k = 0; k < n; k++) {
+            gs[k] = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, marginX, depotDepth, 6, top, ground);
+            crew[k] = new Builder(cl[k], gs[k], sites[k], oracle);
+            crew[k].maxTicks = TICK_LIMIT;
+        }
+        int chest = mcb.build.StateInfo.defaultState("chest");
+        for (Site sk : sites) for (Site.Stock st : sk.stock) for (Grid gk : gs) { gk.set(st.chestX, st.chestY, st.chestZ, chest); gk.set(st.chestX + 1, st.chestY, st.chestZ, chest); }
+        grid = gs[0]; builder = crew[0];
+        mcb.headless.MultiRun.wire(crew, cl, gs, owner, target, ox, oz, true, sites, new mcb.headless.MultiRun.Outcome());
+        tell.accept(Component.literal("[mcb] building " + name + " with " + n + " bots (" + target.blocks + " blocks; " + cleared + " blocks cleared)"));
+        phase = "building";
+        mcb.env.Team team = new mcb.env.Team(env);
+        for (BotClient c : cl) team.add(c);
+        final String[] st = new String[n];
+        try {
+            team.run(k -> {
+                try { crew[k].run(); st[k] = crew[k].status; }
+                catch (Stop s) { st[k] = "stopped"; }
+                catch (RuntimeException e) { st[k] = "crashed: " + e; McbMod.LOG.error("[mcb] a bot crashed", e); }
+                server.getPlayerList().remove(cl[k].player);
+            });
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        phase = "finished: " + String.join(",", st);
+        client = null;
+    }
 
     /** Thrown from the server tick inside the bot's client to end the build (an Error: the bot's own catch blocks let it through). */
     static final class Stop extends Error {

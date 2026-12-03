@@ -48,7 +48,11 @@ public final class McbCommands {
             .then(Commands.literal("resume").executes(c -> pause(c, false)))
             .then(Commands.literal("status").executes(McbCommands::status))
             .then(Commands.literal("judge").executes(McbCommands::judge))
-            .then(Commands.literal("list").executes(McbCommands::list)));
+            .then(Commands.literal("list").executes(McbCommands::list))
+            .then(Commands.literal("menu").executes(McbCommands::menu))
+            .then(Commands.literal("human")
+                .then(Commands.argument("name", StringArgumentType.string()).suggests(files).executes(McbCommands::human)))
+            .then(Commands.literal("done").executes(McbCommands::done)));
     }
 
     private static void say(CommandSourceStack s, String m) { s.sendSuccess(() -> Component.literal(m), false); }
@@ -143,6 +147,7 @@ public final class McbCommands {
     }
 
     private static int status(CommandContext<CommandSourceStack> c) {
+        if (HumanRun.current != null) { say(c.getSource(), HumanRun.current.status()); return 1; }
         Job j = Job.current != null ? Job.current : Job.last;
         if (j == null) return fail(c.getSource(), "[mcb] no build yet");
         StringBuilder sb = new StringBuilder("[mcb] " + j.name + ": " + j.phase);
@@ -161,9 +166,15 @@ public final class McbCommands {
     private static int judge(CommandContext<CommandSourceStack> c) {
         Job j = Job.current != null ? Job.current : Job.last;
         if (j == null || j.site == null) return fail(c.getSource(), "[mcb] no build to judge yet");
-        Judge.Result r = Judge.judge(j.target, j.site.snapshot(mcb.mc.Convert.view(j.level)), new mcb.mc.GameSurvival(j.level));
+        char[] snap = j.site.snapshot(mcb.mc.Convert.view(j.level));
+        mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(j.level);
+        Judge.Result r = Judge.judge(j.target, snap, surv);
         CommandSourceStack s = c.getSource();
         say(s, "[mcb] " + j.name + ": " + (r.pass ? "PASS" : "FAIL") + " - " + r.failedSections + " of " + r.sections + " sections fail (a section passes at 3 % bad or less); judged cells " + r.targetCells + ", missing " + r.missing + ", wrong " + r.wrong + ", left behind " + r.leftover + ", exempt " + r.exemptCells);
+        // (report only: the exempt decoration, right or wrong - the verdict above does not read it)
+        Judge.Decoration dec = Judge.decoration(j.target, snap, surv);
+        say(s, "  " + dec);
+        if (!dec.examples.isEmpty()) say(s, "  decoration that could stand but does not: " + String.join("; ", dec.examples));
         int shown = 0;
         for (int[] sec : r.sectionList) {
             boolean bad = sec[3] == 0 ? sec[4] > 0 : (double) sec[4] / sec[3] > Judge.LIMIT;
@@ -181,6 +192,47 @@ public final class McbCommands {
         }
         if (!r.firstBad.isEmpty()) say(s, "  first: " + r.firstBad + " (in the schematic's own coordinates)");
         return r.pass ? 1 : 0;
+    }
+
+    /** Clickable list: each schematic starts a human run (the bot's site, no bot). */
+    private static int menu(CommandContext<CommandSourceStack> c) {
+        MinecraftServer server = c.getSource().getServer();
+        List<String> names = listNames(server);
+        if (names.isEmpty()) return fail(c.getSource(), "[mcb] no schematics in " + Job.schematicDir(server));
+        say(c.getSource(), "[mcb] Pick a build. It clears the build site at " + HumanRun.OX + " " + HumanRun.OY + " " + HumanRun.OZ
+            + ", fills the supply chests like the bot's, puts you at the bot's start and starts the clock and recording:");
+        for (String n : names) {
+            String stem = n.replaceAll("\\.(schem|litematic|nbt|schematic)$", "");
+            net.minecraft.network.chat.MutableComponent line = Component.literal("  [build] ").withStyle(st -> st
+                    .withColor(net.minecraft.ChatFormatting.GREEN)
+                    .withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/mcb human " + StringArgumentType.escapeIfRequired(stem)))
+                    .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("start: /mcb human " + stem))))
+                .append(Component.literal(stem).withStyle(net.minecraft.ChatFormatting.WHITE));
+            c.getSource().sendSuccess(() -> line, false);
+        }
+        return names.size();
+    }
+
+    private static int human(CommandContext<CommandSourceStack> c) {
+        CommandSourceStack src = c.getSource();
+        MinecraftServer server = src.getServer();
+        String name = StringArgumentType.getString(c, "name");
+        Path file = find(server, name);
+        if (file == null) return fail(src, "[mcb] no schematic " + name + " in " + Job.schematicDir(server) + " (/mcb menu)");
+        Schem schem;
+        try { schem = GameStates.reader().read(file); }
+        catch (IOException | RuntimeException e) { return fail(src, "[mcb] cannot read " + file.getFileName() + ": " + e.getMessage()); }
+        String msg = HumanRun.start(src, file, schem);
+        if (!msg.startsWith("[mcb] GO")) return fail(src, msg);
+        say(src, msg);
+        return 1;
+    }
+
+    private static int done(CommandContext<CommandSourceStack> c) {
+        HumanRun h = HumanRun.current;
+        if (h == null) return fail(c.getSource(), "[mcb] no human run going (/mcb menu)");
+        HumanRun.finish(h, null, c.getSource());
+        return 1;
     }
 
     private static int list(CommandContext<CommandSourceStack> c) {

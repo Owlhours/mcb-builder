@@ -26,6 +26,19 @@ public final class GameSurvival implements Survival {
         return Block.stateById(state).canSurvive(view(world), new BlockPos(x, y, z));
     }
 
+    /** A vine goes in by hand only against a block on one of its own sides (or above): not hanging from another vine. */
+    @Override public boolean byHand(int state, int x, int y, int z, BlockView world) {
+        net.minecraft.world.level.block.state.BlockState s = Block.stateById(state);
+        if (!(s.getBlock() instanceof net.minecraft.world.level.block.VineBlock)) return true;
+        LevelReader v = view(world);
+        BlockPos p = new BlockPos(x, y, z);
+        for (var e : net.minecraft.world.level.block.VineBlock.PROPERTY_BY_DIRECTION.entrySet()) {
+            if (e.getKey() == net.minecraft.core.Direction.DOWN || !s.getValue(e.getValue())) continue;
+            if (net.minecraft.world.level.block.VineBlock.isAcceptableNeighbour(v, p.relative(e.getKey()), e.getKey())) return true;
+        }
+        return false;
+    }
+
     private LevelReader view(BlockView world) {
         if (world == lastWorld) return lastView;
         java.lang.reflect.InvocationHandler h = (proxy, m, args) -> {

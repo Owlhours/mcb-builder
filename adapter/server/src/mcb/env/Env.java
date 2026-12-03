@@ -125,6 +125,34 @@ public final class Env {
     private int sinceFull;
     private boolean pinned;
 
+    /** (multibot) {@link #tick} for several players at once: one server tick after all their own ticks. */
+    public void tickTeam(java.util.List<net.minecraft.server.level.ServerPlayer> ps) {
+        if (ps.size() == 1) { tick(ps.get(0)); return; }
+        if (live != null) { live.run(); serverTicks++; fullTicks++; return; }
+        if (!pinned) forceFull = Math.max(forceFull, 1);
+        boolean idle = skipIdleWorld && forceFull <= 0 && worldIdle();
+        if (HOPPER_KEEP) prepareHopperGate(ps.get(0).blockPosition());
+        idleTick = false;
+        if (!idle) {
+            if (!HOPPER_KEEP) hoppersKnown = false;
+            if (forceFull > 0) forceFull--;
+            sinceFull = 0;
+            fullTicks++;
+            tickServer();
+            if (forceFull == 0 && scheduledWork()) forceFull = 1;
+            return;
+        }
+        if (++sinceFull >= 20) { sinceFull = 0; fullTicks++; if (!HOPPER_KEEP) hoppersKnown = false; tickServer(); if (scheduledWork()) forceFull = 1; return; }
+        idleTicks++;
+        for (net.minecraft.server.level.ServerPlayer p : ps) level.tickNonPassenger(p);
+        if (!blockEntityTickers.isEmpty()) {
+            if (HOPPER_KEEP) { idleTick = true; try { level.tickBlockEntities(); } finally { idleTick = false; } }
+            else tickBlockEntitiesIdle();
+            if (scheduledWork()) forceFull = 1;
+        }
+        serverTicks++;
+    }
+
     /*
      * Inert hoppers. A build with many hoppers (one corpus build ends with ~10,000 block entity tickers) spends most
      * of its wall time in their ticks: each tick every hopper looks at the container above it, slot by slot, and for
@@ -489,6 +517,8 @@ public final class Env {
     public void busy(int n) { forceFull = Math.max(forceFull, n); hoppersKnown = false; }
 
     /** Fall damage on or off (off for the measured runs; the client mod's rules have it on). */
+    /** (cheat ladder, client sites) Broken blocks leave item entities, which despawn after 6000 ticks as in the real game. */
+    public void setBlockDrops(boolean on) { level.getGameRules().set(GameRules.BLOCK_DROPS, on, server); }
     public void setFallDamage(boolean on) { level.getGameRules().set(GameRules.FALL_DAMAGE, on, server); }
 
     public static Env boot(Path universe) throws Exception {
@@ -571,6 +601,7 @@ public final class Env {
         player.getInventory().clearContent();
         client.attach();
         client.adminTeleport(x, y, z);
+        if (mcb.bot.Cheat.REACH) client.setReach(8.0);
         return client;
     }
 }

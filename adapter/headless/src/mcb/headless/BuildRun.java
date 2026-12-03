@@ -20,10 +20,14 @@ public final class BuildRun {
 
     public static final class Outcome {
         public Judge.Result judge;
+        /** The judge's decoration count (report only: Judge.decoration); null where the build did not run. */
+        public Judge.Decoration decoration;
         public String status = "";
         public long ticks, placed, broken, skipped, trips, scaffoldLeft, scaffoldPlaced, replans, wallMs;
         public long targetBlocks;
         public String skipReasons = "", navStats = "", metrics = "";
+        /** (cheat ladder) removed, looseOut, freed, freedUp, freedDown */
+        public long[] ladder = new long[6];
         @Override public String toString() {
             return String.format("%s | %s | blocks=%d ticks=%d (%.1f t/block) placed=%d broken=%d skipped=%d trips=%d scaffold=%d left=%d replans=%d wall=%.1fs | %s",
                 judge != null && judge.pass ? "PASS" : "FAIL", status, targetBlocks, ticks, targetBlocks == 0 ? 0 : (double) ticks / targetBlocks, placed, broken, skipped, trips,
@@ -34,8 +38,21 @@ public final class BuildRun {
     private static int nextX = 0;
     private static String setupDetail = "";
 
+    /** (experiment-sites) Build-site corner: -Dsite=X,Z or MCB_SITE=X,Z; default 64,64 (unchanged). The bot's view
+     *  angles are rounded from absolute coordinates, so each site is a different (deterministic) draw. */
+    public static int[] siteXZ() {
+        String v = System.getProperty("site", System.getenv("MCB_SITE"));
+        if (v == null || v.isBlank()) return new int[] {64, 64};
+        String[] p = v.trim().split(",");
+        return new int[] {Integer.parseInt(p[0].trim()), Integer.parseInt(p[1].trim())};
+    }
+
     private static mcb.env.ServerOracle oracle;
     public static long wallLimitMs = 0;
+    /** (cheat ladder) Temporary blocks / scaffolding put in the chests instead of the usual plenty; -1: the usual. */
+    public static int looseSupply = -1, scaffoldingSupply = -1;
+    /** (cheat ladder) Called with the bot's client and the site once the bot has joined, before it starts. */
+    public static java.util.function.BiConsumer<BotClient, Site> onStart;
 
     /** The rules oracle every run in this process shares (its tables are filled as items come up). */
     public static mcb.env.ServerOracle oracle(Env env) {
@@ -51,13 +68,15 @@ public final class BuildRun {
         Target target = new Target(schem);
         out.targetBlocks = target.blocks;
         // every build uses the same site; it is wiped clean after each run
-        int ox = 64, oz = 64;
+        int[] sxz = siteXZ(); int ox = sxz[0], oz = sxz[1];
         long ta = System.currentTimeMillis();
         Site site = new Site(target, ox, Depot.groundTop(env, ox, oz), oz);
         long tb = System.currentTimeMillis();
         if (!Depot.fitsWorld(env, site)) { out.status = "too tall for the world"; out.judge = Judge.judge(target, new char[target.ids.length]); return out; }
         int scaffoldCount = (int) Math.min(64L * 54 * 20, 64 * 27 + target.blocks * 3 + 64L * target.sy * 2);
         int towerCount = (int) Math.min(64L * 54 * 20, 64 * 27 + target.blocks * 3 + 64L * target.sy * 8);
+        if (looseSupply >= 0) scaffoldCount = looseSupply;
+        if (scaffoldingSupply >= 0) towerCount = scaffoldingSupply;
         Depot.setUp(env, site, scaffoldCount, towerCount);
         int depotDepth0 = Site.ROW_GAP + site.depotRows * Site.ROW_PITCH + 2;
         int marginX0 = Math.max(6, site.depotCols * 2 - target.sx + 4);
@@ -69,6 +88,7 @@ public final class BuildRun {
         BotClient client = env.join("Bot" + (ox / 64), ox + 0.5 + Math.floorMod(seed, Math.max(1, Math.min(target.sx, 12))), site.oy, oz - 2 + 0.5);
         long td = System.currentTimeMillis();
         setupDetail = "target=" + (ta - t0) + " site=" + (tb - ta) + " chests+pin=" + (tc - tb) + " join=" + (td - tc);
+        if (onStart != null) onStart.accept(client, site);
         client.collectPacketStats = verbose;
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
@@ -95,9 +115,13 @@ public final class BuildRun {
         out.metrics = b.metrics();
         out.ticks = b.ticks; out.placed = b.placed; out.broken = b.broken; out.skipped = b.skippedCells; out.trips = b.trips;
         out.scaffoldLeft = b.scaffoldLeft(); out.scaffoldPlaced = b.scaffoldPlaced; out.replans = b.replans;
+        out.ladder = new long[] { b.scaffoldRemoved, b.looseOut, b.freed, b.freedUp, b.freedDown, b.scaffoldPeak };
         out.navStats += " busy[" + env.busyReport() + "] ticks full/idle=" + env.fullTicks + "/" + env.idleTicks + " hopperSkip/scans=" + env.hopperSkipTicks + "/" + env.hopperScans + " loadedChunks=" + env.level.getChunkSource().getLoadedChunksCount() + " entities=" + com.google.common.collect.Iterables.size(env.level.getAllEntities());
         for (int i = 0; i < 5; i++) env.tickServer();
-        out.judge = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(env.level)), new mcb.mc.GameSurvival(env.level));
+        char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));
+        mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(env.level);
+        out.judge = Judge.judge(target, snap, surv);
+        out.decoration = Judge.decoration(target, snap, surv);
         if (verbose) System.out.println("PACKETS " + client.packetStats + " tracked=" + env.level.getChunkSource().chunkMap.isChunkTracked(client.player, (ox + 4) >> 4, 0));
         if (verbose) {
             // where the bot's picture of the world and the world disagree

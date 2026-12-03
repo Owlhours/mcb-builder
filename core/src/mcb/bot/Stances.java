@@ -19,7 +19,7 @@ abstract class Stances extends Placing {
 
     final int towerState = StateInfo.defaultState("scaffolding");
     static final int[] DYS = {0, 1, -1, -2, 2, -3, -4};
-    static final double PLAN_REACH = 4.15;
+    static final double PLAN_REACH = Cheat.REACH ? 7.65 : 4.15;
     final int[] candX = new int[64], candY = new int[64], candZ = new int[64], candD = new int[64];
 
     int dbgUnsafe;
