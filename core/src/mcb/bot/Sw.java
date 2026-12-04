@@ -26,7 +26,9 @@ public final class Sw {
         Map.entry("MCB_ROPESTAY", "1"), Map.entry("MCB_SAFEUNDO", "1"), Map.entry("MCB_CLIMBSWEEP", "1"),
         Map.entry("MCB_MINEFIX", "1"),
         // bridging experiment 2026-12-04 (/work/REPORT.md): build hanging cells outward from structure
-        Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"));
+        Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"),
+        // microint 2026-12-04 (/work/REPORT.md): client-only fall guard for hanging walkway pieces
+        Map.entry("MCB_HANGGUARD", "1"));
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
