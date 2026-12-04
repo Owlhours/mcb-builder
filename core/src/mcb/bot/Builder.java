@@ -490,6 +490,23 @@ public final class Builder extends Supplies {
         return false;
     }
 
+    /** (experiment onmove) One field for the result row: ticks by activity, by phase (main pass / end game), travel
+     *  by move kind, and the ONMOVE counters. */
+    public long omStops;
+    public String profStr() {
+        StringBuilder b = new StringBuilder();
+        tickUse.forEach((k, v) -> b.append(k.replace(' ', '_').replace(':', '_')).append('=').append(v).append(','));
+        b.append("|built=").append(buildTicks).append(",total=").append(ticks);
+        b.append("|walk=").append(stepTicks[0]).append('/').append(stepTicks[1]).append('/').append(stepTicks[2]).append('/').append(stepTicks[3]);
+        b.append(",routes=").append(travels).append(",travelT=").append(travelTicks);
+        b.append("|mv=");
+        for (int k = 0; k < 16; k++) if (moveTicks[k] > 0) b.append("WJDPBdcMCSTGLH?R".charAt(k)).append(moveTicks[k]).append(';');
+        b.append("|om=").append(omTicks).append('/').append(omOpp).append('/').append(omOppCells).append('/').append(omPlaced).append('/').append(omFail).append('/').append(omWrong).append('/').append(omSealed);
+        b.append("|settle=").append(settleTicks).append(",fastEnds=").append(fastEnds).append(",omStops=").append(omStops);
+        b.append("|sweeps=").append(sweeps).append(",cover=").append(coverMoves).append('/').append(coverPlaced);
+        return b.toString();
+    }
+
     /** Everything after the build proper: the clean-up rounds, the put-off cells in between, the rounds that may
      *  break through, and the mending of what they broke. */
     void endGame() {
@@ -1747,8 +1764,11 @@ public final class Builder extends Supplies {
             }
             if (TRACE && verbose && nav.towerMoves >= 8) log("BIGTOWER cell " + rel(x, y, z) + " stance " + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " towers=" + nav.towerMoves + " | standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()) + " pick att/un/blocked=" + pnAtt + "/" + pnUn + "/" + pnBlocked + colDump(x, y, z));
             long goT0 = ticks, goTw0 = nTowerBlocks;
-            boolean gone = !goTo(st);
+            boolean gone;
+            omGoal = g.idx(x, y, z); omStopped = false;
+            try { gone = !goTo(st); } finally { omGoal = -1; }
             if (Plan.ON) Plan.went(this, st, !gone, ticks - goT0, (int) (nTowerBlocks - goTw0));
+            if (omStopped) { omStopped = false; if (matches(g.get(x, y, z), t)) { badStand.clear(); omStops++; return PLACED; } }
             if (CLIMB_SWEEP && (finiteSupply() || CLIMB_SWEEP_DEPOT) && matches(g.get(x, y, z), t)) { badStand.clear(); endLean(); return PLACED; }   // (placed on the way up)
             if (gone) { replans++; badStand.add(g.idx(st.x, st.y, st.z)); deferWhy = "could not get to the spot"; continue; }
             if (bodyIn(x, y, z)) { if (selfPlace(x, y, z, t, sp)) { badStand.clear(); return PLACED; } }

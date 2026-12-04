@@ -456,6 +456,7 @@ abstract class Supplies extends Scaffolds {
         trips++;
         Map<Integer, Integer> need = new LinkedHashMap<>();
         int slotsUsed = 0;
+        loadCells.clear();   // (ONMOVE OM_PLAN: the cells this load is for)
         // first what the cell in hand needs, and what the cells put off until later need
         if (mustFetch != ItemInfo.NONE) { need.put(mustFetch, ItemInfo.maxStack(mustFetch)); slotsUsed++; }
         // scaffolding is used up (broken blocks drop nothing): carry more of it the more the build turns out to need
@@ -505,6 +506,7 @@ abstract class Supplies extends Scaffolds {
             int now = need.getOrDefault(it, 0);
             if (now == 0) slotsUsed++;
             need.put(it, now + StateInfo.itemCount[t]);
+            loadCells.add(cell);
         }
         int capacity = 35 - reserved;
         // then what the bot will be doing next: the cells that may go in now, nearest first; then what follows them
@@ -544,6 +546,7 @@ abstract class Supplies extends Scaffolds {
                                 slotsUsed++;
                             }
                             need.put(it, now + add);
+                            loadCells.add(i);
                             int extra = StateInfo.contentItem[t];
                             if (extra != ItemInfo.NONE) { if (!need.containsKey(extra)) slotsUsed++; need.merge(extra, 1, Integer::sum); }
                             if (--budget < 0) break outer;

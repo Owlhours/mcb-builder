@@ -50,6 +50,8 @@ public final class BuildRun {
     }
 
     private static mcb.env.ServerOracle oracle;
+    /** (experiment onmove) the last run's Builder.profStr() */
+    public static String lastProf = "";
     public static long wallLimitMs = 0;
     /** (cheat ladder) Temporary blocks / scaffolding put in the chests instead of the usual plenty; -1: the usual. */
     public static int looseSupply = -1, scaffoldingSupply = -1;
@@ -117,6 +119,7 @@ public final class BuildRun {
         out.status = b.status;
         out.skipReasons = b.skipReasons.toString();
         out.navStats = b.navStats();
+        lastProf = b.profStr();
         out.metrics = b.metrics();
         if (System.getenv("MCB_GAP_PROF") != null) System.out.println("PROF ticks=" + b.ticks + " use=" + b.tickUse + " moves=" + java.util.Arrays.toString(b.moveTicks) + " counts=" + java.util.Arrays.toString(b.moveCount) + " travel=" + b.travelTicks + "/" + b.travels);
         out.ticks = b.ticks; out.placed = b.placed; out.broken = b.broken; out.skipped = b.skippedCells; out.trips = b.trips;

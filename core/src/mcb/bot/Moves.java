@@ -858,8 +858,10 @@ abstract class Moves extends BuildState {
                 try { out = !oneWay || wayOut(st.x, gy, st.z, acceptTraps); } finally { exitNoGap = false; }
                 if (!out) { trapsAvoided++; if (viaGap) Plan.exitRefused++; return false; }
             }
-            if (!travel()) return false;
+            arriveLoose = Placing.OM_NOSETTLE && st.lean < 0 && !st.cap;
+            try { if (!travel()) return false; } finally { arriveLoose = false; }
             } finally { towersOff = false; nav.extraEffort = 0; noScaffoldNav = nsnWas; }
+            if (omStopped) return true;   // (OM_STOP: the cell this was for is in already)
         }
         if (st.cap && cy() == st.y - 1) {
             // the loose block on top of the column
@@ -873,6 +875,11 @@ abstract class Moves extends BuildState {
         }
         return true;
     }
+
+    /** OM_STOP: the route of goTo ended early, the goal cell (omGoal) placed on the way; OM_NOSETTLE: goTo's stand is
+     *  one for clicking from where the bot comes to rest (no lean, no cap). */
+    boolean omStopped, arriveLoose;
+    int omGoal = -1;
 
     boolean restockWorthwhile() {
         for (Site.Stock st : stock) if (st.count > 0 && ((st.item == scaffoldItem && nav.scaffoldMoves > 0 && count(scaffoldItem) < nav.scaffoldMoves + 4) || (st.item == towerItem && nav.towerMoves > count(towerItem)))) return true;
@@ -1182,13 +1189,16 @@ abstract class Moves extends BuildState {
                 runThrough = Gap.RUN && j < n && move[j] == Nav.GAP && j - i >= 1 && path[j * 3 - 2] == path[j * 3 - 5]
                     && Integer.signum(path[j * 3] - path[j * 3 - 3]) == Integer.signum(path[j * 3 - 3] - path[j * 3 - 6])
                     && Integer.signum(path[j * 3 + 2] - path[j * 3 - 1]) == Integer.signum(path[j * 3 - 1] - path[j * 3 - 4]);
+                walkRoute = path; walkRouteLen = n;
+                fastEnd = arriveLoose && j == n && !off;
                 boolean fOk;
-                try { fOk = follow(path, i, j); } finally { runThrough = false; }
+                try { fOk = follow(path, i, j); } finally { runThrough = false; walkRoute = null; fastEnd = false; }
                 if (MVLOG && fOk) {
                     int nW = 0, nJ = 0, nD = 0, dy = 0, dyMax = 0;
                     for (int k = i; k < j; k++) { if (move[k] == Nav.WALK) nW++; else if (move[k] == Nav.JUMP) nJ++; else { nD++; int d = path[k * 3 - 2] - path[k * 3 + 1]; dy += d; dyMax = Math.max(dyMax, d); } }
                     System.out.println("MVW " + nW + " " + nJ + " " + nD + " " + dy + " " + dyMax + " " + (ticks - mvT0));
                 }
+                if (fOk && walkStop) { walkStop = false; omStopped = true; tStep = -1; stepOff = false; return true; }
                 if (!fOk) {
                     // remember the step that did not work so that the next route avoids it
                     int k = Math.max(1, failedStep);

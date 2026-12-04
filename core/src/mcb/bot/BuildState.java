@@ -35,6 +35,8 @@ abstract class BuildState extends Body {
     final int towerItem = ItemInfo.SCAFFOLDING;
     final Nav nav;
     final IntOpenHashSet scaffold = new IntOpenHashSet();
+    /** ONMOVE OM_PLAN: the cells the last restock loaded items for. */
+    final IntOpenHashSet loadCells = new IntOpenHashSet();
     final int[] scaffoldInColumn;         // per (x,z) column: number of scaffold cells
     final short[] columnTop;              // per (x,z) column: highest target y (world), or Short.MIN_VALUE
     final BitSet skipped;

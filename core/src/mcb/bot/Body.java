@@ -229,6 +229,14 @@ public class Body {
             if (Double.isNaN(feet)) { c.releaseKeys(); return false; }
             boolean atHeight = c.onGround() && Math.abs(c.y() - feet) < 0.02;
             if (atHeight && cx() == wx && cz() == wz && (last ? dist < 0.18 && hspeed() < 0.03 : dist < 0.38)) { i++; continue; }
+            // OM_NOSETTLE: the end of the route, coasting with nothing held: where the body will come to rest (it slows to
+            // 0.546 of its speed each tick on the ground) is already within the stop's tolerance - arrived; the clicks
+            // that follow are aimed from wherever the eyes are at that tick
+            if (last && fastEnd && atHeight && cx() == wx && cz() == wz && hspeed() < 0.15) {
+                Vec3 v = c.velocity();
+                double px = c.x() + v.x * 1.2 - tx, pz = c.z() + v.z * 1.2 - tz;
+                if (px * px + pz * pz < 0.18 * 0.18 && Math.floor(c.x() + v.x * 1.2) == wx && Math.floor(c.z() + v.z * 1.2) == wz) { fastEnds++; i++; continue; }
+            }
             if (--budget < 0) { c.releaseKeys(); return false; }
             boolean fwd = true, jump = false, sneak = false;
             double rise = feet - c.y();
@@ -262,9 +270,12 @@ public class Body {
                 // only when already heading that way (not while turning into the stretch)
                 if (sprint && (Math.abs(dx) > 0.3 && ddx == 0 || Math.abs(dz) > 0.3 && ddz == 0)) sprint = false;
             }
-            c.look(yawTo(dx, dz), c.pitch());
-            c.keys(fwd, false, false, false, jump, sneak, sprint);
-            tick();
+            if (!walkTick(path, i, n, yawTo(dx, dz), fwd, jump, sneak, sprint)) {
+                c.look(yawTo(dx, dz), c.pitch());
+                c.keys(fwd, false, false, false, jump, sneak, sprint);
+                tick();
+            }
+            if (walkStop) { c.releaseKeys(); return true; }   // (ONMOVE OM_STOP: what the route was for got placed on the way)
             double moved = Math.abs(c.x() - lastX) + Math.abs(c.z() - lastZ) + Math.abs(c.y() - lastY);
             if (moved < 1e-4) { if (++stuck > 25) { c.releaseKeys(); return false; } } else stuck = 0;
             lastX = c.x(); lastZ = c.z(); lastY = c.y();
@@ -275,6 +286,36 @@ public class Body {
         if (pi >= 0) { int kd = pi == n - 1 ? 3 : kindOf(path, pi); stepTicks[kd] += ticks - pt; stepCount[kd]++; }
         c.releaseKeys();
         return true;
+    }
+
+    /** ONMOVE (Placing.walkTick): one tick of a walk along a route, with the view turned elsewhere (a click on the way).
+     *  True when the hook ran the tick itself; false: follow0 looks along the way and ticks as before. */
+    protected boolean walkTick(int[] path, int i, int n, float walkYaw, boolean fwd, boolean jump, boolean sneak, boolean sprint) { return false; }
+
+    /** ONMOVE (OM_STOP): set by walkTick when the cell the route was going for got placed on the way: the walk ends there. */
+    protected boolean walkStop;
+    /** OM_NOSETTLE: set by travel() for the last walking stretch of a route to a stand for clicking: see follow0. */
+    protected boolean fastEnd;
+    public long fastEnds;
+
+    /** ONMOVE: the route travel() is walking now (set around the walking steps; null otherwise) and its length. */
+    protected int[] walkRoute; protected int walkRouteLen, walkRouteAt;
+
+    /** ONMOVE: looks at (lookYaw, lookPitch) for this tick and keeps walking towards walkYaw: of the eight key
+     *  combinations the one whose direction, relative to the new view, is nearest the way (within 22.5 degrees). */
+    protected void keysLookingAway(float lookYaw, float lookPitch, float walkYaw, boolean fwd, boolean jump, boolean sneak, boolean sprint) {
+        c.look(lookYaw, lookPitch);
+        if (!fwd) { c.keys(false, false, false, false, jump, sneak, false); return; }
+        double wx = -Math.sin(Math.toRadians(walkYaw)), wz = Math.cos(Math.toRadians(walkYaw));
+        double cl = Math.cos(Math.toRadians(lookYaw)), sl = Math.sin(Math.toRadians(lookYaw));
+        int bf = 1, bs = 0; double best = -9;
+        for (int f = -1; f <= 1; f++) for (int s = -1; s <= 1; s++) {
+            if (f == 0 && s == 0) continue;
+            double vx = s * cl - f * sl, vz = f * cl + s * sl, len = Math.sqrt(vx * vx + vz * vz);
+            double dot = (vx * wx + vz * wz) / len;
+            if (dot > best) { best = dot; bf = f; bs = s; }
+        }
+        c.keys(bf > 0, bf < 0, bs > 0, bs < 0, jump, sneak, sprint && bf > 0);
     }
 
     private static int kindOf(int[] path, int i) {
@@ -379,8 +420,12 @@ public class Body {
     public void settle() {
         // (a bot sneaking at an edge keeps sneaking: letting go would drop it off)
         if (holdSneak) c.keys(false, false, false, false, false, true, false); else c.releaseKeys();
+        long t0 = ticks;
         for (int i = 0; i < 40 && !(c.onGround() && hspeed() < 0.003); i++) tick();
+        settleTicks += ticks - t0;
     }
+    /** (experiment onmove) ticks spent in settle() waiting to stand still */
+    public long settleTicks;
 
     /** Set while the bot leans out over an edge. */
     protected boolean holdSneak;
