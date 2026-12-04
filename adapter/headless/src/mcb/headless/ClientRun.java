@@ -135,6 +135,7 @@ public final class ClientRun {
         env.pinSite(gx0 - pm, gz0 - pm, gx1 + pm, gz1 + pm, ox, oz - 2);
         int seed = System.getenv("MCB_SEED") == null ? 0 : Integer.parseInt(System.getenv("MCB_SEED"));
         BotClient client = env.join("Bot" + (ox / 64), ox + 0.5 + Math.floorMod(seed, Math.max(1, Math.min(target.sx, 12))), oy, oz - 2 + 0.5);
+        DetRand.reset(env, client, seed);   // MCB_DETRAND: drops repeat (no-op otherwise)
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
         // ---- the grid from the world (mcbc.Job.run)

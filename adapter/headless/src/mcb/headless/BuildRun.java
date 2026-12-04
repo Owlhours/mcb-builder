@@ -94,6 +94,7 @@ public final class BuildRun {
         BotClient client = env.join("Bot" + (ox / 64), ox + 0.5 + Math.floorMod(seed, Math.max(1, Math.min(target.sx, 12))), site.oy, oz - 2 + 0.5);
         long td = System.currentTimeMillis();
         setupDetail = "target=" + (ta - t0) + " site=" + (tb - ta) + " chests+pin=" + (tc - tb) + " join=" + (td - tc);
+        DetRand.reset(env, client, seed);   // MCB_DETRAND: drops repeat (no-op otherwise)
         if (onStart != null) onStart.accept(client, site);
         client.collectPacketStats = verbose;
         for (int i = 0; i < 3; i++) client.tick();
