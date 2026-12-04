@@ -70,6 +70,7 @@ abstract class BuildState extends Body {
         this.nav.wingGate = () -> haveTower && !noScaffoldNav && !towersOff && !cleaning && !mainDone && WALK_WAY && (WINGS || behindPace());
         this.nav.stiltGate = () -> STILT && count(scaffoldItem) > 0;
         this.nav.freeStilts = STILT;
+        this.nav.tbridgeRule = TBRIDGE ? this::tbridgeOk : null;
         this.skipped = new BitSet(g.cur.length);
         this.scaffoldInColumn = new int[g.nx * g.nz];
         this.columnTop = new short[g.nx * g.nz];
@@ -529,6 +530,22 @@ abstract class BuildState extends Body {
     /** Counts cells in a row for which places to stand existed but none could be reached: the bot is shut in. */
     int shutIn;
 
+    /** TBRIDGE (MCB_TBRIDGE, bridging experiment): routes may put a cell of the build in on the way and step onto it. */
+    static final boolean TBRIDGE = Sw.env("MCB_TBRIDGE") != null;
+    /** TBRIDGE: the cell may be put in by a route: its column's next cell, its turn (eligible), a plain full block with a
+     *  level top that any click gives, in hand, not waiting for anything. Not in the clean-up or after the main pass. */
+    boolean tbridgeOk(int x, int y, int z) {
+        if (cleaning || mainDone || colNext == null || !g.inBox(x, y, z)) return false;
+        int i = g.idx(x, y, z), t = g.tgt[i];
+        if (t == 0 || g.cur[i] != 0 || !needs(i)) return false;
+        if (!StateInfo.fullCube[t] || StateInfo.gravity[t] || StateInfo.interactive[t] || StateInfo.hazard[t] || !Nav.flatTop(t)) return false;
+        if (colNext[col(x, z)] != y || !eligible(x, z)) return false;
+        if (deferred.contains(i) || blocked.containsKey(i) || pistonFaces(x, y, z)) return false;
+        Spec sp = spec(t);
+        if (!sp.placeable || sp.table != null || sp.multi || sp.chest || sp.content != ItemInfo.NONE) return false;
+        return count(sp.item) > 0;
+    }
+
     /** Temporary blocks may go where the target has nothing, or where its turn has not come yet (they are removed before it does). */
     boolean scaffoldOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveScaffold || noScaffoldNav) return false;
@@ -964,6 +981,8 @@ abstract class BuildState extends Body {
     abstract int scanColumn(int x, int fromY, int z);
     abstract boolean eligible(int x, int z);
     abstract void setNext(int x, int z, int y);
+    /** TBRIDGE: a cell of the build was put in on the way (not through doCell): book it as doCell's caller would. */
+    abstract void cellBuilt(int i);
     abstract int pickNext();
     abstract void work(int i);
     abstract int doCell(int i);

@@ -79,7 +79,7 @@ public final class Builder extends Supplies {
 
     /** (scaffold experiment) counters for the run's row. */
     long downAtBuilt = -1, upAtBuilt = -1;
-    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ","; }
+    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + ","; }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -1197,8 +1197,32 @@ public final class Builder extends Supplies {
         if ((old == NONE) != (y == NONE)) tilePending[((z - g.oz) >> 3) * tilesX + ((x - g.ox) >> 3)] += y == NONE ? -1 : 1;
     }
 
+    /** ATTACHFIRST (MCB_ATTACHFIRST, bridging experiment): see pickNext. */
+    static final boolean ATTACH_FIRST = Sw.env("MCB_ATTACHFIRST") != null;
+    static final int ATTACH_PEN = Integer.parseInt(java.util.Objects.requireNonNullElse(Sw.env("MCB_ATTACH_PEN"), "300"));
+    /** ATTACHFIRST with MCB_ATTACH_PER=k > 0: the penalty is k per empty level under the cell (the column it would take). */
+    /** ATTACHFIRST: only cells with at least this many empty levels under them (MCB_ATTACH_MINH, default 0 = all). */
+    static final int ATTACH_MINH = Integer.parseInt(java.util.Objects.requireNonNullElse(Sw.env("MCB_ATTACH_MINH"), "0"));
+    static final int ATTACH_PER = Integer.parseInt(java.util.Objects.requireNonNullElse(Sw.env("MCB_ATTACH_PER"), "0"));
+    int airBelow(int x, int y, int z) {
+        int n = 0;
+        for (int yy = y - 1; yy >= g.y0 && g.isAir(x, yy, z); yy--) n++;
+        return n;
+    }
+    boolean laterAttach(int x, int y, int z) {
+        for (int d = 0; d < 6; d++) {
+            if (DY[d] > 0) continue;
+            int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+            if (!g.inBox(nx, ny, nz)) continue;
+            int n = g.idx(nx, ny, nz);
+            if (g.tgt[n] != 0 && needs(n) && !deferred.contains(n) && !StateInfo.noCollision[g.tgt[n]]) return true;
+        }
+        return false;
+    }
+    int pnAtt, pnUn, pnBlocked;
     /** The allowed cell nearest to the bot, or -1. */
     int pickNext() {
+        pnAtt = pnUn = pnBlocked = 0;
         int bx = Math.max(g.ox, Math.min(g.ox + g.sx - 1, cx())), bz = Math.max(g.oz, Math.min(g.oz + g.sz - 1, cz())), by = cy();
         int btx = (bx - g.ox) >> 3, btz = (bz - g.oz) >> 3;
         int best = -1;
@@ -1222,13 +1246,18 @@ public final class Builder extends Supplies {
                         int y = colNext[col(x, z)];
                         if (y == NONE || !eligible(x, z)) continue;
                         int i = g.idx(x, y, z);
-                        if (blocked.containsKey(i) && blocked.get(i) == surroundings(i)) continue;
+                        if (blocked.containsKey(i) && blocked.get(i) == surroundings(i)) { if (TRACE && verbose) pnBlocked++; continue; }
                         double cost = Math.max(Math.abs(x - bx), Math.abs(z - bz)) + 0.4 * Math.abs(y - by);
                         // cells with nothing to attach to yet are left for later: usually a neighbour arrives first
                         boolean attached = false;
                         for (int d = 0; d < 6 && !attached; d++) attached = g.get(x + DX[d], y + DY[d], z + DZ[d]) != 0;
                         if (!attached) cost += 60 + 2 * Math.max(0, y - by);
+                        // ATTACHFIRST: a cell with nothing to attach to but a cell of the build still to come beside or
+                        // below it gets something to attach to once that one stands: it waits for it (only cells with no
+                        // such neighbour start a new part of the build, on a temporary support)
+                        if (!attached && ATTACH_FIRST && laterAttach(x, y, z)) cost += ATTACH_PER > 0 ? ATTACH_PER * airBelow(x, y, z) : airBelow(x, y, z) >= ATTACH_MINH ? ATTACH_PEN : 0;
                         if (!carried.contains(StateInfo.item[g.tgt[i]])) cost += 400;
+                        if (TRACE && verbose) { if (attached) { pnAtt++; } else pnUn++; }
                         if (cost < bestCost) { bestCost = cost; best = i; }
                     }
                 }
@@ -1237,6 +1266,37 @@ public final class Builder extends Supplies {
         return best;
     }
     int escapeBudget = 40;
+
+    /** (bridging experiment, instrument) per Nav move kind with any use: letter count/ticks. */
+    String mvStats() {
+        StringBuilder sb = new StringBuilder();
+        String L = "WJDPBdcMCSTGLHKXRG";
+        for (int m = 0; m < 18; m++) if (moveCount[m] > 0) sb.append(L.charAt(m)).append(moveCount[m]).append('/').append(moveTicks[m]).append(' ');
+        return sb.toString().trim();
+    }
+
+    /** (debug) around (x,y,z): for each column within 2, levels y-4..y+4 as chars: '#' built target, '+' pending target,
+     *  's' own temporary, 'x' other block, '.' air */
+    String colDump(int x, int y, int z) {
+        StringBuilder sb = new StringBuilder(" cols(y-4..y+4):");
+        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+            sb.append(' ').append(dx).append(',').append(dz).append('=');
+            for (int yy = y - 4; yy <= y + 4; yy++) {
+                if (!g.in(x + dx, yy, z + dz)) { sb.append('?'); continue; }
+                int i = g.idx(x + dx, yy, z + dz);
+                char ch = g.cur[i] != 0 ? (scaffold.contains(i) ? 's' : g.tgt[i] != 0 ? '#' : 'x') : g.tgt[i] != 0 ? (deferred.contains(i) ? 'd' : '+') : '.';
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
+    @Override void cellBuilt(int i) {
+        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+        blocked.remove(i); tries.remove(i);
+        if (colNext[col(x, z)] == y) setNext(x, z, scanColumn(x, y + 1, z));
+        doorsReady();
+    }
 
     long progressMark = -1, progressTick;
 
@@ -1653,6 +1713,17 @@ public final class Builder extends Supplies {
                 deferWhy = sealRefused ? "would shut the bot in" : dbgClick + dbgPillarClick == 0 ? "no face to click from anywhere" : "no way to a spot";
                 return DEFER;
             }
+            if (TRACE && verbose && nav.towerMoves >= 8 && System.getenv("MCB_ALTROUTE") != null) {
+                int tp = nav.towerPenalty, tm = nav.towerMoves, gc = nav.goalCost;
+                nav.towerPenalty = 60;
+                boolean ok2 = search(st.x, st.cap ? st.y - 1 : st.y, st.z, 40000);
+                StringBuilder sb = new StringBuilder("ALTROUTE ok=" + ok2 + " towers " + tm + " -> " + nav.towerMoves + " loose=" + nav.scaffoldMoves + " cost " + gc + " -> " + nav.goalCost + ":");
+                if (ok2) for (int k = 1; k < nav.length; k++) sb.append(' ').append("WJDPBdcMCSTGLHKXRG".charAt(nav.move[k]));
+                log(sb.toString());
+                nav.towerPenalty = tp;
+                search(st.x, st.cap ? st.y - 1 : st.y, st.z, 40000);
+            }
+            if (TRACE && verbose && nav.towerMoves >= 8) log("BIGTOWER cell " + rel(x, y, z) + " stance " + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " towers=" + nav.towerMoves + " | standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()) + " pick att/un/blocked=" + pnAtt + "/" + pnUn + "/" + pnBlocked + colDump(x, y, z));
             boolean gone = !goTo(st);
             if (CLIMB_SWEEP && (finiteSupply() || CLIMB_SWEEP_DEPOT) && matches(g.get(x, y, z), t)) { badStand.clear(); endLean(); return PLACED; }   // (placed on the way up)
             if (gone) { replans++; badStand.add(g.idx(st.x, st.y, st.z)); deferWhy = "could not get to the spot"; continue; }

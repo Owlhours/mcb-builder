@@ -24,7 +24,9 @@ public final class Sw {
         // climb experiment 2026-12-03 (/work/REPORT.md): keep the rope between nearby stands, safe hung-bridge undo,
         // place from pillar tops mid-climb, no mining down through air; ROPESTAY/CLIMBSWEEP act only on finite supply
         Map.entry("MCB_ROPESTAY", "1"), Map.entry("MCB_SAFEUNDO", "1"), Map.entry("MCB_CLIMBSWEEP", "1"),
-        Map.entry("MCB_MINEFIX", "1"));
+        Map.entry("MCB_MINEFIX", "1"),
+        // bridging experiment 2026-12-04 (/work/REPORT.md): build hanging cells outward from structure
+        Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"));
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {

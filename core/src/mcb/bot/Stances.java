@@ -18,7 +18,10 @@ abstract class Stances extends Placing {
     Stances(Client c, Grid g, Site site, Oracle oracle, Rules rules) { super(c, g, site, oracle, rules); }
 
     final int towerState = StateInfo.defaultState("scaffolding");
-    static final int[] DYS = {0, 1, -1, -2, 2, -3, -4};
+    /** REACHDOWN (MCB_REACHDOWN, bridging experiment): natural stances also 3 and 4 levels above the cell - standing on
+     *  the build's top surface and reaching down over its edge (ANYFACE: the bottom or side face of a block below). */
+    static final boolean REACHDOWN = Sw.env("MCB_REACHDOWN") != null;
+    static final int[] DYS = REACHDOWN ? new int[] {0, 1, -1, -2, 2, -3, 3, -4, 4} : new int[] {0, 1, -1, -2, 2, -3, -4};
     static final double PLAN_REACH = Cheat.REACH ? 7.65 : 4.15;
     final int[] candX = new int[64], candY = new int[64], candZ = new int[64], candD = new int[64];
 
@@ -167,6 +170,7 @@ abstract class Stances extends Placing {
                         if (!reach2) { if (TRACE && verbose && failLogs++ < 200) log("column stance " + rel(qx, top + 1, qz) + (tw ? " tower" : " loose") + " for " + rel(x, y, z) + ": no route, expanded=" + nav.expanded + " base=" + (base - g.oy) + " unreachableCached=" + unreachable.contains(g.idx(qx, top + 1, qz)) + " haveScaffold=" + haveScaffold + " count=" + count(scaffoldItem)); continue; }
                         Stance s = new Stance();
                         s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base;
+                        if (!breaking) noteColumn(qx, top, qz, top - base);
                         nPillarStance++;
                         if (CLIMB_LOG) log("COLSTANCE for " + rel(x, y, z) + " at " + rel(qx, top + 1, qz) + " col=" + (top - base) + (tw ? " tower" : cap ? " cap" : " loose") + " stand/click/nav=" + dbgStand + "/" + dbgClick + "/" + dbgNav + " rope=" + rope.size());
                         return s;
@@ -226,5 +230,22 @@ abstract class Stances extends Placing {
             reach = 4.5;
         }
         return null;
+    }
+
+    /** (bridging experiment, instrument) a column stance was chosen: its height, and the nearest place along the 4
+     *  directions, at the column top's level, where the build already gives a floor (a straight run of air cells between). */
+    public long colStances, colPieces, colAlt[] = new long[4], colAltPieces[] = new long[4];
+    void noteColumn(int qx, int top, int qz, int h) {
+        colStances++; colPieces += h;
+        int best = 99;
+        for (int d = 0; d < 4; d++) for (int k = 1; k <= 8 && k < best; k++) {
+            int x = qx + DXH[d] * k, z = qz + DZH[d] * k;
+            if (!g.in(x, top, z)) break;
+            if (g.isAir(x, top, z)) continue;
+            if (g.solidCube(x, top, z) && g.stand16(x, top + 1, z) == 0 && !scaffold.contains(g.idx(x, top, z))) best = k;
+            break;
+        }
+        int b = best <= 2 ? 0 : best <= 4 ? 1 : best <= 8 ? 2 : 3;
+        colAlt[b]++; colAltPieces[b] += h;
     }
 }

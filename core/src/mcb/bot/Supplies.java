@@ -422,6 +422,8 @@ abstract class Supplies extends Scaffolds {
     }
 
     /** Goes to the chests and loads up for the cells still to do, lowest layers first. */
+    static final boolean RESTOCK_GUARD = System.getenv("MCB_NO_RESTOCKGUARD") == null;
+    public long restockGuards;
     void restock(int fromLayer) {
         restocking = true;
         try {
@@ -626,10 +628,14 @@ abstract class Supplies extends Scaffolds {
         List<Integer> order = new ArrayList<>(need.keySet());
         todo.sort(java.util.Comparator.comparingInt(st -> order.indexOf(st.item)));
         boolean tidied = false;
-        int k = 0;
+        int k = 0, roundsK = 0, lastK = -1;
         while (k < todo.size()) {
             Site.Stock first = todo.get(k);
             if (first.count <= 0) { k++; continue; }
+            // RESTOCK_GUARD (bridging experiment; off with MCB_NO_RESTOCKGUARD): with a full inventory two wanted stacks of one
+            // chest could be swapped for each other for ever (the least urgent one put back to take the other, and back) -
+            // after 20 rounds at the same stack the bot goes on with what it has
+            if (k == lastK) { if (++roundsK > 20 && RESTOCK_GUARD) { restockGuards++; k++; continue; } } else { lastK = k; roundsK = 0; }
             int ax = standX(first), ay = standY(first), az = standZ(first);
             if (!(cx() == ax && cy() == ay && cz() == az)) {
                 boolean ok = false;

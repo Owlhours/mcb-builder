@@ -37,6 +37,14 @@ public final class Nav {
         }
     }
     static int dropCost(int h) { return DROP_COST[Math.max(0, Math.min(h, DROP_COST.length - 1))]; }
+    /** TBRIDGE (MCB_TBRIDGE; bridging experiment): a block of the build itself - its column's next cell, a plain full
+     *  block - put beside the one stood on, one level down, and a step onto it: sneak-bridging along the build with
+     *  target blocks, no temporary block. tbridgeRule says which cells may go in that way (null = off). */
+    public static final byte TBRIDGE = 16;
+    public CellRule tbridgeRule;
+    public static final int C_TBRIDGE = Integer.parseInt(System.getenv().getOrDefault("MCB_TBRIDGE_COST", "12"));
+    /** Number of TBRIDGE moves on the route found. */
+    public int tbridgeMoves;
     /** STILT: whether stilt steps are offered (set per search by BuildState). */
     public java.util.function.BooleanSupplier stiltGate;
     /** WALK_WAY: a piece hangs on the column through at most this many others (Rust MCSIM_WALKLEN, 6). */
@@ -455,6 +463,7 @@ public final class Nav {
         boolean countSpent = false;
         scaffoldMoves = 0;
         towerMoves = 0;
+        tbridgeMoves = 0;
         wentOnce = false;
         lastBudget = maxExpand;
         int start = g.idx(sx, sy, sz), goal = g.idx(gx, gy, gz);
@@ -490,7 +499,7 @@ public final class Nav {
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
             boolean onTower = how[i] == TOWER || how[i] == WING || how[i] == STILT;
-            virtualStand = how[i] == PILLAR || how[i] == BRIDGE || onTower;
+            virtualStand = how[i] == PILLAR || how[i] == BRIDGE || how[i] == TBRIDGE || onTower;
             // a cell entered by digging or clearing holds scaffold now, but will be empty with the bot standing in it
             boolean dug = how[i] == DIG || how[i] == CLEAR || how[i] == MINE;
             // (where the bot sinks to by digging or mining, it stands on whatever is below: on a post or wall that
@@ -573,6 +582,11 @@ public final class Nav {
                     if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
                         && (virtualStand || Ray.fullOutline(g.get(x, y - 1, z))) && g.isAir(nx, y - 1, nz) && scaffoldOk.ok(nx, y - 1, nz)) {
                         relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
+                    }
+                    // TBRIDGE: the cell below the neighbour is the build's own next block there: put it in and step on
+                    if (tbridgeRule != null && scaffoldOk != null && h == 0 && !stepDown && !dug
+                        && (virtualStand || floorTower || Ray.fullOutline(g.get(x, y - 1, z))) && g.isAir(nx, y - 1, nz) && tbridgeRule.ok(nx, y - 1, nz)) {
+                        relax(i, nx, y, nz, c + C_TBRIDGE, TBRIDGE);
                     }
                     // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
                     // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
@@ -811,6 +825,7 @@ public final class Nav {
             if (how[i] == PILLAR || how[i] == BRIDGE) scaffoldMoves++;
             if (how[i] == TOWER || how[i] == WING || how[i] == STILT) towerMoves++;
             if (how[i] == STILT) scaffoldMoves++;
+            if (how[i] == TBRIDGE) tbridgeMoves++;
         }
     }
 }

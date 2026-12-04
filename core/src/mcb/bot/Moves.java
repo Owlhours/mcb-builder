@@ -119,7 +119,7 @@ abstract class Moves extends BuildState {
             exitValid = true; exitGen++;
             if (Builder.PARANOID) {
                 StringBuilder sb = new StringBuilder("(found at t" + ticks + ")");
-                for (int k = 0; k < Math.min(nav.length, 14); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLH".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2]));
+                for (int k = 0; k < Math.min(nav.length, 14); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2]));
                 exitTrace = sb.toString();
             }
         }
@@ -127,7 +127,7 @@ abstract class Moves extends BuildState {
         if (!ok) { trapSearches++; nav.effort = 4; try { ok = breaking ? nav.ask(Nav.PFHEUR, x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(Nav.PFHEUR, x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; } certainNo = !ok && nav.exhausted; }
         if (Builder.PARANOID && !plainOk && ok && verbose && wayOutLogs++ < 400) {
             StringBuilder sb = new StringBuilder("wayOut from " + rel(x, y, z) + " only with scaffolding:");
-            for (int k = 0; k < Math.min(nav.length, 8); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLH".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("{").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" on ").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1] - 1, nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" h=").append(g.stand16(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("}");
+            for (int k = 0; k < Math.min(nav.length, 8); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("{").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" on ").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1] - 1, nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" h=").append(g.stand16(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("}");
             sb.append("  <- ").append(String.valueOf((Object) StackWalker.getInstance().walk(st -> st.skip(1).limit(6).map(f -> f.getMethodName()).toList())));
             log(sb.toString());
         }
@@ -908,14 +908,14 @@ abstract class Moves extends BuildState {
     /** Executes the route last found by nav. */
     /** Profile: ticks in travel by the kind of the step under way (Nav move codes, "WJDPBdcMCSTGLH"), and the routes'
      *  total. */
-    public final long[] moveTicks = new long[16], moveCount = new long[16];
+    public final long[] moveTicks = new long[18], moveCount = new long[18];
     public long travels, travelTicks;
     private int curMove = -1;
     private long curMoveT;
     void noteMove(int m) {
-        if (curMove >= 0 && curMove < 16) moveTicks[curMove] += ticks - curMoveT;
+        if (curMove >= 0 && curMove < 18) moveTicks[curMove] += ticks - curMoveT;
         curMove = m; curMoveT = ticks;
-        if (m >= 0 && m < 16) moveCount[m]++;
+        if (m >= 0 && m < 17) moveCount[m]++;
     }
 
     boolean travel() {
@@ -923,9 +923,10 @@ abstract class Moves extends BuildState {
         try {
             tStep = -1;
             long t0 = ticks;
-            noteMove(15);
+            noteMove(16);
             boolean ok;
-            try { ok = travelImpl(); } finally { noteMove(-1); travelTicks += ticks - t0; travels++; }
+            int[] rk = routeKind();
+            try { ok = travelImpl(); } finally { noteMove(-1); travelTicks += ticks - t0; travels++; if (rk != null) { routeK[rk[0]]++; routeKT[rk[0]] += ticks - t0; routeKP[rk[0]] += rk[1]; } }
             if (!ok && tStep >= 1 && tPath != null && tStep * 3 + 2 < tPath.length) {
                 // a step with a loose block (or through one, or breaking something) that did not work from here: not
                 // offered again, or the same route comes up for ever (walking steps see to that themselves)
@@ -942,6 +943,22 @@ abstract class Moves extends BuildState {
             }
             return ok;
         } finally { activity = old; }
+    }
+
+    /** (bridging experiment, instrument) routes with 2+ new tower pieces, by kind: 0 = straight up (no descent first),
+     *  1 = valley (goes down 2+ first and ends no lower than 2 under the start), 2 = down and up to a lower end. */
+    public final long[] routeK = new long[3], routeKT = new long[3], routeKP = new long[3];
+    int[] routeKind() {
+        int n = nav.length;
+        if (n < 2) return null;
+        int sy = nav.path[1], ey = nav.path[(n - 1) * 3 + 1], minY = sy, towers = 0, firstTower = -1;
+        for (int k = 1; k < n; k++) {
+            if (nav.move[k] == Nav.TOWER || nav.move[k] == Nav.WING || nav.move[k] == Nav.STILT) { towers++; if (firstTower < 0) firstTower = k; }
+            if (firstTower < 0) minY = Math.min(minY, nav.path[k * 3 + 1]);
+        }
+        if (towers < 2) return null;
+        int kind = sy - minY < 2 ? 0 : ey >= sy - 2 ? 1 : 2;
+        return new int[] {kind, towers};
     }
 
     final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap looseFails = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
@@ -976,7 +993,7 @@ abstract class Moves extends BuildState {
         byte[] move = java.util.Arrays.copyOf(nav.move, n);
         if (TRACE && verbose) {
             StringBuilder sb = new StringBuilder("route:");
-            for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHK".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]));
+            for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]));
             sb.append("  <- ").append(String.valueOf((Object) StackWalker.getInstance().walk(st -> st.skip(2).limit(5).map(f -> f.getMethodName()).toList())));
             log(sb.toString());
         }
@@ -1000,6 +1017,10 @@ abstract class Moves extends BuildState {
                 boolean bOk = bridge(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 2]);
                 if (bOk) rope.add(new int[] {Nav.BRIDGE, path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 1], path[i * 3 + 2], g.idx(path[i * 3], path[i * 3 + 1] - 1, path[i * 3 + 2])});
                 if (!bOk) return fail("bridge from " + rel(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2]) + " to " + rel(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]) + " on=" + StateInfo.name(g.get(path[(i - 1) * 3], path[(i - 1) * 3 + 1] - 1, path[(i - 1) * 3 + 2])));
+                i++;
+            } else if (m == Nav.TBRIDGE) {
+                if (!tbridge(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 1] - 1, path[i * 3 + 2]))
+                    return fail("target bridge from " + rel(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2]) + " to " + rel(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]) + " cell=" + StateInfo.name(g.get(path[i * 3], path[i * 3 + 1] - 1, path[i * 3 + 2])) + " want=" + StateInfo.name(g.tgt[g.idx(path[i * 3], path[i * 3 + 1] - 1, path[i * 3 + 2])]));
                 i++;
             } else if (m == Nav.CLEAR) {
                 int x = path[i * 3], y = path[i * 3 + 1], z = path[i * 3 + 2];
@@ -1061,8 +1082,9 @@ abstract class Moves extends BuildState {
                 while (j < n && (move[j] == Nav.CLIMB || move[j] == Nav.TOWER) && path[j * 3] == x && path[j * 3 + 2] == z) j++;
                 int toY = path[(j - 1) * 3 + 1];
                 if (cleaning) { behindX = x; behindZ = z; stepOff = true; }
-                long had = nTowerBlocks;
+                long had = nTowerBlocks, mvT0 = ticks;
                 boolean tOk = tower(x, path[(i - 1) * 3 + 1], z, toY);
+                if (MVLOG && tOk) { int nT = 0, nC = 0; for (int k = i; k < j; k++) if (move[k] == Nav.TOWER) nT++; else nC++; System.out.println("MVT " + nT + " " + nC + " " + (nTowerBlocks - had) + " " + (ticks - mvT0)); }
                 if (nTowerBlocks > had) roped += ropeIn(x, z, toY);
                 if (!tOk && STALE_CHECK && !depot && count(towerItem) == 0) checkScaffold();
                 if (!tOk) return fail("tower at " + rel(x, toY, z) + " from y=" + (path[(i - 1) * 3 + 1] - g.oy) + " have=" + count(towerItem) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
@@ -1123,7 +1145,14 @@ abstract class Moves extends BuildState {
                 boolean off = stepOff && (path[i * 3] != behindX || path[i * 3 + 2] != behindZ);
                 if (off) j = i + 1;   // first only the step off the column, to take it down from there
                 if (!pendingClose.isEmpty()) j = i + 1;   // one step at a time until the gate behind is closed
-                if (!follow(path, i, j)) {
+                long mvT0 = ticks;
+                boolean fOk = follow(path, i, j);
+                if (MVLOG && fOk) {
+                    int nW = 0, nJ = 0, nD = 0, dy = 0, dyMax = 0;
+                    for (int k = i; k < j; k++) { if (move[k] == Nav.WALK) nW++; else if (move[k] == Nav.JUMP) nJ++; else { nD++; int d = path[k * 3 - 2] - path[k * 3 + 1]; dy += d; dyMax = Math.max(dyMax, d); } }
+                    System.out.println("MVW " + nW + " " + nJ + " " + nD + " " + dy + " " + dyMax + " " + (ticks - mvT0));
+                }
+                if (!fOk) {
                     // remember the step that did not work so that the next route avoids it
                     int k = Math.max(1, failedStep);
                     if (k < n && g.in(path[k * 3 - 3], path[k * 3 - 2], path[k * 3 - 1]) && g.in(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]))
@@ -1148,6 +1177,7 @@ abstract class Moves extends BuildState {
     }
 
     long laddersUsed;
+    static final boolean MVLOG = System.getenv("MCB_MVLOG") != null;
 
     /**
      * Ladder moves path[from..n): into a ladder's cell, up or down inside it, off it onto a floor. Jump held makes the
@@ -1597,6 +1627,28 @@ abstract class Moves extends BuildState {
         settle();
         if (pickupMode()) collectFresh();
         return c.onGround() && cy() == toY && cx() == x && cz() == z;
+    }
+
+    /** TBRIDGE: standing in cell (px,py,pz), put the build's block into (x,ty,z) - beside the block stood on, one down -
+     *  from here (any face: ANYFACE gives the side of the block underfoot), book it as built, and step onto it. */
+    public long tbridges, tbridgeFails;
+    boolean tbridge(int px, int py, int pz, int x, int ty, int z) {
+        String old = enter("tbridge");
+        try {
+            int i = g.idx(x, ty, z), t = g.tgt[i];
+            if (t == 0) { tbridgeFails++; return false; }
+            if (!matches(g.cur[i], t)) {
+                if (g.cur[i] != 0) { tbridgeFails++; return false; }
+                Spec sp = spec(t);
+                if (count(sp.item) == 0 || !sp.placeable) { tbridgeFails++; return false; }
+                if (!c.onGround()) settle();
+                if (!placeFromHere(x, ty, z, t, sp) || !matches(g.get(x, ty, z), t)) { tbridgeFails++; if (verbose) log("target bridge: no placement of " + rel(x, ty, z) + " from " + rel(cx(), cy(), cz())); return false; }
+                tbridges++;
+                cellBuilt(i);
+            }
+            one[0] = x; one[1] = ty + 1; one[2] = z;
+            return follow(one, 0, 1);
+        } finally { activity = old; }
     }
 
     /** Standing on a scaffold block in cell (x,y,z): break it (and any directly under it down to targetY) and sink. */
