@@ -152,6 +152,29 @@ abstract class Scaffolds extends Stances {
                 ok = findBreak(bx, by, bz, eye.x, eye.y, eye.z, click) && breakBlock(bx, by, bz, click.ax, click.ay, click.az, 80);
                 if (ok) { for (int n = 0; n < 60 && !c.onGround(); n++) tick(); settle(); }
             }
+            // STEP_OFF (MCB_STEPOFF; off with MCB_STEPOFF=off): the piece is the one the bot stands on, the stance its way
+            // came from is gone (built over or broken out) and taking it from under the feet would be a fall the rules
+            // forbid. Left so, it is orphaned where it is (a bridge piece hung inside a glass shaft that is then closed
+            // again: no later clean-up gets back to it). Instead the bot steps off to any stance it can walk to without
+            // putting anything new up and takes the piece from beside it, as the clean-up does.
+            if (!ok && STEP_OFF && scaffold.contains(cell) && c.onGround() && cx() == bx && cy() == by + 1 && cz() == bz && !rope.isEmpty()) {
+                boolean nsn = noScaffoldNav, kr = keepRope;
+                noScaffoldNav = true;
+                keepRope = true;
+                stepOffTries++;
+                try { ok = removeScaffold(cell); } finally { noScaffoldNav = nsn; keepRope = kr; }
+                // ... and where no stance is left to take it from (a one-piece island), one block more of fall than the
+                // rules allow, at (nearly) full health in a peaceful world: about one point of damage, instead of a piece
+                // left for good. NO_STRAND still holds: not where the bot would have no way back.
+                if (!ok && scaffold.contains(cell) && c.onGround() && cx() == bx && cy() == by + 1 && cz() == bz && c.health() >= 18
+                        && !(NO_STRAND && strandsWithout(cell))) {
+                    fallSlack16 = STEP_OFF_FALL16;
+                    try { ok = breakUnderfoot(bx, by + 1, bz, bx, by, bz); } finally { fallSlack16 = 0; }
+                    if (ok) stepOffFalls++;
+                }
+                if (ok) stepOffs++;
+                if (verbose) log("rope: step off to take down " + rel(bx, by, bz) + ": " + ok + " now at " + rel(cx(), cy(), cz()));
+            }
             if (!ok && scaffold.contains(cell)) { if (verbose) log("rope: could not take down " + rel(bx, by, bz) + " kind=" + e[0] + " pieces=" + rope.size() + " there=" + there); break; }
             ropeUndone++;
             rope.remove(rope.size() - 1);
@@ -231,6 +254,10 @@ abstract class Scaffolds extends Stances {
     /** NO_STRAND (revision "nostrand", taken 2026-11-20 on the owner's direction; off with MCB_NO_NOSTRAND): see strandsWithout. */
     static final boolean NO_STRAND = System.getenv("MCB_NO_NOSTRAND") == null;
     long noStrandKept;
+    /** STEP_OFF: see undoRopeImpl */
+    static final boolean STEP_OFF = Sw.env("MCB_STEPOFF") != null;
+    public long stepOffTries, stepOffs, stepOffFalls;
+    static final int STEP_OFF_FALL16 = Integer.parseInt(System.getenv().getOrDefault("MCB_STEPOFF_FALL16", "16"));
 
     /** NO_STRAND: with the temporary block in cell (the one the bot stands on) gone in thought: would the bot come down where it
      *  has no way back to the chests, while it has one now? (The test of X_KEEP in removeScaffoldImpl, for one block.) */

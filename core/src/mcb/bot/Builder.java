@@ -481,7 +481,18 @@ public final class Builder extends Supplies {
                 undoRope();
                 reconcile();
                 cleanup();
-                if (!egStageEnd("egR", mr) && EG_CAP) break;
+                long needR = egNeed();
+                boolean bestR = egStageEnd("egR", mr);
+                // EG_CAP=best (as first written): stop at the first round with no new best in (cells to do + pieces
+                // standing). That stopped right after a round that broke a cell out to get at a piece (need 0 -> 1,
+                // standing 3 -> 2: no new best), before the next round's pass with traps accepted put it back - the cell
+                // stayed missing and the pieces standing (gate hut, client hut). EG_CAP=1: the same, except after a round
+                // that left more cells to do and no more pieces standing - it broke them out on the way, and the next
+                // round (its pass with traps accepted) mends them. (Going on after any round that merely changed
+                // something was too much: a repair's end game went 3 -> 2 cells, 4 -> 11 pieces, then 11 -> 28 in the
+                // round that "only best" would not have run, and the final turns could not take those down - 081651c2.)
+                boolean brokeOut = needR > mr[1] && scaffold.size() <= mr[2];
+                if (EG_CAP && !bestR && (EG_CAP_BEST || !brokeOut)) break;
             }
             egInRounds = false;
             long[] mt = egMark();
@@ -1056,7 +1067,7 @@ public final class Builder extends Supplies {
         return "post=" + (ticks - mainTicksAt) + ";main=" + mainTicksAt + ";built=" + buildTicks + ";rounds=" + egRounds + ";empty=" + egRoundsEmpty
             + ";cells=" + egCell.size() + ";ok=" + okCells + ";never=" + never + ";multi=" + multi + ";tries=" + tries + ";tTry=" + tTry + ";sTry=" + sTry
             + ";trNever=" + trNever + ";tNever=" + tNever + ";sNever=" + sNever + ";late=" + late + ";lateNever=" + lateNever + ";tLate=" + tLate + ";sLate=" + sLate
-            + ";cleans=" + egCleanCalls + ";tClean=" + egCleanTicks + ";sClean=" + egCleanScaf + ";tClean1=" + egClean1T + ";sClean1=" + egClean1S + ";stand1=" + egClean1St + ";standRest=" + egCleanRestSt + ";cleanEmpty=" + egCleanEmpty + ";scafMain=" + scaffoldAtMain + ";scafPost=" + (scaffoldPlaced - egScafAtMain) + ";repairT=" + repairTicks + ";why=" + w + ";sf2=" + sf2Skips + ";swept=" + egSwept + ";kept=" + ropeKept + ";hope=" + hopeSkipped + ";hopeLast=" + hopeLast + ";st=" + egStageStr();
+            + ";cleans=" + egCleanCalls + ";tClean=" + egCleanTicks + ";sClean=" + egCleanScaf + ";tClean1=" + egClean1T + ";sClean1=" + egClean1S + ";stand1=" + egClean1St + ";standRest=" + egCleanRestSt + ";cleanEmpty=" + egCleanEmpty + ";scafMain=" + scaffoldAtMain + ";scafPost=" + (scaffoldPlaced - egScafAtMain) + ";repairT=" + repairTicks + ";why=" + w + ";sf2=" + sf2Skips + ";swept=" + egSwept + ";kept=" + ropeKept + ";hope=" + hopeSkipped + ";hopeLast=" + hopeLast + ";stepoff=" + stepOffs + "/" + stepOffTries + "/" + stepOffFalls + ";st=" + egStageStr();
     }
     long egScafAtMain;
     /** per stage: ticks, ticks of stages that placed no cell and left no fewer pieces standing, count, useless count */
@@ -1083,6 +1094,7 @@ public final class Builder extends Supplies {
     /** EG_CAP (endgame experiment, MCB_EG_CAP): the end game's rounds stop at the first one that placed no cell and left
      *  no fewer pieces standing (they ran 3 times while anything was put off, whether or not anything came of them) */
     static final boolean EG_CAP = Sw.env("MCB_EG_CAP") != null;
+    static final boolean EG_CAP_BEST = "best".equals(Sw.env("MCB_EG_CAP"));
 
     /** Marks the start of a stage of the run in the log (with the tick, so that what each stage costs can be read off). */
     void phase(String what) { if (verbose) log("PHASE " + what + " | scaffold blocks standing: " + scaffold.size()); }

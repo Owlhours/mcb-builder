@@ -96,6 +96,8 @@ abstract class BuildState extends Body {
     double lookY(Site.Stock s) { return depot ? s.chestY + 0.45 : s.py; }
     double lookZ(Site.Stock s) { return depot ? s.chestZ + 0.7 : s.pz; }
 
+    /** STEP_OFF: more fall allowed for one break (Scaffolds.undoRopeImpl) */
+    int fallSlack16;
     /** ({@link Rules#fallDamage}) Would breaking (x,y,z) - with a scaffolding column, everything of it above too -
      *  take away all that carries the bot, over a drop that hurts? */
     @Override protected boolean dangerousBreak(int x, int y, int z) {
@@ -127,7 +129,7 @@ abstract class BuildState extends Body {
             if (!gone && s != 0 && (!StateInfo.walkThrough[s] || StateInfo.scaffolding[s])) break;
             ty--;
         }
-        return (fy - (ty + 1)) * 16 > nav.maxFall16;
+        return (fy - (ty + 1)) * 16 > nav.maxFall16 + fallSlack16;
     }
 
     /** ({@link Rules#ownBlocksOnly}) Inside the build box (never a supply container), or one of the bot's own

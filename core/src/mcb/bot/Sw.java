@@ -13,7 +13,8 @@ public final class Sw {
     static final boolean STOCK = System.getenv("MCB_STOCK") != null;
     static final Map<String, String> DEFAULTS = Map.of(
         "MCB_NO_TAKEBACK", "1", "MCB_KEEP2", "1", "MCB_KEEP2_BACK", "1",
-        "MCB_EG_SF2", "5", "MCB_EG_CAP", "1", "MCB_EG_SWEEP", "1");
+        "MCB_EG_SF2", "5", "MCB_EG_CAP", "1", "MCB_EG_SWEEP", "1",
+        "MCB_STEPOFF", "1");
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
