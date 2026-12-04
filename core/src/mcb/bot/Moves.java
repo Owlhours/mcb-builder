@@ -915,7 +915,7 @@ abstract class Moves extends BuildState {
     void noteMove(int m) {
         if (curMove >= 0 && curMove < 18) moveTicks[curMove] += ticks - curMoveT;
         curMove = m; curMoveT = ticks;
-        if (m >= 0 && m < 17) moveCount[m]++;
+        if (m >= 0 && m < 18) moveCount[m]++;
     }
 
     boolean travel() {
