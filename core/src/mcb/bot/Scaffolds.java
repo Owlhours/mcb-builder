@@ -430,6 +430,26 @@ abstract class Scaffolds extends Stances {
         return !scaffold.contains(i);
     }
 
+    /** HANGGUARD (MCB_HANGGUARD, microint): see breakTowerBlock. Client sites only (falls hurt there). */
+    static final boolean HANG_GUARD = Sw.env("MCB_HANGGUARD") != null;
+    public long hangGuards;
+
+    /** Is the bot on a hanging scaffolding piece (nothing solid under its own column) within 7 of the column at x,z,
+     *  above the broken block, with more than 3 levels of air below it? */
+    boolean hangsNear(int x, int y, int z) {
+        int fx = cx(), fy = cy() - 1, fz = cz();
+        if (g.in(fx, fy + 1, fz) && Grid.hangPiece(g.get(fx, fy + 1, fz))) fy++;   // (inside a hanging piece, on its bottom)
+        if (!g.in(fx, fy, fz) || !StateInfo.scaffolding[g.get(fx, fy, fz)]) return false;
+        if (fx == x && fz == z) return false;   // (on the column itself: safeAfterRemoval's case)
+        if (Math.max(Math.abs(fx - x), Math.abs(fz - z)) > 7 || fy < y) return false;
+        int yy = fy;
+        while (g.in(fx, yy - 1, fz) && StateInfo.scaffolding[g.get(fx, yy - 1, fz)]) yy--;
+        if (!g.in(fx, yy - 1, fz) || g.get(fx, yy - 1, fz) != 0) return false;   // (own column stands on something)
+        int air = 0;
+        while (g.in(fx, yy - 1 - air, fz) && g.passable(fx, yy - 1 - air, fz) && air < 5) air++;
+        return air > 3;
+    }
+
     long stubs, unsafeSpots;
     int aroundLogs;
     long stubsLeft() { return stubs; }
@@ -449,6 +469,9 @@ abstract class Scaffolds extends Stances {
             var e = c.eye();
             boolean hereOk = goingAway == null || safeAfterRemoval(cx(), cy(), cz());
             // (no NO_STRAND test here: the sim's break_tower_block has none - D, f616ac36)
+            // HANGGUARD (microint): not while standing on a scaffolding piece that hangs (no column of its own down to a
+            // solid block) near this column, high enough for the fall to hurt - the column's fall takes the piece along
+            if (hereOk && HANG_GUARD && !depot && c.onGround() && hangsNear(x, y, z)) { hereOk = false; hangGuards++; }
             if (!hereOk) { unsafeSpots++; badStand.add(g.idx(cx(), cy(), cz())); }
             if (hereOk && findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 int top = y;

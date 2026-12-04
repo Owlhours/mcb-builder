@@ -73,6 +73,14 @@ public final class Nav {
     /** The furthest planned drop in sixteenths of a block. With fall damage on (the client mod) a drop that does no
      *  harm: damage is floor(fall distance - 3), so the client keeps it a little under 4 blocks (56) for jitter. */
     public int maxFall16 = NO_FALL_LIMIT;
+    /** HANGGUARD (MCB_HANGGUARD, microint): no DESCEND into a hanging piece of scaffolding (a walkway piece) with more air
+     *  under it than a capped drop - sneaking, the player has no collision with scaffolding and falls through the piece. */
+    private boolean hangDeep(int x, int y, int z) {
+        if (!Scaffolds.HANG_GUARD || maxFall16 == NO_FALL_LIMIT || !Grid.hangPiece(g.get(x, y, z))) return false;
+        int d = 0;
+        while (g.in(x, y - 1 - d, z) && g.passable(x, y - 1 - d, z) && !g.isTower(x, y - 1 - d, z)) { d++; if (d * 16 > maxFall16) return true; }
+        return false;
+    }
     public static final int C_WALK = 5, C_JUMP = 9, C_DROP = 6, C_PILLAR = 12, C_BRIDGE = 22, C_DIG = 2;
     /** Scaffolding columns: rising inside one, sinking through one, and adding a block to one (then rising). They stay up. */
     public static final int C_CLIMB = 9, C_DESCEND = 7, C_TOWER = 13;
@@ -677,7 +685,7 @@ public final class Nav {
                 boolean sHere = !virtualStand && g.isTower(x, y, z);
                 boolean head2 = g.passable(x, y + 2, z);
                 if (sHere && head2) relax(i, x, y + 1, z, c + C_CLIMB, CLIMB);
-                if (!virtualStand && !dug && g.isTower(x, y - 1, z) && s16(x, y - 1, z) >= 0) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
+                if (!virtualStand && !dug && g.isTower(x, y - 1, z) && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
                 if (towerRule != null && !sHere && !dug && head2 && g.isAir(x, y, z) && (onTower || towerBase(x, y, z)) && towerRule.ok(x, y, z)) {
                     // a new column that starts up on the build (not on the ground, not on another column) is harder to
                     // get back to when it has to come down
