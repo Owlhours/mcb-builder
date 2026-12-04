@@ -47,11 +47,12 @@ public class Body {
         g.outsideEpoch++;   // (Grid.OUTSIDE_CACHE: the world outside the grid may have changed)
         ticks++;
         float hp = c.health();
-        if (hp < lastHealth && lastHealth >= 0) { hurts++; if (hurtAt == null) hurtAt = String.format("%.1f,%.1f,%.1f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz); }
+        if (hp < lastHealth && lastHealth >= 0) { hurts++; Gap.hpLost += lastHealth - hp; if (hurtAt == null) hurtAt = String.format("%.1f,%.1f,%.1f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz); }
         if (hp < lastHealth && lastHealth >= 0) hpLost += lastHealth - hp;
         lastHealth = hp;
         descentStats();
-        if (c.dead()) { died = true; throw new OutOfTime(); }
+        trackFall();
+        if (c.dead()) { died = true; Gap.deaths++; throw new OutOfTime(); }
         sync();
     }
 
@@ -98,6 +99,26 @@ public class Body {
     public String descentCounters() {
         return String.format(java.util.Locale.ROOT, "bounces:%d,bounceTicks:%d,descendLv:%d,digLv:%d,falls2:%d,fall2m:%.0f,fallMax:%.1f,falls1:%d,downTicks:%d,downAir:%d,downClimb:%d,downM:%.0f,upTicks:%d,upM:%.0f,hpLost:%.0f,hurts:%d,died:%d,",
             bounces, bounceTicks, descendLevels, digLevels, falls2, fall2Dist, fallMax, fallsSmall, downTicks, downAir, downClimb, downDist, upTicks, upDist, hpLost, hurts, died ? 1 : 0);
+    }
+
+    /** (gaps experiment) Falls as the game counts them (from the highest point since leaving the ground, reset on
+     *  ladders, vines and scaffolding): falls of 2+ blocks, and the damage each would do with fall damage on. */
+    private double fallTop = Double.NaN;
+    private void trackFall() {
+        double y = c.y();
+        if (!c.onGround()) {
+            int s = g.get((int) Math.floor(c.x()), (int) Math.floor(y), (int) Math.floor(c.z()));
+            if (Double.isNaN(fallTop) || y > fallTop || StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) fallTop = y;
+            return;
+        }
+        if (Double.isNaN(fallTop)) return;
+        double f = fallTop - y;
+        fallTop = Double.NaN;
+        if (f < 2) return;
+        Gap.falls2++;
+        Gap.fallMax = Math.max(Gap.fallMax, f);
+        int dmg = (int) Math.floor(f + 1e-6 - 3);
+        if (dmg > 0) { Gap.fallsHurt++; Gap.fallDamage += dmg; }
     }
 
     /** Damage taken (number of times), where first, and whether it ended the run. */
@@ -172,6 +193,9 @@ public class Body {
     /** WALK_FAST (candidate "walkfast"; off, flips to System.getenv("MCB_NO_WALKFAST") == null on acceptance): see follow0. */
     static final boolean WALK_FAST = System.getenv("MCB_WALKFAST") != null;
 
+    /** GAP_RUN: the next follow does not stop at its last cell (a gap jump follows straight on). */
+    public boolean runThrough;
+
     public boolean follow(int[] path, int from, int n) {
         boolean ok = follow0(path, from, n);
         return ok;
@@ -192,7 +216,7 @@ public class Body {
         c.holdAttack(false);
         while (i < n) {
             int wx = path[i * 3], wy = path[i * 3 + 1], wz = path[i * 3 + 2];
-            boolean last = i == n - 1;
+            boolean last = i == n - 1 && !runThrough;   // (GAP_RUN: the end of the stretch is a take-off: no stop)
             double tx = wx + 0.5, tz = wz + 0.5;
             double dx = tx - c.x(), dz = tz - c.z();
             double dist = Math.sqrt(dx * dx + dz * dz);

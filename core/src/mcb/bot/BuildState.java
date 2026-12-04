@@ -63,6 +63,8 @@ abstract class BuildState extends Body {
         this.looseStates = site.looseStates;
         this.nav = new Nav(g, scaffold);
         this.nav.maxFall16 = rules.maxFall16;
+        // GAP: no gap jumps in the clean-up (MCB_GAP_CLEAN=1 allows them), nor after the main pass with MCB_GAP_MAIN=1
+        this.nav.gapGate = () -> (Gap.CLEAN || !cleaning) && (!Gap.MAIN_ONLY || !mainDone);
         this.nav.towerRule = this::towerOk;
         // WALK_WAY (Rust `wing_on`, nav.rs): the search's scaffold rule is tested in Nav; the rest in the Rust order, with
         // behindPace() last (it latches). (Rust's `!probe`, `!no_wings` and ckpt::armed have no Java counterpart:
@@ -152,6 +154,7 @@ abstract class BuildState extends Body {
     public final TreeMap<String, Long> tickUse = new TreeMap<>();
     /** (descent experiment) ticks that took the bot lower, per activity. */
     public final TreeMap<String, Long> downUse = new TreeMap<>();
+    { Gap.tickUse = tickUse; Gap.extra = () -> ";sS=" + this.nSelf + ";sN=" + this.nNatural + ";sL=" + this.nLean + ";sP=" + this.nPillarStance + ";mP=" + this.nPillarMoves + ";mB=" + this.nBridgeMoves + ";tw=" + this.nTowerBlocks + ";rt=" + this.routesTravelled + ";rs=" + this.routeSteps + ";trap=" + this.trapsAvoided; }
     String activity = "place";
     String enter(String a) { String old = activity; activity = a; if ("travel".equals(a)) travelFor = old; return old; }
     private String travelFor = "";
@@ -212,7 +215,12 @@ abstract class BuildState extends Body {
     boolean watched(int x, int y, int z) { return WATCH != null && x - g.ox == WATCH[0] && y - g.oy == WATCH[1] && z - g.oz == WATCH[2]; }
     static final int[] WATCH = System.getenv("MCB_WATCH") == null ? null : java.util.Arrays.stream(System.getenv("MCB_WATCH").split(",")).mapToInt(Integer::parseInt).toArray();
 
+    /** PLAN_TEMPLOG: where and when each temporary block was put up (verbose runs only), and the last gap landing. */
+    final java.util.HashMap<Integer, String> tempOrigin = new java.util.HashMap<>();
+    long lastGapLand = -1;
+
     void addScaffold(int x, int y, int z) {
+        if (Plan.TEMPLOG && verbose) tempOrigin.put(g.idx(x, y, z), "t" + ticks + " " + activity + " from " + rel(cx(), cy(), cz()) + " gapAgo=" + (lastGapLand < 0 ? -1 : ticks - lastGapLand) + " mainDone=" + mainDone + " cleaning=" + cleaning);
         if (scaffold.add(g.idx(x, y, z))) { scaffoldInColumn[col(x, z)]++; scaffoldPlaced++; scafLog.add(g.idx(x, y, z)); if (scaffold.size() > scaffoldPeak) scaffoldPeak = scaffold.size(); churnNote(g.idx(x, y, z)); }
     }
 

@@ -77,6 +77,21 @@ abstract class Moves extends BuildState {
 
     /** @param breaking also count a way that breaks through the build (by hand, in reasonable time) */
     boolean wayOut(int x, int y, int z, boolean breaking) {
+        // PLAN_EXIT (gapsplan, Plan): the way out is found without the option (gap jumps): MCB_PLAN_EXIT=all for every
+        // check, =go only for the check before a route with a jump (then the remembered ways, found with jumps, are
+        // neither joined nor added to)
+        boolean noGap = nav.gapOn && (Plan.EXIT_ALL || (Plan.EXIT_GO && exitNoGap));
+        if (!noGap) return wayOut0(x, y, z, breaking);
+        boolean usableWas = witnessUsable, learnWas = witnessLearn;
+        if (!Plan.EXIT_ALL) { witnessUsable = false; witnessLearn = false; }
+        nav.gapOn = false;
+        Plan.exitChecks++;
+        try { return wayOut0(x, y, z, breaking); } finally { nav.gapOn = true; witnessUsable = usableWas; witnessLearn = learnWas; }
+    }
+    /** PLAN_EXIT: the next wayOut is the check before a route with a gap jump. */
+    boolean exitNoGap;
+
+    boolean wayOut0(int x, int y, int z, boolean breaking) {
         trapChecks++;
         Site.Stock first = stock.get(0);
         int ax = standX(first), ay = standY(first), az = standZ(first);
@@ -115,6 +130,7 @@ abstract class Moves extends BuildState {
                     if (g.in(px, yy, pz)) exitCells.add(g.idx(px, yy, pz));
                     if (k > 0 && g.in(nav.path[k * 3 - 3], yy, nav.path[k * 3 - 1])) exitCells.add(g.idx(nav.path[k * 3 - 3], yy, nav.path[k * 3 - 1]));
                 }
+                if (k > 0 && nav.move[k] == Nav.GAP) gapCells(nav.path, k, exitCells);
             }
             exitValid = true; exitGen++;
             if (Builder.PARANOID) {
@@ -198,6 +214,7 @@ abstract class Moves extends BuildState {
                     if (g.in(px, yy, pz)) exitCells.add(g.idx(px, yy, pz));
                     if (k > 0 && g.in(nav.path[k * 3 - 3], yy, nav.path[k * 3 - 1])) exitCells.add(g.idx(nav.path[k * 3 - 3], yy, nav.path[k * 3 - 1]));
                 }
+                if (k > 0 && nav.move[k] == Nav.GAP) gapCells(nav.path, k, exitCells);
             }
             exitValid = true; exitGen++;
         }
@@ -833,8 +850,13 @@ abstract class Moves extends BuildState {
             }
             if (!restocking) {
                 boolean oneWay = false;
-                for (int k = 1; k < nav.length && !oneWay; k++) oneWay = nav.move[k] == Nav.DROP || nav.move[k] == Nav.SLIDE || ((nav.move[k] == Nav.WALK || nav.move[k] == Nav.LADDER) && nav.path[k * 3 + 1] < nav.path[k * 3 - 2]);
-                if (oneWay && !wayOut(st.x, gy, st.z, acceptTraps)) { trapsAvoided++; return false; }
+                for (int k = 1; k < nav.length && !oneWay; k++) oneWay = nav.move[k] == Nav.DROP || nav.move[k] == Nav.SLIDE || nav.move[k] == Nav.GAP || ((nav.move[k] == Nav.WALK || nav.move[k] == Nav.LADDER) && nav.path[k * 3 + 1] < nav.path[k * 3 - 2]);
+                boolean viaGap = false;
+                for (int k = 1; k < nav.length && !viaGap; k++) viaGap = nav.move[k] == Nav.GAP;
+                exitNoGap = viaGap;
+                boolean out;
+                try { out = !oneWay || wayOut(st.x, gy, st.z, acceptTraps); } finally { exitNoGap = false; }
+                if (!out) { trapsAvoided++; if (viaGap) Plan.exitRefused++; return false; }
             }
             if (!travel()) return false;
             } finally { towersOff = false; nav.extraEffort = 0; noScaffoldNav = nsnWas; }
@@ -906,7 +928,7 @@ abstract class Moves extends BuildState {
     }
 
     /** Executes the route last found by nav. */
-    /** Profile: ticks in travel by the kind of the step under way (Nav move codes, "WJDPBdcMCSTGLH"), and the routes'
+    /** Profile: ticks in travel by the kind of the step under way (Nav move codes, "WJDPBdcMCSTGLHg"), and the routes'
      *  total. */
     public final long[] moveTicks = new long[18], moveCount = new long[18];
     public long travels, travelTicks;
@@ -999,6 +1021,8 @@ abstract class Moves extends BuildState {
         }
         int i = 1;
         routesTravelled++; routeSteps += n - 1;
+        for (int k = 1; k < n; k++) if (move[k] == Nav.GAP) { Gap.planned++; }
+        if (GAP_PROBE && !nav.gapOn) gapProbe(path, move, n);
         tPath = path; tMove = move;
         while (i < n) {
             byte m = move[i];
@@ -1135,6 +1159,14 @@ abstract class Moves extends BuildState {
                 if (!sOk) { nav.blockedEdges.add(Nav.edge(g.idx(path[i * 3 - 3], path[i * 3 - 2], path[i * 3 - 1]), g.idx(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]))); return fail("slide into the column at " + rel(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz)); }
                 slides++;
                 slideLevels += path[i * 3 - 2] - path[i * 3 + 1];
+            } else if (m == Nav.GAP) {
+                int a = i * 3 - 3, b = i * 3;
+                if (!gapJump(path[a], path[a + 1], path[a + 2], path[b], path[b + 1], path[b + 2])) {
+                    if (g.in(path[a], path[a + 1], path[a + 2]) && g.in(path[b], path[b + 1], path[b + 2]))
+                        nav.blockedEdges.add(Nav.edge(g.idx(path[a], path[a + 1], path[a + 2]), g.idx(path[b], path[b + 1], path[b + 2])));
+                    unreachable.clear();
+                    return fail("gap jump " + rel(path[a], path[a + 1], path[a + 2]) + " -> " + rel(path[b], path[b + 1], path[b + 2]) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
+                }
                 i++;
             } else if (m == Nav.DIG) {
                 if (!digDown(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3 + 1])) return fail("dig at " + rel(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2]));
@@ -1146,7 +1178,12 @@ abstract class Moves extends BuildState {
                 if (off) j = i + 1;   // first only the step off the column, to take it down from there
                 if (!pendingClose.isEmpty()) j = i + 1;   // one step at a time until the gate behind is closed
                 long mvT0 = ticks;
-                boolean fOk = follow(path, i, j);
+                // GAP_RUN: the stretch ends where a gap jump takes off straight ahead (same level, same direction): run on
+                runThrough = Gap.RUN && j < n && move[j] == Nav.GAP && j - i >= 1 && path[j * 3 - 2] == path[j * 3 - 5]
+                    && Integer.signum(path[j * 3] - path[j * 3 - 3]) == Integer.signum(path[j * 3 - 3] - path[j * 3 - 6])
+                    && Integer.signum(path[j * 3 + 2] - path[j * 3 - 1]) == Integer.signum(path[j * 3 - 1] - path[j * 3 - 4]);
+                boolean fOk;
+                try { fOk = follow(path, i, j); } finally { runThrough = false; }
                 if (MVLOG && fOk) {
                     int nW = 0, nJ = 0, nD = 0, dy = 0, dyMax = 0;
                     for (int k = i; k < j; k++) { if (move[k] == Nav.WALK) nW++; else if (move[k] == Nav.JUMP) nJ++; else { nD++; int d = path[k * 3 - 2] - path[k * 3 + 1]; dy += d; dyMax = Math.max(dyMax, d); } }
@@ -1178,6 +1215,107 @@ abstract class Moves extends BuildState {
 
     long laddersUsed;
     static final boolean MVLOG = System.getenv("MCB_MVLOG") != null;
+
+    // ------------------------------------------------------------------ GAP (gaps experiment; see Gap)
+    /** MCB_GAP_PROBE=1 (gap jumps off): count the stretches of travelled routes a gap jump would have cut short. */
+    static final boolean GAP_TRACE = System.getenv("MCB_GAP_TRACE") != null;
+    static final boolean GAP_PROBE = Sw.env("MCB_GAP_PROBE") != null;
+
+    /** The cells a gap jump from path[k-1] to path[k] passes through (for the remembered way out). */
+    void gapCells(int[] path, int k, IntOpenHashSet cells) {
+        int x0 = path[k * 3 - 3], y0 = path[k * 3 - 2], z0 = path[k * 3 - 1], x1 = path[k * 3], y1 = path[k * 3 + 1], z1 = path[k * 3 + 2];
+        int ax = Integer.signum(x1 - x0), az = Integer.signum(z1 - z0), L = Math.abs(x1 - x0) + Math.abs(z1 - z0);
+        for (int j = 0; j <= L; j++) for (int yy = Math.min(y0, y1); yy <= Math.max(y0, y1) + 3; yy++) {
+            int x = x0 + ax * j, z = z0 + az * j;
+            if (g.in(x, yy, z)) cells.add(g.idx(x, yy, z));
+        }
+    }
+
+    void gapProbe(int[] path, byte[] move, int n) {
+        Gap.probeRoutes++;
+        int i = 0;
+        while (i < n - 2) {
+            int x = path[i * 3], y = path[i * 3 + 1], z = path[i * 3 + 2];
+            int nt = nav.gapTargets(x, y, z);
+            int best = -1;
+            for (int j = n - 1; j >= i + 2 && best < 0; j--) {
+                int pj = g.in(path[j * 3], path[j * 3 + 1], path[j * 3 + 2]) ? g.idx(path[j * 3], path[j * 3 + 1], path[j * 3 + 2]) : -1;
+                for (int t = 0; t < nt; t++) if (nav.gapTarget[t] == pj) { best = j; break; }
+            }
+            if (best < 0) { i++; continue; }
+            int sc = 0, tw = 0;
+            for (int k = i + 1; k <= best; k++) { if (move[k] == Nav.PILLAR || move[k] == Nav.BRIDGE) sc++; if (move[k] == Nav.TOWER || move[k] == Nav.WING) tw++; }
+            int L = Math.abs(path[best * 3] - x) + Math.abs(path[best * 3 + 2] - z);
+            int routeCost = (best - i) * Nav.C_WALK + sc * (Nav.C_BRIDGE + nav.scaffoldPenalty) + tw * (Nav.C_TOWER + nav.towerPenalty);
+            if (routeCost > Gap.cost(L - 1, path[best * 3 + 1] - y)) {
+                Gap.probeHits++; Gap.probeStepsSaved += best - i - 1; Gap.probeScafSaved += sc; Gap.probeTowerSaved += tw;
+                i = best;
+            } else i++;
+        }
+    }
+
+    /** GAP: from standing at (x0,y0,z0), a jump straight across to (x1,y1,z1). */
+    boolean gapJump(int x0, int y0, int z0, int x1, int y1, int z1) {
+        String old = enter("gap");
+        try { return gapJumpImpl(x0, y0, z0, x1, y1, z1); } finally { activity = old; }
+    }
+
+    boolean gapJumpImpl(int x0, int y0, int z0, int x1, int y1, int z1) {
+        c.holdAttack(false);
+        int ax = Integer.signum(x1 - x0), az = Integer.signum(z1 - z0);
+        // GAP_RUN: arriving at speed along the jump's axis, in line, not yet past the middle: jump from the run
+        double latErr = ax != 0 ? c.z() - z0 - 0.5 : c.x() - x0 - 0.5, along = (c.x() - x0 - 0.5) * ax + (c.z() - z0 - 0.5) * az;
+        boolean running = Gap.RUN && c.onGround() && cx() == x0 && cy() == y0 && cz() == z0 && Math.abs(latErr) < 0.15 && along < 0.25
+            && (c.velocity().x * ax + c.velocity().z * az) > 0.05;
+        if (running) Gap.runs++;
+        else {
+            if (!centre(x0, y0, z0) || !middle(x0, z0)) return fail("gap: take-off " + rel(x0, y0, z0));
+            settle();
+        }
+        int L = Math.abs(x1 - x0) + Math.abs(z1 - z0), dy = y1 - y0;
+        boolean sprint = !Gap.WALK_ONLY && L - 1 > Gap.walkMax(dy);
+        Gap.tried++;
+        if (sprint) Gap.sprinted++;
+        double ox = x0 + 0.5, oz = z0 + 0.5;
+        long t0 = ticks;
+        boolean jumped = false, air = false;
+        try {
+            for (int n = 0; n < 50 + 6 * Math.max(0, -dy); n++) {
+                double u = (c.x() - ox) * ax + (c.z() - oz) * az;
+                var vel = c.velocity();
+                double v = vel.x * ax + vel.z * az;
+                boolean fwd = true, back = false, jump = false;
+                if (c.onGround() && air) break;                      // down again (where: see below)
+                if (c.onGround()) {
+                    if (u > 0.95) break;                             // walked off without the jump
+                    jump = Gap.jumpNow(u, v, sprint);                // the last tick on the take-off block (edge + 0.3)
+                    jumped |= jump;
+                } else {
+                    air = true;
+                    int pick = Gap.steer(u, v, c.y() - y1, vel.y, sprint, L);
+                    fwd = pick > 0; back = pick < 0;
+                }
+                if (GAP_TRACE && verbose) log(String.format("gap t%d u=%.3f v=%.3f y=%.3f vy=%.3f ground=%s jump=%s fwd=%s back=%s", n, u, v, c.y() - y1, vel.y, c.onGround(), jump, fwd, back));
+                // facing along the jump's axis (keys mean the same all the way), turned a little to correct drift sideways
+                double side = ax != 0 ? z1 + 0.5 - c.z() : x1 + 0.5 - c.x();
+                c.look(yawTo(ax * 3 + (ax == 0 ? side : 0), az * 3 + (az == 0 ? side : 0)), c.pitch());
+                c.keys(fwd, back, false, false, jump, false, sprint && fwd);
+                tick();
+            }
+        } finally { c.releaseKeys(); Gap.jumpTicks += ticks - t0; }
+        settle();
+        if (!(c.onGround() && cy() == y1 && cx() == x1 && cz() == z1)) {
+            // (a body that came down overlapping the landing block counts if its middle is on the block beside it)
+            boolean near = c.onGround() && cy() == y1 && Math.abs(c.x() - x1 - 0.5) < 0.8 && Math.abs(c.z() - z1 - 0.5) < 0.8;
+            if (!near) {
+                Gap.missed++;
+                if (cy() < Math.min(y0, y1)) Gap.fellShort++;
+                return fail("gap: landed at " + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " for " + rel(x1, y1, z1) + (jumped ? "" : " (no jump)") + " floor=" + StateInfo.name(g.get(x0, y0 - 1, z0)) + " gap=" + StateInfo.name(g.get(x0 + ax, y0 - 1, z0 + az)) + "/" + StateInfo.name(g.get(x0 + ax, y0, z0 + az)));
+            }
+        }
+        Gap.landed++; lastGapLand = ticks;
+        return centre(x1, y1, z1);
+    }
 
     /**
      * Ladder moves path[from..n): into a ladder's cell, up or down inside it, off it onto a floor. Jump held makes the

@@ -248,6 +248,7 @@ public final class Builder extends Supplies {
                 for (int dy = 2; dy >= -1; dy--) { sb.append(" | y").append(dy >= 0 ? "+" : "").append(dy).append(':'); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) sb.append(' ').append(StateInfo.name(g.get(cx() + dx, cy() + dy, cz() + dz))); }
                 log(sb.toString());
             }
+            if (Plan.TEMPLOG && verbose) for (int i : scaffold.toIntArray()) log("LEFT " + rel(g.xOf(i), g.yOf(i), g.zOf(i)) + " " + StateInfo.name(g.cur[i]) + " placed " + tempOrigin.get(i));
             status = "done";
         } catch (OutOfTime e) {
             status = died ? "died" : ticks - freed >= maxTicks ? "out of time" : "wall limit";
@@ -1673,6 +1674,27 @@ public final class Builder extends Supplies {
         return r;
     }
 
+    /** PLAN (gapsplan): planStance with the option (gap jumps) weighed against the plan without it; see {@link Plan}. */
+    Stance planWeighed(int x, int y, int z, Spec sp) {
+        Stance a = planStance(x, y, z, sp, false);
+        if (a == null || !nav.gapOn || nav.gapMoves == 0) { Plan.last = null; return a; }
+        Plan.Rec r = new Plan.Rec();
+        r.aKind = Plan.kind(a); r.aCost = a.cost; r.aGaps = nav.gapMoves; r.aTower = nav.towerMoves; r.aScaf = nav.scaffoldMoves;
+        r.aDist = Math.abs(a.x - cx()) + Math.abs(a.z - cz()); r.aDy = a.y - cy();
+        // the same plan without the option (the caches that hold answers of searches are cleared around it: they
+        // were found with the option on)
+        unreachable.clear(); nav.dropKept();
+        nav.gapOn = false;
+        Stance b;
+        int dS = dbgStand, dC = dbgClick, dN = dbgNav, dP = dbgPillar, dPC = dbgPillarClick, dU = dbgUnsafe;
+        try { b = planStance(x, y, z, sp, false); } finally { nav.gapOn = true; unreachable.clear(); nav.dropKept(); }
+        dbgStand = dS; dbgClick = dC; dbgNav = dN; dbgPillar = dP; dbgPillarClick = dPC; dbgUnsafe = dU;
+        if (b != null) { r.bKind = Plan.kind(b); r.bCost = b.cost; r.bTower = nav.towerMoves; r.bScaf = nav.scaffoldMoves; r.same = b.x == a.x && b.y == a.y && b.z == a.z && b.lean == a.lean; r.bDist = Math.abs(b.x - cx()) + Math.abs(b.z - cz()); r.bDy = b.y - cy(); }
+        Stance pick = Plan.choose(this, a, b, r);
+        Plan.last = r;
+        return pick;
+    }
+
     /** Tries to place the cell from here or from a planned stance. */
     int attempt(int x, int y, int z, int t, Spec sp, boolean mayEscape) {
         wantHeld = sp.item;
@@ -1684,7 +1706,7 @@ public final class Builder extends Supplies {
         try {
         for (int attempt = 0; attempt < 3; attempt++) {
             avoidSeal = sealRefused && !acceptTraps ? sp.first : 0;
-            Stance st = planStance(x, y, z, sp, false);
+            Stance st = Plan.ON ? planWeighed(x, y, z, sp) : planStance(x, y, z, sp, false);
             if (mayEscape && st == null && dbgClick + dbgPillarClick > 0 && dbgNav == 0 && g.stand16(cx(), cy(), cz()) > 0 && escapeBudget-- > 0 && escapeFromHalfFloor()) {
                 unreachable.clear();
                 st = planStance(x, y, z, sp, false);
@@ -1724,7 +1746,9 @@ public final class Builder extends Supplies {
                 search(st.x, st.cap ? st.y - 1 : st.y, st.z, 40000);
             }
             if (TRACE && verbose && nav.towerMoves >= 8) log("BIGTOWER cell " + rel(x, y, z) + " stance " + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " towers=" + nav.towerMoves + " | standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()) + " pick att/un/blocked=" + pnAtt + "/" + pnUn + "/" + pnBlocked + colDump(x, y, z));
+            long goT0 = ticks, goTw0 = nTowerBlocks;
             boolean gone = !goTo(st);
+            if (Plan.ON) Plan.went(this, st, !gone, ticks - goT0, (int) (nTowerBlocks - goTw0));
             if (CLIMB_SWEEP && (finiteSupply() || CLIMB_SWEEP_DEPOT) && matches(g.get(x, y, z), t)) { badStand.clear(); endLean(); return PLACED; }   // (placed on the way up)
             if (gone) { replans++; badStand.add(g.idx(st.x, st.y, st.z)); deferWhy = "could not get to the spot"; continue; }
             if (bodyIn(x, y, z)) { if (selfPlace(x, y, z, t, sp)) { badStand.clear(); return PLACED; } }

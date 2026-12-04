@@ -47,6 +47,13 @@ public final class Nav {
     public int tbridgeMoves;
     /** STILT: whether stilt steps are offered (set per search by BuildState). */
     public java.util.function.BooleanSupplier stiltGate;
+    /** GAP (gaps experiment, {@link Gap}): a jump straight across open columns onto ground at most one block up. */
+    public static final byte GAP = 17;
+    /** Whether gap jumps are offered (Gap.ON; the builder may switch them off for a search). */
+    public boolean gapOn = Gap.ON;
+    /** Asked once per search: whether gap jumps are allowed just now (BuildState: not in the clean-up). */
+    public java.util.function.BooleanSupplier gapGate;
+    private boolean gapNow;
     /** WALK_WAY: a piece hangs on the column through at most this many others (Rust MCSIM_WALKLEN, 6). */
     static final int WING_LEN = 6;
     /** WALK_WAY: whether walkway moves are on for the next search - asked once per search, after the bounds test, only for
@@ -186,6 +193,8 @@ public final class Nav {
     public int scaffoldMoves;
     /** Number of scaffolding blocks the route adds to columns. */
     public int towerMoves;
+    /** Number of gap jumps on the route found. */
+    public int gapMoves;
 
     /** A route search over the grid; {@code scaffold} holds the cells (grid indices) of the bot's own temporary blocks. */
     public Nav(Grid g, IntOpenHashSet scaffold) {
@@ -430,6 +439,7 @@ public final class Nav {
         // behindPace() last: it latches)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
         final boolean stiltOn = wingOn && stiltGate != null && stiltGate.getAsBoolean();
+        gapNow = gapOn && (gapGate == null || gapGate.getAsBoolean());
         if (resume && (kept.tx != gx || kept.ty != gy || kept.tz != gz)) {
             // aim the search at this question's goal: every open cell gets its key for the new goal (entries that
             // are out of date are dropped on the way), and the heap is put in order again
@@ -464,6 +474,7 @@ public final class Nav {
         scaffoldMoves = 0;
         towerMoves = 0;
         tbridgeMoves = 0;
+        gapMoves = 0;
         wentOnce = false;
         lastBudget = maxExpand;
         int start = g.idx(sx, sy, sz), goal = g.idx(gx, gy, gz);
@@ -600,6 +611,11 @@ public final class Nav {
                     }
                 }
             }
+            // GAP: a jump straight across 1+ open columns onto a floor at most one up (Gap's measured table)
+            // (GAP_OFFTEMP off by default: not from the top of a scaffolding column or the bot's own loose blocks - jumping
+            // off leaves them standing to be come back for)
+            if (gapNow && h == 0 && !dug && headUp && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
+                && (Gap.OFF_TEMP || !(floorTower || onScaffold || virtualStand))) gapMoves(i, x, y, z, c);
             // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
             if (scaffoldOk != null && h == 0 && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
                 && (virtualStand || dug || flatTop(g.get(x, y - 1, z)))) {
@@ -688,6 +704,102 @@ public final class Nav {
         totalExpanded += expanded;
         newExpanded = expanded;
         return false;
+    }
+
+    /** GAP probe: the cells (grid indices) a gap jump from (x,y,z) could land in, in gapTarget[0 .. returned). */
+    public final int[] gapTarget = new int[64];
+    private int nGap;
+    private boolean collect;
+    public int gapTargets(int x, int y, int z) {
+        nGap = 0;
+        if (!g.in(x, y, z) || s16(x, y, z) != 0 || !g.passable(x, y + 2, z) || !clear(x, y + 2, z) || !clear(x, y + 3, z)) return 0;
+        collect = true;
+        try { gapMoves(-1, x, y, z, 0); } finally { collect = false; }
+        return nGap;
+    }
+
+    /** GAP_BACK: is the jump from standing at (x,y,z) in direction d onto the floor L away at level ty one that gapMoves
+     *  would offer? (Checked directly, not incrementally.) */
+    private boolean gapFeasible(int x, int y, int z, int d, int L, int ty) {
+        int dy = ty - y;
+        if (dy > 1 || L - 1 > Gap.maxGap(dy) || L < 2) return false;
+        if (dy < 0 && (!Gap.DOWN || -dy > Gap.MAX_DOWN || (maxFall16 < NO_FALL_LIMIT && -dy * 16 + 20 > maxFall16))) return false;
+        if (s16(x, y, z) != 0 || !clear(x, y + 2, z) || !clear(x, y + 3, z) || !g.passable(x, y + 1, z)) return false;
+        int floor = g.get(x, y - 1, z);
+        if (StateInfo.ice[floor] || StateInfo.machine[floor] || !(flatTop(floor) || StateInfo.scaffolding[floor])) return false;
+        int lo = Math.min(y, ty);
+        for (int j = 1; j < L; j++) {
+            int jx = x + DX[d] * j, jz = z + DZ[d] * j;
+            for (int yy = lo; yy <= y + 3; yy++) if (!clear(jx, yy, jz)) return false;
+            for (int yy = lo; yy <= y + 1; yy++) if (s16(jx, yy, jz) >= 0) return false;
+        }
+        int lx = x + DX[d] * L, lz = z + DZ[d] * L;
+        if (!g.in(lx, ty, lz) || s16(lx, ty, lz) != 0) return false;
+        for (int yy = ty; yy <= Math.max(y + 3, ty + 1); yy++) if (!clear(lx, yy, lz)) return false;
+        for (int yy = ty + 1; yy <= y + 1; yy++) if (s16(lx, yy, lz) >= 0) return false;
+        int lf = g.get(lx, ty - 1, lz);
+        return !(StateInfo.ice[lf] || StateInfo.machine[lf] || StateInfo.hazard[lf] || !(flatTop(lf) || StateInfo.scaffolding[lf]));
+    }
+
+    /** GAP: nothing in the cell that would stop, catch, slow or hurt a player flying through it. */
+    private boolean clear(int x, int y, int z) {
+        if (!g.in(x, y, z) && y >= g.y0) return g.get(x, y, z) == 0;
+        int s = g.get(x, y, z);
+        return StateInfo.walkThrough[s] && !StateInfo.scaffolding[s] && !StateInfo.climbable[s] && !StateInfo.cobweb[s] && !StateInfo.fluid[s]
+            && !StateInfo.hazard[s] && StateInfo.doorEdges[s] == 0 && !StateInfo.closedGate[s] && StateInfo.rung[s] == 0 && !(g.in(x, y, z) && isScaffold(x, y, z));
+    }
+
+    /** GAP: the jumps from (x,y,z) (standing on a full floor, head room for a jump). For each direction, the columns
+     *  beyond are open from the level of the landing (or the take-off, if higher) to three above the take-off; the first
+     *  floor in the landing column at most one up and at most MAX_DOWN (and the fall limit) down. */
+    private void gapMoves(int i, int x, int y, int z, int c) {
+        int floor = g.get(x, y - 1, z);
+        if (StateInfo.ice[floor] || StateInfo.machine[floor]) return;   // (slippery or bouncy: another jump)
+        if (!virtualStand && !flatTop(floor) && !StateInfo.scaffolding[floor]) return;   // (stairs: the low half drops the bot before the edge)
+        int maxDown = Gap.DOWN ? Gap.MAX_DOWN : 0;
+        if (maxFall16 < NO_FALL_LIMIT) maxDown = Math.min(maxDown, Math.max(0, (maxFall16 - 20) / 16));   // the jump adds 1.25 to the fall
+        for (int d = 0; d < 4; d++) {
+            int lowest = y - maxDown;   // the lowest level all the columns so far are open down to
+            for (int L = 2; L <= Gap.MAX + 1; L++) {
+                int jx = x + DX[d] * (L - 1), jz = z + DZ[d] * (L - 1);
+                // column L-1 is a gap column: open from y+3 down, and not a floor anywhere from y+1 down to `lowest`
+                if (!clear(jx, y + 3, jz) || !clear(jx, y + 2, jz) || !clear(jx, y + 1, jz) || s16(jx, y + 1, jz) >= 0) break;
+                int b = y + 1;
+                while (b - 1 >= lowest && clear(jx, b - 1, jz) && s16(jx, b - 1, jz) < 0) b--;
+                if (b > y) break;     // a floor at the take-off level: not a gap (walking does it)
+                // with fall damage on: a missed jump into this column must not hurt (its floor within a harmless fall)
+                if (maxFall16 < NO_FALL_LIMIT && !Gap.RISKY) {
+                    int land = landing(jx, b - 1, jz), fy = land >> 2;
+                    if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16) break;
+                }
+                lowest = Math.max(lowest, b);
+                // the landing column, L away
+                int lx = x + DX[d] * L, lz = z + DZ[d] * L;
+                if (!g.in(lx, y, lz) && !g.in(lx, y + 1, lz)) continue;
+                if (!clear(lx, y + 3, lz) || !clear(lx, y + 2, lz)) continue;
+                int ty = Integer.MIN_VALUE;
+                for (int yy = y + 1; yy >= lowest; yy--) {
+                    int sh = s16(lx, yy, lz);
+                    if (sh == 0) { ty = yy; break; }
+                    if (sh > 0 || !clear(lx, yy, lz)) break;
+                }
+                if (ty == Integer.MIN_VALUE || !g.in(lx, ty, lz) || !clear(lx, ty + 1, lz) || !clear(lx, ty, lz)) continue;
+                int dy = ty - y;
+                if (L - 1 > Gap.maxGap(dy)) continue;
+                // with fall damage on: overshooting the landing block must not hurt either (the column beyond it)
+                if (maxFall16 < NO_FALL_LIMIT && !Gap.RISKY) {
+                    int ox = lx + DX[d], oz = lz + DZ[d];
+                    int land = landing(ox, ty + 1, oz), fy = land >> 2;
+                    if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16) continue;
+                }
+                int lf = g.get(lx, ty - 1, lz);
+                if (StateInfo.ice[lf] || StateInfo.machine[lf] || StateInfo.hazard[lf] || !(flatTop(lf) || StateInfo.scaffolding[lf])) continue;
+                // GAP_BACK: only jumps that can be jumped back (the bot is not left where only scaffolding gets it out)
+                if (Gap.BACK && !gapFeasible(lx, ty, lz, d ^ 1, L, y)) continue;
+                if (collect) { if (nGap < gapTarget.length) gapTarget[nGap++] = g.idx(lx, ty, lz); }
+                else relax(i, lx, ty, lz, c + Gap.cost(L - 1, dy), GAP);
+            }
+        }
     }
 
     /**
@@ -826,6 +938,7 @@ public final class Nav {
             if (how[i] == TOWER || how[i] == WING || how[i] == STILT) towerMoves++;
             if (how[i] == STILT) scaffoldMoves++;
             if (how[i] == TBRIDGE) tbridgeMoves++;
+            if (how[i] == GAP) gapMoves++;
         }
     }
 }

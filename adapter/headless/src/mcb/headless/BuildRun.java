@@ -118,6 +118,7 @@ public final class BuildRun {
         out.skipReasons = b.skipReasons.toString();
         out.navStats = b.navStats();
         out.metrics = b.metrics();
+        if (System.getenv("MCB_GAP_PROF") != null) System.out.println("PROF ticks=" + b.ticks + " use=" + b.tickUse + " moves=" + java.util.Arrays.toString(b.moveTicks) + " counts=" + java.util.Arrays.toString(b.moveCount) + " travel=" + b.travelTicks + "/" + b.travels);
         out.ticks = b.ticks; out.placed = b.placed; out.broken = b.broken; out.skipped = b.skippedCells; out.trips = b.trips;
         out.scaffoldLeft = b.scaffoldLeft(); out.scaffoldPlaced = b.scaffoldPlaced; out.replans = b.replans;
         if (System.getenv("MCB_MTRACE") != null) System.err.println("BRK " + b.BREAK_LOG + " placed=" + b.placed + " broken=" + b.broken + " misplaced=" + b.misplaced + " failedClicks=" + b.failedClicks);

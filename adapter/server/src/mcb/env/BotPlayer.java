@@ -97,8 +97,16 @@ public final class BotPlayer extends ServerPlayer {
             if (keyPresses.sprint()) setSprinting(true);
         }
         if (isSprinting() && shouldStopRunSprinting()) setSprinting(false);
+        double x0 = getX(), y0 = getY(), z0 = getZ();
         super.aiStep();
+        // HARNESS_FALLS (gaps experiment, MCB_HARNESS_FALLS=1): a player is client-authoritative, so Entity.move never
+        // counts its falls on the server; a real server does it from the movement packets
+        // (ServerGamePacketListenerImpl.handleMovePlayer -> doCheckFallDamage). Without this the harness never hurts the
+        // bot, even with the fallDamage rule on (the client env).
+        if (HARNESS_FALLS) doCheckFallDamage(getX() - x0, getY() - y0, getZ() - z0, onGround());
     }
+
+    static final boolean HARNESS_FALLS = System.getenv("MCB_HARNESS_FALLS") != null;
 
     /** LocalPlayer.applyInput + modifyInput (replaces the server-side "xxa *= 0.98" of LivingEntity.applyInput). */
     @Override
