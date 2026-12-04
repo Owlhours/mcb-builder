@@ -42,13 +42,15 @@ public final class Builder extends Supplies {
      *  on are brought down by their foot - the whole column (and anything hanging on it) comes down in a tick per piece and
      *  its drops fall round the foot, where the pickup collects them - until some 16 pieces are in hand again. */
     static final boolean RECYCLE = Sw.env("MCB_RECYCLE") != null;
+    /** (descent experiment) MCB_RECYCLE=<n>, n > 1: recycle already when fewer than n pieces are in hand and in the chests. */
+    static final int RECYCLE_AT = RECYCLE ? Integer.parseInt(Sw.env("MCB_RECYCLE")) : 0;
     long lastRecycle = Long.MIN_VALUE / 2;
     public long recycledColumns, recycledPieces;
 
     void recycleColumns() {
         lastRecycle = ticks;
         int had = count(towerItem);
-        for (int round = 0; round < 4 && count(towerItem) < 16; round++) {
+        for (int round = 0; round < 4 && count(towerItem) < Math.max(16, RECYCLE_AT); round++) {
             int best = -1; long bestD = Long.MAX_VALUE;
             int bx = cx(), by = cy(), bz = cz();
             for (int i : scaffold) {
@@ -76,7 +78,8 @@ public final class Builder extends Supplies {
     }
 
     /** (scaffold experiment) counters for the run's row. */
-    @Override String scafExtra() { return "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ","; }
+    long downAtBuilt = -1, upAtBuilt = -1;
+    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ","; }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -183,6 +186,7 @@ public final class Builder extends Supplies {
             status = "built";
             buildTicks = ticks; buildWallMs = System.currentTimeMillis() - wallStart;
             builtUse = new java.util.TreeMap<>(tickUse); builtScaffold = scaffold.size();
+            downAtBuilt = downTicks; upAtBuilt = upTicks;
             endGame();
             // (multibot round 2, -Dhelp=true) through with its own clean-up: take over part of a partner's standing
             // scaffolding (whole columns of it, away from where the partner is) and clean that up too, again and again
@@ -1477,7 +1481,7 @@ public final class Builder extends Supplies {
         if (WATCH != null && g.xOf(i) - g.ox == WATCH[0] && g.yOf(i) - g.oy == WATCH[1] && g.zOf(i) - g.oz == WATCH[2]) log("WATCH doCell: waitsForDoor=" + waitsForDoor(i) + " acceptTraps=" + acceptTraps + " deferred=" + deferred.contains(i));
         if (waitsForDoor(i)) { deferWhy = "door order"; return DEFER; }
         checkScaffold();
-        if (RECYCLE && !haveTower && !cleaning && !mainDone && rope.isEmpty() && c.onGround() && pickupMode() && ticks - lastRecycle > 600) recycleColumns();
+        if (RECYCLE && (RECYCLE_AT <= 1 ? !haveTower : count(towerItem) + (stranded ? 0 : inDepot(towerItem)) < RECYCLE_AT) && !cleaning && !mainDone && rope.isEmpty() && c.onGround() && pickupMode() && ticks - lastRecycle > 600) recycleColumns();
         int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
         reclaimLoose(); collectDrops();
         askForLoose(y);

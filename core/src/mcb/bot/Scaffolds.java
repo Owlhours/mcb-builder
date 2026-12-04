@@ -252,11 +252,28 @@ abstract class Scaffolds extends Stances {
     static boolean hungWorth(long n, long h) { return n * h >= 64; }
 
     boolean breakUnderfoot(int sx, int sy, int sz, int bx, int by, int bz) {
-        boolean ok = centre(sx, sy, sz) && breakBlock(bx, by, bz, bx + 0.5, by + 1, bz + 0.5, 80);
-        for (int n = 0; n < 200 && !c.onGround(); n++) tick();
+        long t0 = ticks;
+        boolean ok = centre(sx, sy, sz);
+        long t1 = ticks;
+        ok = ok && breakBlock(bx, by, bz, bx + 0.5, by + 1, bz + 0.5, 80);
+        long t2 = ticks;
+        // FASTUNDO: the next piece of the pillar lies right under the one just broken: attack stays held on it through
+        // the fall, as a player digging down holds the button - the client's 5-tick pause after a break runs out in the air
+        boolean chain = FASTUNDO && ok && g.in(bx, by - 1, bz) && scaffold.contains(g.idx(bx, by - 1, bz)) && !g.isTower(bx, by - 1, bz) && !dangerousBreak(bx, by - 1, bz);
+        if (chain) { lookAt(bx + 0.5, by, bz + 0.5); c.holdAttack(true); fastUndos++; }
+        for (int n = 0; n < 200 && !c.onGround(); n++) { if (chain) lookAt(bx + 0.5, by, bz + 0.5); tick(); }
+        if (chain) c.holdAttack(false);
+        long t3 = ticks;
         settle();
+        ufPieces++; ufTicks += ticks - t0;
+        if (UFLOG) System.out.println("UF centre=" + (t1 - t0) + " break=" + (t2 - t1) + " fall=" + (t3 - t2) + " settle=" + (ticks - t3) + " block=" + StateInfo.name(g.get(bx, by, bz)));
         return ok;
     }
+    public long ufPieces, ufTicks;
+    static final boolean UFLOG = System.getenv("MCB_UFLOG") != null;
+    /** FASTUNDO (MCB_FASTUNDO; descent experiment): see breakUnderfoot. */
+    static final boolean FASTUNDO = Sw.env("MCB_FASTUNDO") != null;
+    public long fastUndos;
 
     /** Before a block goes in: take away scaffolding in the same column that it would roof over. */
     /** Returns false if scaffolding stays under the cell that could not be taken away now. */

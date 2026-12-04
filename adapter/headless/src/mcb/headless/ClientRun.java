@@ -103,7 +103,10 @@ public final class ClientRun {
         int[] sxz = BuildRun.siteXZ(); int ox = sxz[0], oz = sxz[1];
         int oy = env.level.getMinY();   // (the first air layer above the ground)
         { BlockPos.MutableBlockPos g = new BlockPos.MutableBlockPos(ox, oy, oz); while (!env.level.getBlockState(g).isAir()) g.setY(++oy); }
-        env.setFallDamage(true);
+        // (descent experiment, a ceiling only) MCB_CLIENT_FREEFALL=1: no fall damage and no cap on planned drops
+        boolean freeFall = System.getenv("MCB_CLIENT_FREEFALL") != null;
+        if (freeFall) maxFall16 = mcb.bot.Nav.NO_FALL_LIMIT;
+        env.setFallDamage(!freeFall);
         // ---- the supply chests: laid out and filled as for a headless run (same counts), but not known to the bot
         Site dry = new Site(target, ox, oy, oz, null);
         int scaffoldCount = (int) Math.min(64L * 54 * 20, 64 * 27 + target.blocks * 3 + 64L * target.sy * 2);
@@ -261,6 +264,7 @@ public final class ClientRun {
         out.scaffoldPlaced = b.scaffoldPlaced; out.scaffoldLeft = b.scaffoldLeft();
         out.ladder = new long[] { b.scaffoldRemoved, b.looseOut, b.freed, b.freedUp, b.freedDown, b.scaffoldPeak };
         out.skips = b.skipReasons.toString();
+        { StringBuilder sb = new StringBuilder(); for (var e : b.tickUse.entrySet()) sb.append(e.getKey().replace(' ', '_').replace(':', '_')).append(':').append(e.getValue()).append(','); sb.append(b.scafCounters()); BuildRun.lastActs = sb.toString(); }
         out.refusedBreaks = b.refusedBreaks; out.fallBreaksRefused = b.fallBreaksRefused; out.died = b.died;
         out.trace = client.trace;
         for (int i = 0; i < 5; i++) env.tickServer();

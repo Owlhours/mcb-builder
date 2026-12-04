@@ -48,9 +48,56 @@ public class Body {
         ticks++;
         float hp = c.health();
         if (hp < lastHealth && lastHealth >= 0) { hurts++; if (hurtAt == null) hurtAt = String.format("%.1f,%.1f,%.1f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz); }
+        if (hp < lastHealth && lastHealth >= 0) hpLost += lastHealth - hp;
         lastHealth = hp;
+        descentStats();
         if (c.dead()) { died = true; throw new OutOfTime(); }
         sync();
+    }
+
+    // ---- (descent experiment) how the bot gets down: falls (airborne drops), slow descent, ticks going down
+    /** Falls of >= 2 blocks (peak to landing), their total and the longest; falls of 1-2 blocks; health lost. */
+    public long falls2, fallsSmall, downTicks, upTicks, downClimb, downAir, descendLevels, digLevels;
+    /** True when the last tick took the bot lower. */
+    protected boolean wentDown;
+    public double fall2Dist, fallMax, downDist, upDist, hpLost;
+    private double lastY = Double.NaN, airPeak = Double.NaN, bouncePeak;
+    private long bounceAt = -1;
+    public long bounces, bounceTicks;
+    private String bounceTag = "";
+    /** Falls of 2+ and bounces, by what the bot was doing when it fell. */
+    public final java.util.TreeMap<String, Long> fallsBy = new java.util.TreeMap<>(), bouncesBy = new java.util.TreeMap<>();
+    protected String fallTag() { return "?"; }
+    static final boolean FALLLOG = System.getenv("MCB_FALLLOG") != null;
+    private void descentStats() {
+        double y = c.y();
+        if (!Double.isNaN(lastY)) {
+            wentDown = y < lastY - 1e-4;
+            if (wentDown) { downTicks++; downDist += lastY - y; } else if (y > lastY + 1e-4) { upTicks++; upDist += y - lastY; }
+        }
+        lastY = y;
+        // a fall of 2+ and back up to where it came from within 600 ticks: a bounce (the fall was undone by a climb)
+        if (bounceAt >= 0) {
+            if (ticks - bounceAt > 600) bounceAt = -1;
+            else if (y >= bouncePeak - 1.01) { bounces++; bounceTicks += ticks - bounceAt; bounceAt = -1; bouncesBy.merge(bounceTag, 1L, Long::sum); }
+        }
+        // airborne and not held by a climbable: track the highest point; on landing, the fall is peak - here
+        boolean free = !c.onGround();
+        int fx = (int) Math.floor(c.x()), fy = (int) Math.floor(y), fz = (int) Math.floor(c.z());
+        boolean climb = false;
+        if (free && g.in(fx, fy, fz)) { int w = g.get(fx, fy, fz); if (StateInfo.scaffolding[w] || g.rung(fx, fy, fz) != 0) { airPeak = y; climb = true; } }   // held by a climbable: no fall
+        if (wentDown) { if (climb) downClimb++; else if (free) downAir++; }
+        if (free) { if (Double.isNaN(airPeak) || y > airPeak) airPeak = y; }
+        else if (!Double.isNaN(airPeak)) {
+            double f = airPeak - y;
+            if (FALLLOG && f >= 3) System.out.println(String.format("FALL t%d %.2f from %.2f to %.2f at %d,%d hp=%.1f landOn=%s", ticks, f, airPeak - g.oy, y - g.oy, fx - g.ox, fz - g.oz, c.health(), StateInfo.name(g.get(fx, fy - 1, fz))));
+            if (f >= 2) { falls2++; fall2Dist += f; if (f > fallMax) fallMax = f; bouncePeak = airPeak; bounceAt = ticks; bounceTag = fallTag(); fallsBy.merge(bounceTag, 1L, Long::sum); } else if (f >= 1) fallsSmall++;
+            airPeak = Double.NaN;
+        }
+    }
+    public String descentCounters() {
+        return String.format(java.util.Locale.ROOT, "bounces:%d,bounceTicks:%d,descendLv:%d,digLv:%d,falls2:%d,fall2m:%.0f,fallMax:%.1f,falls1:%d,downTicks:%d,downAir:%d,downClimb:%d,downM:%.0f,upTicks:%d,upM:%.0f,hpLost:%.0f,hurts:%d,died:%d,",
+            bounces, bounceTicks, descendLevels, digLevels, falls2, fall2Dist, fallMax, fallsSmall, downTicks, downAir, downClimb, downDist, upTicks, upDist, hpLost, hurts, died ? 1 : 0);
     }
 
     /** Damage taken (number of times), where first, and whether it ended the run. */
@@ -119,6 +166,8 @@ public class Body {
      */
     /** After a failed {@link #follow}: index of the path step that was not completed. */
     public int failedStep = -1;
+    /** SLIDE (Nav.SLIDE): follow holds sneak while airborne (see there). */
+    protected boolean slideSneak;
 
     /** WALK_FAST (candidate "walkfast"; off, flips to System.getenv("MCB_NO_WALKFAST") == null on acceptance): see follow0. */
     static final boolean WALK_FAST = System.getenv("MCB_WALKFAST") != null;
@@ -168,6 +217,8 @@ public class Body {
                     else if (dist < 0.45 && !onTower()) sneak = true; // fine approach (sneaking on scaffolding means sinking into it)
                 }
             }
+            // SLIDE: sneak held in the air, so that the column's top lets the player in; let go just above the level wanted
+            if (slideSneak && !c.onGround()) sneak = c.y() > feet + 0.155;
             // sprint along straight, level stretches (and stop sprinting well before the end or a turn)
             boolean sprint = false;
             if (WALK_FAST) {

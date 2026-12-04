@@ -18,6 +18,25 @@ public final class Nav {
      *  gets a loose block put under it - clicked on its bottom face - which makes it distance 0: the walkway goes on for
      *  another WING_LEN pieces. */
     public static final byte STILT = 14;
+    /** SLIDE (MCB_SLIDE; descent experiment): off an edge onto the top of a scaffolding column further down than a
+     *  harmless drop, sneak held in the air: the player passes into the column (no collision while descending), a climbable
+     *  cell resets the fall distance and holds the speed at 0.15/tick - no fall damage from any height. Ends standing in
+     *  the column's top cell; DESCEND moves go on from there. Only where a drop is capped (fall damage on). */
+    public static final byte SLIDE = 15;
+    static final boolean SLIDE_ON = Sw.env("MCB_SLIDE") != null;
+    /** DROPCOST (MCB_DROPCOST; descent experiment): a step off an edge costs what it takes - the step and the fall's ticks
+     *  (vanilla gravity), in walk units - instead of C_DROP + h/2, which priced a fall of 10 at half its ticks. */
+    static final boolean DROPCOST = Sw.env("MCB_DROPCOST") != null;
+    private static final int[] DROP_COST = new int[512];
+    static {
+        // ticks to fall h blocks from rest (v = (v - 0.08) * 0.98 per tick), plus about one step's walk; * 1.08 (C_WALK 5 = 4.6 ticks)
+        double y = 0, v = 0; int t = 0;
+        for (int h = 0; h < DROP_COST.length; h++) {
+            while (y < h) { v = (v - 0.08) * 0.98; y -= v; t++; }
+            DROP_COST[h] = (int) Math.round(1.08 * (4 + t));
+        }
+    }
+    static int dropCost(int h) { return DROP_COST[Math.max(0, Math.min(h, DROP_COST.length - 1))]; }
     /** STILT: whether stilt steps are offered (set per search by BuildState). */
     public java.util.function.BooleanSupplier stiltGate;
     /** WALK_WAY: a piece hangs on the column through at most this many others (Rust MCSIM_WALKLEN, 6). */
@@ -540,8 +559,11 @@ public final class Nav {
                         int fall = (y - ty) * 16 + h - hd;
                         if (fall <= maxFall16) {
                             // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
-                            relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
+                            relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : (DROPCOST ? dropCost(y - ty) : C_DROP + (y - ty) / 2) + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
                             stepDown = fall <= 10;
+                        } else if (SLIDE_ON && hd == 0 && h == 0 && !virtualStand && g.isTower(nx, ty - 1, nz) && s16(nx, ty - 1, nz) >= 0) {
+                            // SLIDE: into the column's top cell, sneak held
+                            relax(i, nx, ty - 1, nz, c + (DROPCOST ? dropCost(y - ty) : C_DROP + (y - ty) / 2) + C_DESCEND + leave, SLIDE);
                         }
                     } else if ((land & 3) == L_HANG) {
                         // (a ladder in the hole: caught by it)

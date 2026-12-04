@@ -149,16 +149,23 @@ abstract class BuildState extends Body {
     public long strayScreens;
     /** Ticks spent per kind of activity (the innermost one counts). */
     public final TreeMap<String, Long> tickUse = new TreeMap<>();
+    /** (descent experiment) ticks that took the bot lower, per activity. */
+    public final TreeMap<String, Long> downUse = new TreeMap<>();
     String activity = "place";
-    String enter(String a) { String old = activity; activity = a; return old; }
+    String enter(String a) { String old = activity; activity = a; if ("travel".equals(a)) travelFor = old; return old; }
+    private String travelFor = "";
+    @Override protected String fallTag() { return (mainDone ? "eg_" : "") + activity + ("travel".equals(activity) ? "<" + travelFor : ""); }
     /** (scaffold experiment) counters of the scaffold behaviours, "name:n," each (for the run's row). */
-    public String scafCounters() { return "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra() + climbStats(); }
+    public String scafCounters() { StringBuilder d = new StringBuilder(); downUse.forEach((k, v) -> d.append("dn_").append(k.replace(' ', '_')).append(':').append(v).append(','));
+        fallsBy.forEach((k, v) -> d.append("fall_").append(k.replace(' ', '_')).append(':').append(v).append(','));
+        bouncesBy.forEach((k, v) -> d.append("bnc_").append(k.replace(' ', '_')).append(':').append(v).append(',')); return descentCounters() + d + "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra() + climbStats(); }
     String scafExtra() { return ""; }   // (overridden in Builder)
 
     @Override public void tick() {
         super.tick();
         tickUse.merge(activity, 1L, Long::sum);
         climbTick();
+        if (wentDown) downUse.merge(activity, 1L, Long::sum);
         if (Cheat.ANY && Cheat.freeActivity(activity)) { freed++; if (Cheat.FREE_UP && (activity.equals("pillar") || activity.equals("bridge") || activity.equals("tower"))) freedUp++; else freedDown++; }
         if (!restocking && c.screenOpen() && !inventoryOpenByMe) {
             // a click opened some block's screen (a chest, a hopper ...): close it again, or the bot stands frozen

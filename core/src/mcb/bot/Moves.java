@@ -833,7 +833,7 @@ abstract class Moves extends BuildState {
             }
             if (!restocking) {
                 boolean oneWay = false;
-                for (int k = 1; k < nav.length && !oneWay; k++) oneWay = nav.move[k] == Nav.DROP || ((nav.move[k] == Nav.WALK || nav.move[k] == Nav.LADDER) && nav.path[k * 3 + 1] < nav.path[k * 3 - 2]);
+                for (int k = 1; k < nav.length && !oneWay; k++) oneWay = nav.move[k] == Nav.DROP || nav.move[k] == Nav.SLIDE || ((nav.move[k] == Nav.WALK || nav.move[k] == Nav.LADDER) && nav.path[k * 3 + 1] < nav.path[k * 3 - 2]);
                 if (oneWay && !wayOut(st.x, gy, st.z, acceptTraps)) { trapsAvoided++; return false; }
             }
             if (!travel()) return false;
@@ -1078,7 +1078,11 @@ abstract class Moves extends BuildState {
                 int toY = path[(j - 1) * 3 + 1];
                 String old = enter("tower");
                 boolean dOk;
-                try { dOk = centre(x, path[(i - 1) * 3 + 1], z) && middle(x, z) && descend(x, toY, z); } finally { activity = old; }
+                descendLevels += Math.max(0, path[(i - 1) * 3 + 1] - toY);
+                try {
+                    dOk = centre(x, path[(i - 1) * 3 + 1], z) && middle(x, z);
+                    if (dOk) dOk = rideOk(x, toY, z) ? ride(x, toY, z) : descend(x, toY, z);
+                } finally { activity = old; }
                 if (!dOk) return fail("sink at " + rel(x, toY, z) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
                 i = j;
             } else if (m == Nav.LADDER) {
@@ -1100,6 +1104,15 @@ abstract class Moves extends BuildState {
                     nav.blockedEdges.add(Nav.edge(g.idx(path[i * 3 - 3], path[i * 3 - 2], path[i * 3 - 1]), g.idx(path[i * 3], path[i * 3 + 1], path[i * 3 + 2])));
                     return fail("door between " + rel(path[i * 3 - 3], path[i * 3 - 2], path[i * 3 - 1]) + " and " + rel(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]));
                 }
+                i++;
+            } else if (m == Nav.SLIDE) {
+                one[0] = path[i * 3]; one[1] = path[i * 3 + 1]; one[2] = path[i * 3 + 2];
+                slideSneak = true;
+                boolean sOk;
+                try { sOk = follow(one, 0, 1); } finally { slideSneak = false; }
+                if (!sOk) { nav.blockedEdges.add(Nav.edge(g.idx(path[i * 3 - 3], path[i * 3 - 2], path[i * 3 - 1]), g.idx(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]))); return fail("slide into the column at " + rel(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz)); }
+                slides++;
+                slideLevels += path[i * 3 - 2] - path[i * 3 + 1];
                 i++;
             } else if (m == Nav.DIG) {
                 if (!digDown(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3 + 1])) return fail("dig at " + rel(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2]));
@@ -1534,6 +1547,58 @@ abstract class Moves extends BuildState {
         return follow(one, 0, 1);
     }
 
+    // ---- RIDE (MCB_RIDE=clean|all; descent experiment): a column the bot goes down and that has done its work comes down
+    // with it - the piece up to 3 below the feet is broken (within reach; a drop of 3 does no harm), everything above
+    // follows, and the bot drops onto the piece below. Done again until the bot is at the level it wanted. Saves the
+    // later walk to the column's foot (and, with drops on, the pieces fall with the bot).
+    static final String RIDE = Sw.env("MCB_RIDE");
+    /** RIDE: no other piece of the bot's own (not hanging on this column) higher than the target level within this many
+     *  blocks across: the column may still be wanted to get at it. */
+    static final int RIDE_NEAR = Integer.parseInt(System.getenv().getOrDefault("MCB_RIDE_NEAR", "8"));
+    public long rides, rideLevels, rideFails, slides, slideLevels;
+    static final int RIDE_LOW = Integer.parseInt(System.getenv().getOrDefault("MCB_RIDE_LOW", "16"));
+
+    boolean rideOk(int x, int toY, int z) {
+        // low: in the main pass too while the bot is short of scaffolding and picks up its drops (the pieces come back)
+        boolean low = "low".equals(RIDE) && !cleaning && pickupMode() && count(towerItem) < RIDE_LOW;
+        if (RIDE == null || !(cleaning || "all".equals(RIDE) || low)) return false;
+        if (!c.onGround() || cy() - toY < 2) return false;
+        // the bot's own column, from toY to its top (what the bot stands in or on)
+        int top = cy() - 1;
+        while (g.in(x, top + 1, z) && g.isTower(x, top + 1, z)) top++;
+        for (int y = toY; y <= top; y++) if (!g.in(x, y, z) || !scaffold.contains(g.idx(x, y, z)) || !g.isTower(x, y, z)) return false;
+        // nothing of the bot's own near by and higher up that the column may still be wanted for
+        if (!low) for (int i : scaffold) {
+            int sx = g.xOf(i), sy = g.yOf(i), sz = g.zOf(i);
+            if (sx == x && sz == z) continue;
+            if (sy < toY || Math.abs(sx - x) + Math.abs(sz - z) > RIDE_NEAR) continue;
+            if (wingsHang && StateInfo.scaffolding[g.cur[i]] && Grid.scafDistance(g.cur[i]) != 0) continue;   // (hangs: comes down too)
+            return false;
+        }
+        return true;
+    }
+
+    boolean ride(int x, int toY, int z) {
+        rides++;
+        c.releaseKeys();
+        for (int guard = 0; cy() > toY && guard < 64; guard++) {
+            if (!c.onGround()) settle();
+            int f = cy();
+            int p = Math.max(toY, f - 3);
+            if (!g.in(x, p, z) || !scaffold.contains(g.idx(x, p, z)) || !g.isTower(x, p, z)) break;
+            var e = c.eye();
+            if (!findBreak(x, p, z, e.x, e.y, e.z, click)) break;
+            if (!breakBlock(x, p, z, click.ax, click.ay, click.az, 40)) break;
+            for (int n = 0; n < 60 && !(c.onGround() && c.y() < p + 0.02); n++) tick();
+            if (!(c.onGround() && cy() <= p)) break;
+            rideLevels += f - cy();
+        }
+        if (cy() > toY) { rideFails++; return descend(x, toY, z); }   // what is left, the usual way
+        settle();
+        if (pickupMode()) collectFresh();
+        return c.onGround() && cy() == toY && cx() == x && cz() == z;
+    }
+
     /** Standing on a scaffold block in cell (x,y,z): break it (and any directly under it down to targetY) and sink. */
     boolean digDown(int x, int y, int z, int targetY) {
         String old = enter("dig");
@@ -1542,6 +1607,7 @@ abstract class Moves extends BuildState {
 
     boolean digDownImpl(int x, int y, int z, int targetY) {
         nDigMoves++;
+        digLevels += Math.max(0, y - targetY);
         if (verbose && digLogs++ < 6) log("digDown from " + rel(x, y, z) + " to y=" + (targetY - g.oy) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " ground=" + c.onGround() + " under=" + StateInfo.name(g.get(x, y - 1, z)) + " own=" + StateInfo.name(g.get(x, y, z)) + " stand=" + g.stand16(x, y, z) + " scaf=" + scaffold.contains(g.idx(x, y - 1, z)));
         if (!centre(x, y, z)) return false;
         for (int yy = y - 1; yy >= targetY; yy--) {
