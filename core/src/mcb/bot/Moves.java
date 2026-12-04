@@ -728,10 +728,63 @@ abstract class Moves extends BuildState {
     static final int KEEP_NEAR_D = Integer.parseInt(System.getenv().getOrDefault("MCB_KEEP2_D", "4"));
     static final int KEEP_MAX = Integer.parseInt(System.getenv().getOrDefault("MCB_KEEP_MAX", "160"));
 
+    static final boolean ROPE_STAY = Sw.env("MCB_ROPESTAY") != null;
+    static final int ROPE_STAY_N = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPESTAY_N", "6000"));
+    public long ropeStays, ropeStayLow, ropeStayNewCol, ropeSeals;
+    static final boolean ROPE_SEAL = ROPE_STAY && Sw.env("MCB_ROPESEAL") != null;
+    /** Is cell i the stand on top of a piece of the rope, or the head room above it? */
+    boolean onRopeTop(int i) {
+        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+        for (int[] e : rope) if (e[4] == x && e[6] == z && (e[5] == y || e[5] + 1 == y)) return true;
+        return false;
+    }
+    /** ROPE_STAY works with a finite supply only (client sites, the capped depot) unless MCB_ROPESTAY_DEPOT=1 (on dev130 it
+     *  gained nothing and lost efc7fd3c) */
+    static final boolean ROPE_STAY_DEPOT = System.getenv("MCB_ROPESTAY_DEPOT") != null;
+    static final boolean ROPE_STAY_NEWCOL = ROPE_STAY && !"off".equals(System.getenv("MCB_ROPESTAY_NEWCOL"));
+    // (the new-column guard also stops KEEP_NEAR; MCB_ROPESTAY_NEWCOLKN=off lets KEEP_NEAR keep its own rule: that ends
+    // 6928df7b's (shap20 floating lattice) climb of ~36 blocks per cell, but on capped 08db1867 doubled the orphaned
+    // rope and the ticks (median 304k -> 559k, 5 draws), and 6928df7b fails either way)
+    static final boolean ROPE_STAY_NEWCOLKN = ROPE_STAY_NEWCOL && !"off".equals(System.getenv("MCB_ROPESTAY_NEWCOLKN"));
+    static final int ROPE_STAY_DOWN = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPESTAY_DOWN", "1000"));
+    static final int ROPE_STAY_BACK_N = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPESTAY_BACKN", "20000"));
+    /** ROPE_STAY: with fewer loose blocks than this carried (finite supply), the rope comes down as before. */
+    static final int ROPE_STAY_MAX = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPESTAY_MAX", "96"));
+    /** ROPE_STAY: only while the bot and the stance are at most this far above the rope's top (else the walk back is a drop into a pit) */
+    static final int ROPE_STAY_DY = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPESTAY_DY", "1000"));
+    static final int ROPE_STAY_MIN = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPESTAY_MIN", "24"));
+    int looseCarriedForStay() { return depot && !pickupMode() ? Integer.MAX_VALUE : count(scaffoldItem); }
+    /** A way from here to (x,y,z) with no temporary block put up (no pillar, bridge or new column). */
+    /** ROPE_STAY_BACK (default on; MCB_ROPESTAY_BACK=off): the rope is kept only if from the stance a plain way leads back to its top */
+    static final boolean ROPE_STAY_BACK = ROPE_STAY && !"off".equals(System.getenv("MCB_ROPESTAY_BACK"));
+    public long ropeStayNoBack;
+    boolean plainWayFrom(int sx, int sy, int sz, int x, int y, int z) {
+        boolean on = nav.towersOn;
+        var mineWas = nav.mine;
+        nav.towersOn = false; nav.mine = null;
+        nav.startH = 0;
+        try { boolean ok = nav.search(sx, sy, sz, x, y, z, ROPE_STAY_N, null); if (!ok) ropeStayNoBack++; return ok; }
+        finally { nav.towersOn = on; nav.mine = mineWas; }
+    }
+    boolean plainWay(int x, int y, int z) { return plainWay(x, y, z, Integer.MIN_VALUE); }
+    /** ... and never lower than minY on the way (the rope stays the way down only while the bot stays above its top) */
+    boolean plainWay(int x, int y, int z, int minY) {
+        boolean on = nav.towersOn;
+        var mineWas = nav.mine;
+        nav.towersOn = false; nav.mine = null;
+        nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
+        try {
+            if (!nav.search(cx(), cy(), cz(), x, y, z, ROPE_STAY_N, null)) return false;
+            for (int k = 0; k < nav.length; k++) if (nav.path[3 * k + 1] < minY) { ropeStayLow++; return false; }
+            return true;
+        } finally { nav.towersOn = on; nav.mine = mineWas; }
+    }
+
     boolean goTo(Stance st) {
         endLean();
         int gy = st.cap ? st.y - 1 : st.y;   // with a cap: first to the top of the scaffolding column
         if (st.cap && cx() == st.x && cy() == st.y && cz() == st.z && c.onGround() && scaffold.contains(g.idx(st.x, st.y - 1, st.z)) && !g.isTower(st.x, st.y - 1, st.z)) gy = st.y;
+        boolean plainOnly = false;   // (ROPE_STAY: the rope was kept for a plain way - the way taken must be that one)
         if (!(cx() == st.x && cy() == gy && cz() == st.z && c.onGround())) {
             sweepHere();   // first everything that can be done from where the bot already stands
             if (!rope.isEmpty()) {
@@ -749,13 +802,27 @@ abstract class Moves extends BuildState {
                 // is close to where the bot stands now (on its own way or on the build) and not below it: the rope stays and
                 // the way goes on from here - a block or two of pillar or bridge from where it is, instead of taking the
                 // whole way down and putting a new one up beside it (on bc49ece0 a 16+ block pillar served ~5 cells each)
-                if (!keep && KEEP_NEAR && pickupMode() && !st.cap && c.onGround() && st.y >= cy() - 1
+                // (ROPE_STAY: no rope is kept by ROPE_STAY under a new column somewhere else - its bridge out would hang over the drop, and
+                // taking it down drops the bot to the ground with the older pillar still standing, orphaned)
+                boolean newCol = ROPE_STAY_NEWCOL && st.column > 0 && st.moss && !(st.x == top[4] && st.z == top[6]);
+                if (newCol) ropeStayNewCol++;
+                if (!keep && !(newCol && ROPE_STAY_NEWCOLKN) && KEEP_NEAR && pickupMode() && !st.cap && c.onGround() && st.y >= cy() - 1
                         && Math.max(Math.abs(st.x - cx()), Math.abs(st.z - cz())) <= KEEP_NEAR_D && rope.size() < KEEP_MAX
                         && count(scaffoldItem) >= 8 + Math.abs(st.x - cx()) + Math.abs(st.z - cz()) + Math.max(0, st.y - cy())) { keep = true; keepUsed++; }
+                // ROPE_STAY (climb experiment; MCB_ROPESTAY): the next stance can be walked to from here without a single
+                // temporary block (across the top of the build, dropping where need be): the rope stays standing as the
+                // way down for later, instead of the bot walking back, taking it down to the ground and pillaring up
+                // again for the stance (08db1867, 5753c5a2: pillar + undo were ~60 % of all ticks).
+                if (!keep && !keepRope && !newCol && ROPE_STAY && (finiteSupply() || ROPE_STAY_DEPOT) && !cleaning && !mainDone && c.onGround() && rope.size() < ROPE_STAY_MAX
+                        && (looseCarriedForStay() >= ROPE_STAY_MIN) && gy <= top[5] + ROPE_STAY_DY && cy() <= top[5] + ROPE_STAY_DY
+                        && plainWay(st.x, gy, st.z, top[5] - ROPE_STAY_DOWN)
+                        && (!ROPE_STAY_BACK || plainWayFrom(st.x, gy, st.z, top[4], top[5], top[6]))) { keep = true; ropeStays++; plainOnly = true; }
                 if (!keep && !keepRope) { churnUndo(top, st); undoRope(); }
             }
             towersOff = st.moss;
             nav.extraEffort = st.column * 400;
+            boolean nsnWas = noScaffoldNav;
+            if (plainOnly) noScaffoldNav = true;
             try {
             if (!route(st.x, gy, st.z, 20000)) return false;
             // do not set out on a climb without the blocks for it
@@ -770,7 +837,7 @@ abstract class Moves extends BuildState {
                 if (oneWay && !wayOut(st.x, gy, st.z, acceptTraps)) { trapsAvoided++; return false; }
             }
             if (!travel()) return false;
-            } finally { towersOff = false; nav.extraEffort = 0; }
+            } finally { towersOff = false; nav.extraEffort = 0; noScaffoldNav = nsnWas; }
         }
         if (st.cap && cy() == st.y - 1) {
             // the loose block on top of the column
@@ -883,6 +950,25 @@ abstract class Moves extends BuildState {
     private byte[] tMove;
     private int tStep;
 
+    static final boolean MINE_FIX = Sw.env("MCB_MINEFIX") != null;
+    static final boolean CLIMB_SWEEP = Sw.env("MCB_CLIMBSWEEP") != null;
+    /** CLIMB_SWEEP acts with a finite supply only unless MCB_CLIMBSWEEP_DEPOT=1 (dev130: 1.7 % fewer ticks, but efc7fd3c lost at one site) */
+    static final boolean CLIMB_SWEEP_DEPOT = System.getenv("MCB_CLIMBSWEEP_DEPOT") != null;
+    public long climbSwept, climbSweeps;
+    /** Cells a sweep must leave alone (the rest of the way being climbed). */
+    final IntOpenHashSet sweepAvoid = new IntOpenHashSet();
+    boolean climbSweeping;
+    void climbSweepAt(int[] path, int i, int n) {
+        sweepAvoid.clear();
+        for (int k = i; k < n; k++) for (int dy = -1; dy <= 2; dy++) { int px = path[k * 3], py = path[k * 3 + 1] + dy, pz = path[k * 3 + 2]; if (g.in(px, py, pz)) sweepAvoid.add(g.idx(px, py, pz)); }
+        for (int yy = g.y0; yy < g.y0 + g.ny; yy++) if (g.in(cx(), yy, cz())) sweepAvoid.add(g.idx(cx(), yy, cz()));
+        long p0 = placed - scaffoldPlaced;
+        climbSweeping = true;
+        try { climbSweep(); } finally { climbSweeping = false; sweepAvoid.clear(); }
+        climbSweeps++; climbSwept += (placed - scaffoldPlaced) - p0;
+    }
+    void climbSweep() { }   // (Builder)
+
     boolean travelImpl() {
         int n = nav.length;
         // nav's arrays are reused by later searches: copy the route
@@ -905,6 +991,8 @@ abstract class Moves extends BuildState {
                 int x = path[i * 3], y = path[i * 3 + 1] - 1, z = path[i * 3 + 2];
                 boolean pOk = pillar(x, y, z);
                 if (pOk) rope.add(new int[] {Nav.PILLAR, x, y, z, x, y + 1, z, g.idx(x, y, z)});
+                // CLIMB_SWEEP (climb experiment): on each level of the climb, what can be placed from there goes now
+                if (pOk && CLIMB_SWEEP && !restocking && (finiteSupply() || CLIMB_SWEEP_DEPOT)) climbSweepAt(path, i, n);
                 if (!pOk && STALE_CHECK && !depot && count(scaffoldItem) == 0) checkScaffold();
                 if (!pOk) return fail("pillar at " + rel(x, y, z) + " have=" + count(scaffoldItem) + " cell=" + StateInfo.name(g.get(x, y, z)) + " below=" + StateInfo.name(g.get(x, y - 1, z)));
                 i++;
@@ -929,7 +1017,9 @@ abstract class Moves extends BuildState {
             } else if (m == Nav.MINE && path[i * 3] == path[i * 3 - 3] && path[i * 3 + 2] == path[i * 3 - 1]) {
                 // straight down: break the block underfoot and fall
                 int x = path[i * 3 - 3], y = path[i * 3 - 2], z = path[i * 3 - 1];
-                if (g.stand16(x, y, z) > 0 && !g.passable(x, y, z)) y++;   // standing on something low in the own cell: that is what goes (on a post below: the post)
+                if (g.stand16(x, y, z) > 0 && (!g.passable(x, y, z) || (MINE_FIX && g.get(x, y, z) != 0))) y++;   // standing on something low in the own cell: that is what goes (on a post below: the post)
+                // (MINE_FIX, climb experiment: also when that something is passable - scaffolding in the own cell - else the
+                // block below, air, is "mined" and the bot stays put: livelock seen on a35bd500 for 160k ticks)
                 int w = g.get(x, y - 1, z);
                 if (!centre(x, y - (g.stand16(x, y - 1, z) > 0 ? 1 : 0), z)) return fail("centre before mining down at " + rel(x, y, z));
                 int onTop = g.get(x, y, z);

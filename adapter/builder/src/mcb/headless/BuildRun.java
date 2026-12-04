@@ -55,6 +55,8 @@ public final class BuildRun {
     public static int looseSupply = -1, scaffoldingSupply = -1;
     /** (cheat ladder) Called with the bot's client and the site once the bot has joined, before it starts. */
     public static java.util.function.BiConsumer<BotClient, Site> onStart;
+    /** (climb experiment) the builder of the run in progress, for the runner's drop accounting */
+    public static Builder current;
 
     /** The rules oracle every run in this process shares (its tables are filled as items come up). */
     public static mcb.env.ServerOracle oracle(Env env) {
@@ -101,6 +103,7 @@ public final class BuildRun {
         Grid grid = new Grid(ox, site.oy, oz, target.sx, target.sy, target.sz, target.ids, marginX, depotDepth, 6, top, ground);
         long tSetup = System.currentTimeMillis() - t0;
         Builder b = new Builder(client, grid, site, oracle);
+        current = b;
         b.maxTicks = tickLimit;
         b.wallLimitMs = wallLimitMs;
         b.verbose = verbose || System.getenv("MCB_VERBOSE") != null;

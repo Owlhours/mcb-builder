@@ -8,6 +8,7 @@ import java.util.Map;
  * restores the 7dc6b91 defaults for all of them (every new switch off, TAKE_BACK on). MCB_EG_HOPE stays off: it cost
  * passes on large builds. The scaffold experiment (2026-12-03) adds ANYFACE, ANYNEAR, FASTTOWER, WINGS and STILT;
  * ANYLAST and RECYCLE stay off.
+ * The climb experiment (2026-12-03) adds ROPESTAY, SAFEUNDO, CLIMBSWEEP and MINEFIX; ROPESEAL and COLREUSE stay off.
  */
 public final class Sw {
     private Sw() { }
@@ -19,7 +20,11 @@ public final class Sw {
         Map.entry("MCB_STEPOFF", "1"),
         // scaffold experiment 2026-12-03 (/work/REPORT.md): no sight requirement + four scaffolding behaviours
         Map.entry("MCB_ANYFACE", "1"), Map.entry("MCB_ANYNEAR", "1"), Map.entry("MCB_FASTTOWER", "1"),
-        Map.entry("MCB_WINGS", "1"), Map.entry("MCB_STILT", "1"));
+        Map.entry("MCB_WINGS", "1"), Map.entry("MCB_STILT", "1"),
+        // climb experiment 2026-12-03 (/work/REPORT.md): keep the rope between nearby stands, safe hung-bridge undo,
+        // place from pillar tops mid-climb, no mining down through air; ROPESTAY/CLIMBSWEEP act only on finite supply
+        Map.entry("MCB_ROPESTAY", "1"), Map.entry("MCB_SAFEUNDO", "1"), Map.entry("MCB_CLIMBSWEEP", "1"),
+        Map.entry("MCB_MINEFIX", "1"));
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {

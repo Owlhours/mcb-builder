@@ -27,8 +27,15 @@ abstract class Stances extends Placing {
     static final boolean FLOAT_CAREFUL = System.getenv("MCB_FLOAT_CAREFUL") != null;
     private int nFloating;
 
+    static final boolean COL_REUSE = Sw.env("MCB_COLREUSE") != null;
+    static final int COL_REUSE_TRIES = Integer.parseInt(System.getenv().getOrDefault("MCB_COLREUSE_TRIES", "4"));
+    final int[][] colCand = new int[48][];
+    int nCand;
+    public long colReused;
+
     Stance planStance(int x, int y, int z, Spec sp, boolean breaking) {
         plans++;
+        nCand = 0;
         nFloating = 0;
         dbgStand = dbgClick = dbgNav = dbgPillar = dbgPillarClick = dbgUnsafe = 0;
         Stance best = null;
@@ -152,6 +159,7 @@ abstract class Stances extends Placing {
                         dbgPillarClick++;
                         // (clean-up: a new column only where its foot can be walked away from afterwards)
                         if (breaking && goingAway != null && !safeAfterRemoval(qx, base + 1, qz)) { dbgUnsafe++; continue; }
+                        if (COL_REUSE) { if (nCand < colCand.length) colCand[nCand++] = new int[] {qx, qz, top, base, tw ? 1 : 0, cap ? 1 : 0, lean, nCand}; continue; }
                         towersOff = !tw && !cap;
                         nav.extraEffort = 400 * (top - base);
                         boolean reach2;
@@ -160,10 +168,33 @@ abstract class Stances extends Placing {
                         Stance s = new Stance();
                         s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base;
                         nPillarStance++;
+                        if (CLIMB_LOG) log("COLSTANCE for " + rel(x, y, z) + " at " + rel(qx, top + 1, qz) + " col=" + (top - base) + (tw ? " tower" : cap ? " cap" : " loose") + " stand/click/nav=" + dbgStand + "/" + dbgClick + "/" + dbgNav + " rope=" + rope.size());
                         return s;
                     }
                     floating[nFloating % floating.length] = new int[] {qx, top, qz};
                     nFloating++;
+                }
+            }
+            // COL_REUSE (climb experiment, MCB_COLREUSE): of the columns that would do, the one that needs the fewest new
+            // pieces first (an existing column to climb or to grow beats a new one beside it), nearest to the cell next
+            if (COL_REUSE && nCand > 0) {
+                int[][] cs = java.util.Arrays.copyOf(colCand, nCand);
+                java.util.Arrays.sort(cs, (a, b) -> a[2] - a[3] != b[2] - b[3] ? (a[2] - a[3]) - (b[2] - b[3]) : a[7] - b[7]);
+                for (int k = 0; k < cs.length && k < COL_REUSE_TRIES; k++) {
+                    int[] q = cs[k];
+                    int qx = q[0], qz = q[1], top = q[2], base = q[3];
+                    boolean tw = q[4] == 1, cap = q[5] == 1;
+                    towersOff = !tw && !cap;
+                    nav.extraEffort = 400 * (top - base);
+                    boolean reach2;
+                    try { reach2 = cap ? routePlan(qx, top, qz, 20000) : routePlan(qx, top + 1, qz, 20000); } finally { towersOff = false; nav.extraEffort = 0; }
+                    if (!reach2) continue;
+                    Stance s = new Stance();
+                    s.x = qx; s.y = top + 1; s.z = qz; s.lean = q[6]; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base;
+                    nPillarStance++;
+                    if (q[7] != 0) colReused++;
+                    if (CLIMB_LOG) log("COLSTANCE(reuse) for " + rel(x, y, z) + " at " + rel(qx, top + 1, qz) + " col=" + (top - base) + (tw ? " tower" : cap ? " cap" : " loose") + " rank=" + q[7] + " of " + nCand);
+                    return s;
                 }
             }
             // 4. nothing near by to stand a column on (the tip of a steep roof ...): a loose block hung in the air beside

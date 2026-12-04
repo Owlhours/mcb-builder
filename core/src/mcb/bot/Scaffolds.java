@@ -58,6 +58,7 @@ abstract class Scaffolds extends Stances {
         nav.mine = keep;
         g.cur[i] = old;
         if (found < 0) return false;
+        if (climbSweeping) return true;   // (CLIMB_SWEEP: not in the middle of a climb - the cell waits)
         rescuing = true;
         try {
             if (verbose) log("column at " + rel(g.xOf(found), g.yOf(found), g.zOf(found)) + " would be closed in by " + rel(x, y, z) + ": taking it down first");
@@ -109,7 +110,7 @@ abstract class Scaffolds extends Stances {
             }
             if (!there) {
                 nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
-                there = nav.search(cx(), cy(), cz(), e[4], e[5], e[6], 3000, null) && travel();
+                there = nav.search(cx(), cy(), cz(), e[4], e[5], e[6], ROPE_STAY && ropeStays > 0 ? ROPE_STAY_BACK_N : 3000, null) && travel();
                 // HUNG_BACK (revision "hungtower"): in the clean-up of a build behind its pace the walk back to the top of the
                 // bot's own way failed - it dropped off it, or what it stood on went. Instead of giving the whole way up
                 // (it would hang there for the clean-up to re-scaffold for), the bot climbs back to it.
@@ -135,6 +136,11 @@ abstract class Scaffolds extends Stances {
                         var eye = c.eye();
                         ok = findBreak(bx, by, bz, eye.x, eye.y, eye.z, click) && breakBlock(bx, by, bz, click.ax, click.ay, click.az, 80);
                     }
+                    // SAFE_UNDO (climb experiment): the way back was built over and the piece hangs high over the ground, with
+                    // more of the rope still to come: from another stand beside it (often the very cell just built), not by
+                    // breaking it under the feet and falling to the ground with the older pillar left standing
+                    if (!ok && SAFE_UNDO && scaffold.contains(cell) && cx() == bx && cy() == by + 1 && cz() == bz && c.onGround()
+                            && rope.size() > 1 && airBelow(bx, by, bz) > 3) { ok = undoFromBeside(bx, by, bz); if (ok) safeUndos++; else safeUndoFails++; }
                     // the way back was built over: take the piece away from under the feet instead
                     if (!ok && scaffold.contains(cell) && cx() == bx && cy() == by + 1 && cz() == bz && c.onGround()) {
                         // NO_STRAND: not the bridge end under its own feet when that drops the bot where it has no way back; the
@@ -175,11 +181,46 @@ abstract class Scaffolds extends Stances {
                 if (ok) stepOffs++;
                 if (verbose) log("rope: step off to take down " + rel(bx, by, bz) + ": " + ok + " now at " + rel(cx(), cy(), cz()));
             }
-            if (!ok && scaffold.contains(cell)) { if (verbose) log("rope: could not take down " + rel(bx, by, bz) + " kind=" + e[0] + " pieces=" + rope.size() + " there=" + there); break; }
+            if (!ok && scaffold.contains(cell)) { if (verbose) log("rope: could not take down " + rel(bx, by, bz) + " kind=" + e[0] + " pieces=" + rope.size() + " there=" + there + " end=" + rel(e[4], e[5], e[6]) + " navExpanded=" + nav.expanded + " exhausted=" + nav.exhausted + (CLIMB_LOG ? around(e[4], e[5], e[6]) : "")); break; }
             ropeUndone++;
             rope.remove(rope.size() - 1);
         }
         if (!rope.isEmpty()) { ropeOrphaned += rope.size(); rope.clear(); }   // could not be undone now: the final clean-up gets them
+    }
+
+    String around(int x, int y, int z) {
+        StringBuilder sb = new StringBuilder(" around(stand16 dy=-1..2; x-1..x+1, z-1..z+1):");
+        for (int dy = -1; dy <= 2; dy++) { sb.append(" y").append(dy).append(':'); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) sb.append(g.stand16(x + dx, y + dy, z + dz)).append(g.passable(x + dx, y + dy, z + dz) ? "" : "#").append(','); }
+        return sb.toString();
+    }
+    static final boolean SAFE_UNDO = Sw.env("MCB_SAFEUNDO") != null;
+    public long safeUndos, safeUndoFails;
+    int airBelow(int x, int y, int z) { int d = 0; for (int yy = y - 1; yy >= g.y0 && g.passable(x, yy, z) && d < 64; yy--) d++; return d; }
+    /** SAFE_UNDO: walks (no temporary blocks) to a stand next to the piece at (bx,by,bz) and breaks it from there. */
+    boolean undoFromBeside(int bx, int by, int bz) {
+        int pieceIdx = g.idx(bx, by, bz);
+        for (int dyy : new int[] {1, 2, 0}) for (int[] o : RING) {
+            if (Math.abs(o[0]) > 1 || Math.abs(o[1]) > 1 || (o[0] == 0 && o[1] == 0)) continue;
+            int nx = bx + o[0], ny = by + dyy, nz = bz + o[1];
+            if (!g.in(nx, ny, nz) || g.stand16(nx, ny, nz) < 0) continue;
+            if (g.in(nx, ny - 1, nz) && g.idx(nx, ny - 1, nz) == pieceIdx) continue;
+            nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
+            boolean on = nav.towersOn; nav.towersOn = false;
+            boolean found;
+            try { found = nav.search(cx(), cy(), cz(), nx, ny, nz, 400, null); } finally { nav.towersOn = on; }
+            if (CLIMB_LOG) log("SAFEUNDO try " + rel(nx, ny, nz) + " found=" + found + " expanded=" + nav.expanded);
+            if (!found) continue;
+            // the way must not lead over the piece itself
+            boolean over = false;
+            for (int k = 1; k < nav.length && !over; k++) over = nav.path[3 * k] == bx && nav.path[3 * k + 2] == bz && nav.path[3 * k + 1] == by + 1;
+            if (over || !travel()) continue;
+            settle();
+            var eye = c.eye();
+            if (findBreak(bx, by, bz, eye.x, eye.y, eye.z, click) && breakBlock(bx, by, bz, click.ax, click.ay, click.az, 80)) return true;
+            if (CLIMB_LOG) log("SAFEUNDO break failed from " + rel(cx(), cy(), cz()));
+        }
+        if (CLIMB_LOG) { StringBuilder sb = new StringBuilder("SAFEUNDO none for " + rel(bx, by, bz) + ":"); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) for (int dy = 0; dy <= 2; dy++) sb.append(' ').append(dx).append(',').append(dy).append(',').append(dz).append('=').append(g.stand16(bx + dx, by + dy, bz + dz)); log(sb.toString()); }
+        return false;
     }
 
     /** HUNG_BACK (revision "hungtower", taken 2026-11-20 on the owner's direction; off with MCB_NO_HUNG): the way back to the

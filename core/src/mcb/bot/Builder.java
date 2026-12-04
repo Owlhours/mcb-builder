@@ -76,7 +76,7 @@ public final class Builder extends Supplies {
     }
 
     /** (scaffold experiment) counters for the run's row. */
-    @Override String scafExtra() { return "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ","; }
+    @Override String scafExtra() { return "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ","; }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -978,6 +978,8 @@ public final class Builder extends Supplies {
                 int i = cells[j], x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
                 if (Math.abs(x - bx) > 4 || Math.abs(z - bz) > 4 || y > by + 5 || y < by - 4) continue;
                 if (!needs(i) || g.cur[i] != 0 || bodyIn(x, y, z)) continue;
+                if (climbSweeping && sweepAvoid.contains(i)) continue;
+                if (ROPE_SEAL && !rope.isEmpty() && onRopeTop(i)) continue;
                 if (!lateToo && isLate(i)) continue;
                 if (WEB_LATE && !websToo && isCobweb(g.tgt[i])) continue;
                 if (mendOnly && !brokenOut.contains(i)) continue;
@@ -1022,6 +1024,7 @@ public final class Builder extends Supplies {
             // nearest first, from wherever the last one left the bot (height counts double: every level is a climb)
             int[] cells = deferred.toIntArray();
             boolean[] done = new boolean[cells.length];
+            egCellsNow = cells; egDoneNow = done;
             // OFF_STOCK_B (candidate "offstock", part b): the cells whose block the bot holds come first, nearest first as ever; a
             // cell of a kind it does not hold (which means a trip) is taken only when no cell is left that the load in hand serves
             boolean offs = Supplies.OFF_STOCK_B && mainDone;
@@ -1078,10 +1081,19 @@ public final class Builder extends Supplies {
                 if (r != DEFER) deferred.remove(cell);
             }
         } finally {
+            egCellsNow = null; egDoneNow = null;
             acceptTraps = false;
             if (mainDone && egRoundTries > 0) { egRounds++; if (egRoundPlaced == 0) egRoundsEmpty++; }
             egRoundTries = 0; egRoundPlaced = 0;
         }
+    }
+
+    int[] egCellsNow; boolean[] egDoneNow;
+    /** CLIMB_SWEEP: from a level of a climb - in the main pass what sweepHere places, after it the put-off cells of the pass */
+    @Override void climbSweep() {
+        if (!c.onGround()) settle();
+        if (!mainDone) { sweepHere(); return; }
+        if (egCellsNow != null && !cleaning) egSweep(egCellsNow, egDoneNow, acceptTraps);
     }
 
     // ---- (endgame experiment) counters of the passes over put-off cells after the main programme; read only
@@ -1112,6 +1124,7 @@ public final class Builder extends Supplies {
             + ";cleans=" + egCleanCalls + ";tClean=" + egCleanTicks + ";sClean=" + egCleanScaf + ";tClean1=" + egClean1T + ";sClean1=" + egClean1S + ";stand1=" + egClean1St + ";standRest=" + egCleanRestSt + ";cleanEmpty=" + egCleanEmpty + ";scafMain=" + scaffoldAtMain + ";scafPost=" + (scaffoldPlaced - egScafAtMain) + ";repairT=" + repairTicks + ";why=" + w + ";sf2=" + sf2Skips + ";swept=" + egSwept + ";kept=" + ropeKept + ";hope=" + hopeSkipped + ";hopeLast=" + hopeLast + ";stepoff=" + stepOffs + "/" + stepOffTries + "/" + stepOffFalls + ";st=" + egStageStr();
     }
     long egScafAtMain;
+    @Override long egScafAtMain0() { return egScafAtMain; }
     /** per stage: ticks, ticks of stages that placed no cell and left no fewer pieces standing, count, useless count */
     final java.util.TreeMap<String, long[]> egStage = new java.util.TreeMap<>();
     String egStageStr() { StringBuilder b = new StringBuilder(); egStage.forEach((k, a) -> b.append(k).append(':').append(a[0]).append('/').append(a[1]).append('/').append(a[2]).append('/').append(a[3]).append(',')); return b.toString(); }
@@ -1495,6 +1508,9 @@ public final class Builder extends Supplies {
             }
             else { skip(i, "occupied by another block"); return SKIP; }
         }
+        // ROPE_SEAL (with ROPE_STAY; on with MCB_ROPESEAL=1): the cell is where the top of the bot's own rope is
+        // stood on (or the head room over it) - built, it seals the rope in under the build: the rope comes down first
+        if (ROPE_SEAL && !rope.isEmpty() && onRopeTop(i)) { ropeSeals++; undoRope(); }
         int looseNow = LOOSE_ALL ? looseCarried() : count(scaffoldItem);
         if (looseNow < 12 && !stranded && !looseInStock()) askLow();
         if (count(sp.item) == 0 || (looseNow < 12 && !stranded && looseInStock())) {
@@ -1633,7 +1649,9 @@ public final class Builder extends Supplies {
                 deferWhy = sealRefused ? "would shut the bot in" : dbgClick + dbgPillarClick == 0 ? "no face to click from anywhere" : "no way to a spot";
                 return DEFER;
             }
-            if (!goTo(st)) { replans++; badStand.add(g.idx(st.x, st.y, st.z)); deferWhy = "could not get to the spot"; continue; }
+            boolean gone = !goTo(st);
+            if (CLIMB_SWEEP && (finiteSupply() || CLIMB_SWEEP_DEPOT) && matches(g.get(x, y, z), t)) { badStand.clear(); endLean(); return PLACED; }   // (placed on the way up)
+            if (gone) { replans++; badStand.add(g.idx(st.x, st.y, st.z)); deferWhy = "could not get to the spot"; continue; }
             if (bodyIn(x, y, z)) { if (selfPlace(x, y, z, t, sp)) { badStand.clear(); return PLACED; } }
             else if (placeFromHere(x, y, z, t, sp)) { badStand.clear(); endLean(); return PLACED; }
             endLean();

@@ -152,12 +152,13 @@ abstract class BuildState extends Body {
     String activity = "place";
     String enter(String a) { String old = activity; activity = a; return old; }
     /** (scaffold experiment) counters of the scaffold behaviours, "name:n," each (for the run's row). */
-    public String scafCounters() { return "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra(); }
+    public String scafCounters() { return "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra() + climbStats(); }
     String scafExtra() { return ""; }   // (overridden in Builder)
 
     @Override public void tick() {
         super.tick();
         tickUse.merge(activity, 1L, Long::sum);
+        climbTick();
         if (Cheat.ANY && Cheat.freeActivity(activity)) { freed++; if (Cheat.FREE_UP && (activity.equals("pillar") || activity.equals("bridge") || activity.equals("tower"))) freedUp++; else freedDown++; }
         if (!restocking && c.screenOpen() && !inventoryOpenByMe) {
             // a click opened some block's screen (a chest, a hopper ...): close it again, or the bot stands frozen
@@ -248,6 +249,82 @@ abstract class BuildState extends Body {
         churnBy.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue(), a.getValue())).limit(14).forEach(e -> sb.append(e.getKey()).append(':').append(e.getValue()).append(','));
         sb.append(";ud=");
         churnUd.forEach((k, v) -> sb.append(k).append(':').append(v).append(','));
+        return sb.toString();
+    }
+
+
+    // (climb experiment, diagnostics only) where the climbing goes. Ascent per activity; climb episodes found with a
+    // 1-block hysteresis (trough -> peak); per climb of 2+ blocks: target cells placed from trough to the next drop,
+    // and whether a climb within 3 columns reached about the same height before (a re-climb); step-ups = landings on
+    // ground exactly one block higher than the last landing, while not on a temporary column.
+    public final java.util.TreeMap<String, Double> ascBy = new java.util.TreeMap<>();
+    double clLastY = Double.NaN, clMin, clMax; boolean clUp = true; long clCells0; int clMaxX, clMaxZ; String clAct = "";
+    int clLandY = Integer.MIN_VALUE; double clAscEg, clAsc, clRe, clReMax;
+    public long clStepUps, clStepUpsTravel;
+    String clLastAct = "";
+    static final boolean CLIMB_LOG = System.getenv("MCB_CLIMBLOG") != null;
+    final long[] clN = new long[5]; final double[] clM = new double[5]; final long[] clGainN = new long[4]; final double[] clGainM = new double[4];
+    final it.unimi.dsi.fastutil.ints.IntArrayList clPeaks = new it.unimi.dsi.fastutil.ints.IntArrayList();
+    final java.util.TreeMap<String, Double> clByAct = new java.util.TreeMap<>();
+    long egScafAtMainC() { return mainDone ? egScafAtMain0() : scaffoldPlaced; }
+    long egScafAtMain0() { return 0; }
+    long tgtPlaced() { return placed - scaffoldPlaced; }
+    void climbTick() {
+        double y = c.y();
+        if (Double.isNaN(clLastY)) { clLastY = y; clMin = clMax = y; clCells0 = tgtPlaced(); return; }
+        if (CLIMB_LOG && !activity.equals(clLastAct)) { System.out.println("[t" + ticks + "] ACT " + clLastAct + " -> " + activity + " @" + rel(cx(), cy(), cz()) + " tgt=" + tgtPlaced() + " temp=" + scaffold.size() + " rope=" + rope.size()); clLastAct = activity; }
+        if (CLIMB_LOG && ticks % 20000 == 0) {
+            int inRope = 0, scafK = 0, looseK = 0, inBox = 0, high = 0;
+            it.unimi.dsi.fastutil.ints.IntOpenHashSet rp = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+            for (int[] e : rope) rp.add(e[7]);
+            for (var it = scaffold.iterator(); it.hasNext(); ) { int si = it.nextInt(); if (rp.contains(si)) inRope++; if (StateInfo.scaffolding[g.cur[si]]) scafK++; else looseK++; if (g.inBox(g.xOf(si), g.yOf(si), g.zOf(si))) inBox++; if (g.yOf(si) - g.oy > 8) high++; }
+            System.out.println("[t" + ticks + "] TEMPS standing=" + scaffold.size() + " rope=" + inRope + " scaffolding=" + scafK + " loose=" + looseK + " inBox=" + inBox + " above8=" + high + " carriedLoose=" + count(scaffoldItem) + " tgt=" + tgtPlaced());
+        }
+        double dy = y - clLastY;
+        if (dy > 1e-6) { clAsc += dy; ascBy.merge(activity, dy, Double::sum); if (mainDone) clAscEg += dy; }
+        clLastY = y;
+        if (c.onGround()) {
+            int fy = cy();
+            if (clLandY != Integer.MIN_VALUE && fy == clLandY + 1 && !g.isTower(cx(), fy - 1, cz()) && !(g.in(cx(), fy - 1, cz()) && scaffold.contains(g.idx(cx(), fy - 1, cz())))) { clStepUps++; if (activity.equals("travel")) clStepUpsTravel++; }
+            clLandY = fy;
+        }
+        if (clUp) {
+            if (y > clMax) { clMax = y; clMaxX = cx(); clMaxZ = cz(); clAct = activity; }
+            if (y <= clMax - 1.0) {
+                double gain = clMax - clMin;
+                if (gain >= 1.5) {
+                    long cells = tgtPlaced() - clCells0;
+                    int b = cells == 0 ? 0 : cells <= 2 ? 1 : cells <= 8 ? 2 : cells <= 32 ? 3 : 4;
+                    clN[b]++; clM[b] += gain;
+                    int gb = gain < 4 ? 0 : gain < 8 ? 1 : gain < 16 ? 2 : 3;
+                    clGainN[gb]++; clGainM[gb] += gain;
+                    clByAct.merge(clAct, gain, Double::sum);
+                    int py = (int) Math.floor(clMax + 1e-4), base = (int) Math.floor(clMin + 1e-4);
+                    boolean re = false;
+                    for (int k = clPeaks.size() - 3, n = 0; k >= 0 && n < 400 && !re; k -= 3, n++)
+                        if (Math.abs(clPeaks.getInt(k) - clMaxX) <= 3 && Math.abs(clPeaks.getInt(k + 2) - clMaxZ) <= 3 && clPeaks.getInt(k + 1) >= py - 1) re = true;
+                    if (re) clRe += gain;
+                    clPeaks.add(clMaxX); clPeaks.add(py); clPeaks.add(clMaxZ);
+                    if (CLIMB_LOG) System.out.println("[t" + ticks + "] CLIMB " + rel(clMaxX, base, clMaxZ) + " -> y" + (py - g.oy) + " gain=" + String.format("%.1f", gain) + " cells=" + cells + " act=" + clAct + (re ? " RE" : "") + " now=" + rel(cx(), cy(), cz()) + " activity=" + activity);
+                }
+                clUp = false; clMin = y;
+            }
+        } else {
+            if (y < clMin) clMin = y;
+            if (y >= clMin + 1.0) { clUp = true; clMax = y; clMaxX = cx(); clMaxZ = cz(); clAct = activity; clCells0 = tgtPlaced(); }
+        }
+    }
+    public String climbStats() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("ascent:%.0f,stepUps:%d,stepUpsTravel:%d,reclimbM:%.0f,", clAsc, clStepUps, clStepUpsTravel, clRe));
+        String[] cb = {"c0", "c1_2", "c3_8", "c9_32", "c33p"};
+        for (int k = 0; k < 5; k++) sb.append("climbs_").append(cb[k]).append(':').append(clN[k]).append('/').append(String.format("%.0f", clM[k])).append(',');
+        String[] gb = {"g2_3", "g4_7", "g8_15", "g16p"};
+        for (int k = 0; k < 4; k++) sb.append("climbs_").append(gb[k]).append(':').append(clGainN[k]).append('/').append(String.format("%.0f", clGainM[k])).append(',');
+        sb.append(String.format("ascEg:%.0f,putOffMain:%d,mainTicks:%d,tempAtMain:%d,tempPlaced:%d,", clAscEg, putOffAtMain, mainTicksAt, egScafAtMainC(), scaffoldPlaced));
+        deferReasons.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(5).forEach(e -> sb.append("defer_").append(e.getKey().replaceAll("[^A-Za-z0-9]+", "_")).append(':').append(e.getValue()).append(','));
+        ascBy.forEach((k, v) -> sb.append("asc_").append(k.replace(' ', '_')).append(':').append(String.format("%.0f", v)).append(','));
+        clByAct.forEach((k, v) -> sb.append("peakAct_").append(k.replace(' ', '_')).append(':').append(String.format("%.0f", v)).append(','));
         return sb.toString();
     }
 
