@@ -28,7 +28,9 @@ public final class Sw {
         // bridging experiment 2026-12-04 (/work/REPORT.md): build hanging cells outward from structure
         Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"),
         // microint 2026-12-04 (/work/REPORT.md): client-only fall guard for hanging walkway pieces
-        Map.entry("MCB_HANGGUARD", "1"));
+        Map.entry("MCB_HANGGUARD", "1"),
+        // owner 2026-12-04: gap jumps on by default (gaps worker: client env x0.958 ticks, fewer deaths; depot neutral)
+        Map.entry("MCB_GAP", "1"));
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
