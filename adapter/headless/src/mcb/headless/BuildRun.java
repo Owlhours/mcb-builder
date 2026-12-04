@@ -18,6 +18,8 @@ public final class BuildRun {
     /** 48 hours of game time at 20 ticks per second. */
     public static final long TICK_LIMIT = 48L * 3600 * 20;
 
+    /** (scaffold experiment) ticks per activity + counters of the last run. */
+    public static String lastActs = "";
     public static final class Outcome {
         public Judge.Result judge;
         /** The judge's decoration count (report only: Judge.decoration); null where the build did not run. */
@@ -101,7 +103,7 @@ public final class BuildRun {
         Builder b = new Builder(client, grid, site, oracle);
         b.maxTicks = tickLimit;
         b.wallLimitMs = wallLimitMs;
-        b.verbose = verbose;
+        b.verbose = verbose || System.getenv("MCB_VERBOSE") != null;
         try {
             b.run();
         } catch (RuntimeException e) {
@@ -115,7 +117,10 @@ public final class BuildRun {
         out.metrics = b.metrics();
         out.ticks = b.ticks; out.placed = b.placed; out.broken = b.broken; out.skipped = b.skippedCells; out.trips = b.trips;
         out.scaffoldLeft = b.scaffoldLeft(); out.scaffoldPlaced = b.scaffoldPlaced; out.replans = b.replans;
+        if (System.getenv("MCB_MTRACE") != null) System.err.println("BRK " + b.BREAK_LOG + " placed=" + b.placed + " broken=" + b.broken + " misplaced=" + b.misplaced + " failedClicks=" + b.failedClicks);
         out.ladder = new long[] { b.scaffoldRemoved, b.looseOut, b.freed, b.freedUp, b.freedDown, b.scaffoldPeak };
+        // (scaffold experiment) ticks per activity and the new behaviours' counters, for the row's last column
+        { StringBuilder sb = new StringBuilder(); for (var e : b.tickUse.entrySet()) sb.append(e.getKey().replace(' ', '_').replace(':', '_')).append(':').append(e.getValue()).append(','); sb.append(b.scafCounters()); lastActs = sb.toString(); }
         out.navStats += " busy[" + env.busyReport() + "] ticks full/idle=" + env.fullTicks + "/" + env.idleTicks + " hopperSkip/scans=" + env.hopperSkipTicks + "/" + env.hopperScans + " loadedChunks=" + env.level.getChunkSource().getLoadedChunksCount() + " entities=" + com.google.common.collect.Iterables.size(env.level.getAllEntities());
         for (int i = 0; i < 5; i++) env.tickServer();
         char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));

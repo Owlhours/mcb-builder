@@ -67,7 +67,9 @@ abstract class BuildState extends Body {
         // WALK_WAY (Rust `wing_on`, nav.rs): the search's scaffold rule is tested in Nav; the rest in the Rust order, with
         // behindPace() last (it latches). (Rust's `!probe`, `!no_wings` and ckpt::armed have no Java counterpart:
         // there are no probe searches, and no_wings is only ever set by the `walkdown` part, which is left out.)
-        this.nav.wingGate = () -> haveTower && !noScaffoldNav && !towersOff && !cleaning && !mainDone && WALK_WAY && behindPace();
+        this.nav.wingGate = () -> haveTower && !noScaffoldNav && !towersOff && !cleaning && !mainDone && WALK_WAY && (WINGS || behindPace());
+        this.nav.stiltGate = () -> STILT && count(scaffoldItem) > 0;
+        this.nav.freeStilts = STILT;
         this.skipped = new BitSet(g.cur.length);
         this.scaffoldInColumn = new int[g.nx * g.nz];
         this.columnTop = new short[g.nx * g.nz];
@@ -149,6 +151,9 @@ abstract class BuildState extends Body {
     public final TreeMap<String, Long> tickUse = new TreeMap<>();
     String activity = "place";
     String enter(String a) { String old = activity; activity = a; return old; }
+    /** (scaffold experiment) counters of the scaffold behaviours, "name:n," each (for the run's row). */
+    public String scafCounters() { return "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra(); }
+    String scafExtra() { return ""; }   // (overridden in Builder)
 
     @Override public void tick() {
         super.tick();
@@ -681,6 +686,11 @@ abstract class BuildState extends Body {
      *  (Grid.hangFloor), and the clean-up leaves hanging pieces to the last, tries each once and does not wait out a column
      *  whose top stays up (Scaffolds). Only the first round: Rust `walkdown` (wing_recs, wings_down) is left out. */
     static final boolean WALK_WAY = System.getenv("MCB_NO_WALKWAY") == null;
+    /** WINGS (MCB_WINGS=1; scaffold experiment): walkway moves in every build's main pass, not only one behind its pace. */
+    static final boolean WINGS = Sw.env("MCB_WINGS") != null;
+    /** STILT (MCB_STILT=1; scaffold experiment): see Nav.STILT; also a block of the build under a walkway piece resets the count. */
+    static final boolean STILT = Sw.env("MCB_STILT") != null;
+    public long nStilts, stiltFails;
     /** WALK_WAY: pieces put out sideways from a column's top (Rust n_wings; not in the result file, as in Rust). */
     public long nWings;
     /** WALK_WAY: a piece of a walkway was left hanging for the clean-up (Rust wings_hang). */

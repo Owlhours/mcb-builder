@@ -387,6 +387,19 @@ public class Body {
     private static final double[][] FREE = {{0, 0}, {0.3, 0.3}, {-0.3, 0.3}, {0.3, -0.3}, {-0.3, -0.3}, {0.42, 0}, {-0.42, 0}, {0, 0.42}, {0, -0.42}};
     private static final double[][] QUAD = {{0.25, 0.25}, {-0.25, 0.25}, {0.25, -0.25}, {-0.25, -0.25}, {0.4, 0.4}, {-0.4, 0.4}, {0.4, -0.4}, {-0.4, -0.4}, {0.1, 0.25}, {-0.1, 0.25}, {0.1, -0.25}, {-0.1, -0.25}};
     public double reach = Cheat.REACH ? 8.0 : 4.5;
+    /** ANYFACE (MCB_ANYFACE=1; scaffold experiment 2026-12-03): the server checks reach to the clicked block, never that
+     *  the clicked face can be seen (ServerGamePacketListenerImpl.handleUseItemOn, ServerPlayerGameMode). Any face within
+     *  reach whose block can take the click will do - a back face, one behind a wall: the click is sent as a forced hit
+     *  (the exact block, face and point), placements and breaks alike. */
+    public static final boolean ANYFACE = Sw.env("MCB_ANYFACE") != null;
+    public long anyfaceClicks, anyfaceBreaks, anyfaceUses;
+    static final boolean BRK_STACK = System.getenv("MCB_BRKSTACK") != null;
+    int brkStacks;
+    /** ANYNEAR (MCB_ANYNEAR=1, with ANYFACE): the first aim point tried on a face is the one nearest the eye. */
+    public static final boolean ANYNEAR = ANYFACE && Sw.env("MCB_ANYNEAR") != null;
+    /** ANYLAST (MCB_ANYLAST=1, with ANYFACE): the last-resort placements too (from inside the cell, the fine search beside
+     *  it: Placing.insideClick / placeFromInside / closeAim) - no ray, no facing test, a forced hit. */
+    public static final boolean ANYLAST = ANYFACE && Sw.env("MCB_ANYLAST") != null;
     public boolean debugClick;
 
     /** GATE_PLACE (MCB_NO_GATEPLACE turns it off; see Builder.doCell0): an open fence gate goes in with the facing of
@@ -424,17 +437,21 @@ public class Body {
                 // the face of this box that looks towards the cell: plane coordinate and the rectangle (u, v) it spans
                 double plane, u0, u1, v0, v1;
                 switch (face) {
-                    case 0: plane = ny + boxes[b + 1]; if (ey >= plane - 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 2]; v1 = boxes[b + 5]; break;
-                    case 1: plane = ny + boxes[b + 4]; if (ey <= plane + 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 2]; v1 = boxes[b + 5]; break;
-                    case 2: plane = nz + boxes[b + 2]; if (ez >= plane - 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
-                    case 3: plane = nz + boxes[b + 5]; if (ez <= plane + 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
-                    case 4: plane = nx + boxes[b]; if (ex >= plane - 0.02) continue; u0 = boxes[b + 2]; u1 = boxes[b + 5]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
-                    default: plane = nx + boxes[b + 3]; if (ex <= plane + 0.02) continue; u0 = boxes[b + 2]; u1 = boxes[b + 5]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
+                    case 0: plane = ny + boxes[b + 1]; if (!ANYFACE && ey >= plane - 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 2]; v1 = boxes[b + 5]; break;
+                    case 1: plane = ny + boxes[b + 4]; if (!ANYFACE && ey <= plane + 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 2]; v1 = boxes[b + 5]; break;
+                    case 2: plane = nz + boxes[b + 2]; if (!ANYFACE && ez >= plane - 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
+                    case 3: plane = nz + boxes[b + 5]; if (!ANYFACE && ez <= plane + 0.02) continue; u0 = boxes[b]; u1 = boxes[b + 3]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
+                    case 4: plane = nx + boxes[b]; if (!ANYFACE && ex >= plane - 0.02) continue; u0 = boxes[b + 2]; u1 = boxes[b + 5]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
+                    default: plane = nx + boxes[b + 3]; if (!ANYFACE && ex <= plane + 0.02) continue; u0 = boxes[b + 2]; u1 = boxes[b + 5]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
                 }
                 if (u1 - u0 < 0.05 || v1 - v0 < 0.05) continue;
-                for (double[] o : offs) {
+                for (int oi = ANYNEAR ? -1 : 0; oi < offs.length; oi++) {
                     // offsets are given for a unit face; keep the aim point inside this (possibly smaller) rectangle
-                    double u = Math.max(u0 + 0.02, Math.min(u1 - 0.02, 0.5 + o[0])), v = Math.max(v0 + 0.02, Math.min(v1 - 0.02, 0.5 + o[1]));
+                    // (ANYFACE: first the point of the face nearest the eye - the most reach for the click)
+                    double ou, ov;
+                    if (oi < 0) { ou = face < 2 ? ex - nx : face < 4 ? ex - nx : ez - nz; ov = face < 2 ? ez - nz : ey - ny; }
+                    else { ou = 0.5 + offs[oi][0]; ov = 0.5 + offs[oi][1]; }
+                    double u = Math.max(u0 + 0.02, Math.min(u1 - 0.02, ou)), v = Math.max(v0 + 0.02, Math.min(v1 - 0.02, ov));
                     double ax, ay, az;
                     if (face < 2) { ax = nx + u; az = nz + v; ay = plane; }
                     else if (face < 4) { ax = nx + u; ay = ny + v; az = plane; }
@@ -452,8 +469,8 @@ public class Body {
                         if (st == 0 || StateInfo.loose[st] != wantCanon || !gateOk(st, want, x, y, z)) continue;
                     }
                     if (debugClick) { boolean hitAny = ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach); System.out.println("   click dbg: ray " + hitAny + " hit " + ray.hx + "," + ray.hy + "," + ray.hz + " face " + ray.face + " wanted " + nx + "," + ny + "," + nz + " face " + face); }
-                    boolean seen = ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) && ray.hx == nx && ray.hy == ny && ray.hz == nz && ray.face == face;
-                    if (seen || Cheat.SIGHT) {
+                    boolean seen = !ANYFACE && ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) && ray.hx == nx && ray.hy == ny && ray.hz == nz && ray.face == face;
+                    if (seen || Cheat.SIGHT || ANYFACE) {
                         // the table is coarse (view direction in steps): ask for this very click
                         if (table != null && !exactClick(x, y, z, want, nx, ny, nz, face, ax, ay, az, yaw, pitch, sneak)) continue;
                         out.air = false; out.forced = !seen;
@@ -464,7 +481,7 @@ public class Body {
                 }
             }
         }
-        if (StateInfo.scaffolding[want] && findScaffoldClick(x, y, z, want, ex, ey, ez, sneak, out)) { out.air = false; out.forced = false; return true; }
+        if (StateInfo.scaffolding[want] && findScaffoldClick(x, y, z, want, ex, ey, ez, sneak, out)) { out.air = false; out.forced = scafForced; scafForced = false; return true; }
         return Cheat.AIR && airClick(x, y, z, want, ex, ey, ez, sneak, out);
     }
 
@@ -499,8 +516,9 @@ public class Body {
                 double dist = Math.sqrt(dx * dx + dy * dy + dz * dz), hd = Math.sqrt(dx * dx + dz * dz);
                 if (dist > reach - 0.05 || dist < 1e-6) continue;
                 float yaw = hd < 1e-6 ? 0f : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
-                if (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != bx || ray.hy != by || ray.hz != bz || ray.face != face) continue;
+                if (!ANYFACE && (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != bx || ray.hy != by || ray.hz != bz || ray.face != face)) continue;
                 if (!exactClick(x, y, z, want, bx, by, bz, face, ax, ay, az, yaw, pitch, false)) continue;
+                scafForced = ANYFACE;
                 out.nx = bx; out.ny = by; out.nz = bz; out.face = face; out.ax = ax; out.ay = ay; out.az = az; out.yaw = yaw; out.pitch = pitch;
                 return true;
             }
@@ -509,6 +527,8 @@ public class Body {
             ray.scaffoldSolid = false;
         }
     }
+
+    private boolean scafForced;
 
     /** Would this exact click (aim point on a face of block n, view direction) put the wanted state into cell (x,y,z)? */
     protected boolean exactClick(int x, int y, int z, int want, int nx, int ny, int nz, int face, double ax, double ay, double az, float yaw, float pitch, boolean sneak) { return true; }
@@ -551,6 +571,8 @@ public class Body {
     public boolean breakBlock(int x, int y, int z, double ax, double ay, double az, int maxTicks) {
         c.note("break " + x + "," + y + "," + z);
         int before = g.get(x, y, z);
+        if (BRK_STACK && g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0 && before != 0 && mcb.build.StateInfo.block[g.tgt[g.idx(x, y, z)]] == mcb.build.StateInfo.block[before] && brkStacks++ < 40)
+            System.out.println("BRKSTACK " + mcb.build.StateInfo.name(before) + " want " + mcb.build.StateInfo.name(g.tgt[g.idx(x, y, z)]) + " " + StackWalker.getInstance().walk(st -> st.skip(1).limit(8).map(f -> f.getMethodName()).toList()));
         if (before == 0) return true;
         // (Rules.ownBlocksOnly) only cells of the build box and the bot's own temporary blocks are ever broken
         if (!mayBreak(x, y, z)) { refusedBreaks++; return false; }
@@ -559,10 +581,13 @@ public class Body {
         // NO_STAND: not the block the bot stands on, when it would come down where it has no footing (a hopper's rim, a
         // cauldron). The block stays: a temporary one for the clean-up or for a stand beside it.
         if (NO_STAND && noFootingUnder(x, y, z)) return false;
+        mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
+        if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
         c.clickAttack();
         c.holdAttack(true);
         for (int t = 0; t < maxTicks; t++) {
             lookAt(ax, ay, az);
+            if (fh != null && t > 0) c.forceHit(fh);
             tick();
             if (g.get(x, y, z) == 0) { c.holdAttack(false); broken++; if (BREAK_LOG != null && g.in(x, y, z)) { int ti = g.tgt[g.idx(x, y, z)]; BREAK_LOG.merge((ti == 0 ? "air:" : mcb.build.StateInfo.block[ti] == mcb.build.StateInfo.block[before] ? "target:" : "other:") + mcb.build.StateInfo.name(before).replaceAll("\\[.*", ""), 1, Integer::sum); } return true; }
             var hit = c.lastHit();
@@ -571,6 +596,15 @@ public class Body {
         c.holdAttack(false);
         tick();
         return g.get(x, y, z) == 0;
+    }
+
+    /** ANYFACE: the hit for breaking block (x,y,z) at aim point (ax,ay,az): the face is the side of the cell the point is
+     *  nearest to. */
+    static mcb.game.Hit forcedBreakHit(int x, int y, int z, double ax, double ay, double az) {
+        double[] d = {ay - y, y + 1 - ay, az - z, z + 1 - az, ax - x, x + 1 - ax};
+        int f = 0;
+        for (int k = 1; k < 6; k++) if (d[k] < d[f]) f = k;
+        return new mcb.game.Hit(ax, ay, az, f, x, y, z, false);
     }
 
     /** ({@link Rules#ownBlocksOnly}) May the block at (x,y,z) be broken? Overridden where the bot knows its own
@@ -602,6 +636,7 @@ public class Body {
                     double dx = ax - ex, dy = ay - ey, dz = az - ez;
                     double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
                     if (dist > reach - 0.05 || dist < 1e-6) continue;
+                    if (ANYFACE) { out.nx = x; out.ny = y; out.nz = z; out.face = forcedBreakHit(x, y, z, ax, ay, az).face; out.ax = ax; out.ay = ay; out.az = az; return true; }
                     if (ray.cast(g, ex, ey, ez, ax, ay, az, reach) && ray.hx == x && ray.hy == y && ray.hz == z) {
                         out.nx = x; out.ny = y; out.nz = z; out.face = ray.face; out.ax = ax; out.ay = ay; out.az = az;
                         return true;
@@ -615,16 +650,17 @@ public class Body {
                 double u = 0.5 + FREE[o][0], v = 0.5 + FREE[o][1];
                 double ax, ay, az;
                 switch (face) {
-                    case 0: ax = x + u; ay = y; az = z + v; if (ey >= ay) continue; break;
-                    case 1: ax = x + u; ay = y + 1; az = z + v; if (ey <= ay) continue; break;
-                    case 2: ax = x + u; ay = y + v; az = z; if (ez >= az) continue; break;
-                    case 3: ax = x + u; ay = y + v; az = z + 1; if (ez <= az) continue; break;
-                    case 4: ax = x; ay = y + v; az = z + u; if (ex >= ax) continue; break;
-                    default: ax = x + 1; ay = y + v; az = z + u; if (ex <= ax) continue; break;
+                    case 0: ax = x + u; ay = y; az = z + v; if (!ANYFACE && ey >= ay) continue; break;
+                    case 1: ax = x + u; ay = y + 1; az = z + v; if (!ANYFACE && ey <= ay) continue; break;
+                    case 2: ax = x + u; ay = y + v; az = z; if (!ANYFACE && ez >= az) continue; break;
+                    case 3: ax = x + u; ay = y + v; az = z + 1; if (!ANYFACE && ez <= az) continue; break;
+                    case 4: ax = x; ay = y + v; az = z + u; if (!ANYFACE && ex >= ax) continue; break;
+                    default: ax = x + 1; ay = y + v; az = z + u; if (!ANYFACE && ex <= ax) continue; break;
                 }
                 double dx = ax - ex, dy = ay - ey, dz = az - ez;
                 double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
                 if (dist > reach - 0.05) continue;
+                if (ANYFACE) { out.nx = x; out.ny = y; out.nz = z; out.face = face; out.ax = ax; out.ay = ay; out.az = az; return true; }
                 if (ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) && ray.hx == x && ray.hy == y && ray.hz == z) {
                     out.nx = x; out.ny = y; out.nz = z; out.face = ray.face; out.ax = ax; out.ay = ay; out.az = az;
                     return true;

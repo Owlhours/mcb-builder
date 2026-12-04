@@ -36,6 +36,48 @@ public final class Builder extends Supplies {
     boolean looseAsked, lowAsked;
     /** Few loose blocks left and none in the containers: the owner is asked now, while the bot can still get down
      *  (once per such stretch). */
+    /** RECYCLE (MCB_RECYCLE=1; scaffold experiment): with a finite supply, the bot's scaffolding ends up standing as columns
+     *  (columns from the ground are kept as lifts) and, with none left in hand or in the chests, every way up after that is a
+     *  pillar of loose blocks, put up and ridden down again. Instead: the nearest columns of its own that it does not stand
+     *  on are brought down by their foot - the whole column (and anything hanging on it) comes down in a tick per piece and
+     *  its drops fall round the foot, where the pickup collects them - until some 16 pieces are in hand again. */
+    static final boolean RECYCLE = Sw.env("MCB_RECYCLE") != null;
+    long lastRecycle = Long.MIN_VALUE / 2;
+    public long recycledColumns, recycledPieces;
+
+    void recycleColumns() {
+        lastRecycle = ticks;
+        int had = count(towerItem);
+        for (int round = 0; round < 4 && count(towerItem) < 16; round++) {
+            int best = -1; long bestD = Long.MAX_VALUE;
+            int bx = cx(), by = cy(), bz = cz();
+            for (int i : scaffold) {
+                if (!StateInfo.scaffolding[g.cur[i]]) continue;
+                int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+                if (scaffold.contains(i - g.nx * g.nz) && StateInfo.scaffolding[g.cur[i - g.nx * g.nz]]) continue;   // the foot only
+                if (x == bx && z == bz) continue;                                                                   // not the bot's own column
+                if (Grid.scafDistance(g.cur[i]) != 0) continue;                                                     // (a hanging piece: goes with its column)
+                long d = Math.abs(x - bx) + Math.abs(z - bz) + 2L * Math.abs(y - by);
+                if (d > 40 || d >= bestD) continue;
+                int top = y; while (g.isTower(x, top + 1, z)) top++;
+                if (top - y < 1) continue;                                                                          // (worth a trip: two or more pieces)
+                best = i; bestD = d;
+            }
+            if (best < 0) break;
+            String old = enter("recycle");
+            boolean ok;
+            try { ok = removeScaffold(best); } finally { activity = old; }
+            if (!ok) break;
+            recycledColumns++;
+            collectFresh();
+        }
+        recycledPieces += Math.max(0, count(towerItem) - had);
+        checkScaffold();
+    }
+
+    /** (scaffold experiment) counters for the run's row. */
+    @Override String scafExtra() { return "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ","; }
+
     void askLow() {
         if (shortage == null || lowAsked) return;
         lowAsked = true;
@@ -1422,6 +1464,7 @@ public final class Builder extends Supplies {
         if (WATCH != null && g.xOf(i) - g.ox == WATCH[0] && g.yOf(i) - g.oy == WATCH[1] && g.zOf(i) - g.oz == WATCH[2]) log("WATCH doCell: waitsForDoor=" + waitsForDoor(i) + " acceptTraps=" + acceptTraps + " deferred=" + deferred.contains(i));
         if (waitsForDoor(i)) { deferWhy = "door order"; return DEFER; }
         checkScaffold();
+        if (RECYCLE && !haveTower && !cleaning && !mainDone && rope.isEmpty() && c.onGround() && pickupMode() && ticks - lastRecycle > 600) recycleColumns();
         int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
         reclaimLoose(); collectDrops();
         askForLoose(y);

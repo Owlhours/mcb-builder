@@ -14,6 +14,12 @@ public final class Nav {
     /** WALK_WAY (revision "walkway"): from the top of a scaffolding column, a piece of scaffolding put out sideways at the
      *  level of the column's top piece, and a step onto it. (Rust's HOW_BIT table, for dry.rs, has no Java counterpart.) */
     public static final byte WING = 13;
+    /** STILT (MCB_STILT; scaffold experiment): a WING step whose start piece (the one underfoot, at the walkway's limit) first
+     *  gets a loose block put under it - clicked on its bottom face - which makes it distance 0: the walkway goes on for
+     *  another WING_LEN pieces. */
+    public static final byte STILT = 14;
+    /** STILT: whether stilt steps are offered (set per search by BuildState). */
+    public java.util.function.BooleanSupplier stiltGate;
     /** WALK_WAY: a piece hangs on the column through at most this many others (Rust MCSIM_WALKLEN, 6). */
     static final int WING_LEN = 6;
     /** WALK_WAY: whether walkway moves are on for the next search - asked once per search, after the bounds test, only for
@@ -396,6 +402,7 @@ public final class Nav {
         // column the bot may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order, with
         // behindPace() last: it latches)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
+        final boolean stiltOn = wingOn && stiltGate != null && stiltGate.getAsBoolean();
         if (resume && (kept.tx != gx || kept.ty != gy || kept.tz != gz)) {
             // aim the search at this question's goal: every open cell gets its key for the new goal (entries that
             // are out of date are dropped on the way), and the heap is put in order again
@@ -463,7 +470,7 @@ public final class Nav {
             if (++expanded > maxExpand) { if (kept != null) { push((int) (top >>> 32), i); spent = true; } break; }
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
-            boolean onTower = how[i] == TOWER || how[i] == WING;
+            boolean onTower = how[i] == TOWER || how[i] == WING || how[i] == STILT;
             virtualStand = how[i] == PILLAR || how[i] == BRIDGE || onTower;
             // a cell entered by digging or clearing holds scaffold now, but will be empty with the bot standing in it
             boolean dug = how[i] == DIG || how[i] == CLEAR || how[i] == MINE;
@@ -549,8 +556,11 @@ public final class Nav {
                     // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
                     // column that stands on something
                     if (wingOn && h == 0 && !stepDown && floorTower && !dug && (onTower || !virtualStand) && !g.isTower(x, y, z) && !g.isTower(x, y + 1, z)) {
-                        if (g.isAir(nx, y - 1, nz) && g.isAir(nx, y, nz) && towerRule != null && towerRule.ok(nx, y - 1, nz) && wingDist(i) < WING_LEN)
-                            relax(i, nx, y, nz, c + C_TOWER + towerPenalty, WING);
+                        if (g.isAir(nx, y - 1, nz) && g.isAir(nx, y, nz) && towerRule != null && towerRule.ok(nx, y - 1, nz)) {
+                            if (wingDist(i) < WING_LEN) relax(i, nx, y, nz, c + C_TOWER + towerPenalty, WING);
+                            else if (stiltOn && g.isAir(x, y - 2, z) && scaffoldOk.ok(x, y - 2, z))
+                                relax(i, nx, y, nz, c + C_TOWER + towerPenalty + C_PILLAR + scaffoldPenalty, STILT);
+                        }
                     }
                 }
             }
@@ -747,11 +757,19 @@ public final class Nav {
 
     /** WALK_WAY (Rust `wing_dist`): through how many pieces put out sideways does the piece under search node i hang on a
      *  column that stands on something (the game's `distance` of that piece, real or still to be put)? */
+    /** STILT / WINGS: a free stilt - the cell under a walkway piece holds a block with a sturdy top (a block of the build):
+     *  that piece is distance 0 (ScaffoldingBlock.getDistance). Only with the stilt switch (else as before). */
+    public boolean freeStilts;
     private int wingDist(int i) {
         int d = 0;
         while (true) {
             int par = parent[i], h = how[i];
-            if (par >= 0 && h == WING) { d++; i = par; continue; }
+            if (par >= 0 && (h == WING || h == STILT)) {
+                if (freeStilts && StateInfo.sturdyTop[g.get(g.xOf(i), g.yOf(i) - 2, g.zOf(i))]) return d;
+                d++;
+                if (h == STILT) return d;
+                i = par; continue;
+            }
             if (par >= 0 && h == TOWER) { i = par; continue; }
             int b = g.get(g.xOf(i), g.yOf(i) - 1, g.zOf(i));
             if (StateInfo.scaffolding[b]) d += Grid.scafDistance(b);
@@ -769,7 +787,8 @@ public final class Nav {
             path[k * 3] = g.xOf(i); path[k * 3 + 1] = g.yOf(i); path[k * 3 + 2] = g.zOf(i);
             move[k] = how[i];
             if (how[i] == PILLAR || how[i] == BRIDGE) scaffoldMoves++;
-            if (how[i] == TOWER || how[i] == WING) towerMoves++;
+            if (how[i] == TOWER || how[i] == WING || how[i] == STILT) towerMoves++;
+            if (how[i] == STILT) scaffoldMoves++;
         }
     }
 }

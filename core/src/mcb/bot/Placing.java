@@ -235,7 +235,8 @@ abstract class Placing extends Moves {
             }
             if (sp.chest && StateInfo.canon[pred] != StateInfo.canon[chestWant(x, y, z, t)]) continue;
             c.look(click.yaw, click.pitch);
-            if (force) { c.forceHit(hit); if (click.air) { if (isTempState(sp.first)) Cheat.airScaf++; else Cheat.airTarget++; } else Cheat.sightClicks++; }
+            if (force && ANYFACE && !click.air) anyfaceClicks++;
+            if (force) { c.forceHit(hit); if (ANYFACE && !click.air) { } else if (click.air) { if (isTempState(sp.first)) Cheat.airScaf++; else Cheat.airTarget++; } else Cheat.sightClicks++; }
             c.clickUse();
             if (sneak) c.sneak(true);
             tick();
@@ -290,6 +291,20 @@ abstract class Placing extends Moves {
         if (s == 0) return false;
         float[] b = Ray.outline(s);
         var e = c.eye();
+        // ANYFACE: a use-click (a door, a repeater, a pot ...) needs the block in reach, not in view: the point of its
+        // first box nearest the eye, sent as a forced hit with the next click (not for gates that must face a way)
+        if (ANYFACE && aimDirs == 0xF && b.length >= 6) {
+            double px = Math.max(x + b[0] + 0.01, Math.min(x + b[3] - 0.01, e.x)), py = Math.max(y + b[1] + 0.01, Math.min(y + b[4] - 0.01, e.y)), pz = Math.max(z + b[2] + 0.01, Math.min(z + b[5] - 0.01, e.z));
+            double dx = px - e.x, dy = py - e.y, dz = pz - e.z, dist = Math.sqrt(dx * dx + dy * dy + dz * dz), hd = Math.sqrt(dx * dx + dz * dz);
+            if (dist <= 4.45) {
+                float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = dist < 1e-6 ? c.pitch() : (float) -Math.toDegrees(Math.atan2(dy, hd));
+                c.look(yaw, pitch);
+                Hit h = forcedBreakHit(x, y, z, px, py, pz);
+                c.forceHit(h);
+                anyfaceUses++;
+                return true;
+            }
+        }
         for (int k = 0; k < b.length; k += 6) {
             double x0 = x + b[k], y0 = y + b[k + 1], z0 = z + b[k + 2], x1 = x + b[k + 3], y1 = y + b[k + 4], z1 = z + b[k + 5];
             double mx = (x0 + x1) / 2, my = (y0 + y1) / 2, mz = (z0 + z1) / 2;
@@ -447,12 +462,12 @@ abstract class Placing extends Moves {
         if (now == 0) return false;
         // 1. on the block itself, from above
         double ay = y + (StateInfo.anyTop[now] == 0 ? 0.1 : StateInfo.anyTop[now] / 16.0);
-        if (ey > ay + 0.05) {
+        if (ey > ay + 0.05 || ANYFACE) {
             for (int k = 0; k < 9; k++) {
                 double ax = x + 0.5 + (k % 3 - 1) * 0.3, az = z + 0.5 + (k / 3 - 1) * 0.3;
                 double dx = ax - ex, dy = ay - ey, dz = az - ez, hd = Math.sqrt(dx * dx + dz * dz);
                 if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.1) continue;
-                if (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != x || ray.hy != y || ray.hz != z || ray.face != 1) continue;
+                if (!ANYFACE && (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != x || ray.hy != y || ray.hz != z || ray.face != 1)) continue;
                 float yaw = hd < 1e-6 ? 0f : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
                 Hit hit = new Hit(ax, ay, az, Hit.UP, x, y, z, false);
                 int pred = oracle.predict(sp.item, hit, yaw, pitch, false);
@@ -479,24 +494,27 @@ abstract class Placing extends Moves {
             double dx = ax - e.x, dy = ay - e.y, dz = az - e.z, hd = Math.sqrt(dx * dx + dz * dz);
             if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.1) continue;
             float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
-            if (topUpTry(x, y, z, t, sp, now, yaw, pitch)) return true;
+            if (topUpTry(x, y, z, t, sp, now, yaw, pitch, ANYFACE ? new Hit(ax, ay, az, Hit.UP, x, y, z, false) : null)) return true;
         }
         // 2. on a neighbour's face that looks into the cell (how a second slab half goes in from the side)
         for (int d = 0; d < 6; d++) {
             if (!findClick(x, y, z, t, null, e.x, e.y, e.z, c.sneaking(), 1 << d, click)) continue;
-            if (topUpTry(x, y, z, t, sp, now, click.yaw, click.pitch)) return true;
+            if (topUpTry(x, y, z, t, sp, now, click.yaw, click.pitch, ANYFACE ? new Hit(click.ax, click.ay, click.az, click.face, click.nx, click.ny, click.nz, false) : null)) return true;
         }
         return false;
     }
 
-    boolean topUpTry(int x, int y, int z, int t, Spec sp, int now, float yaw, float pitch) {
-        Hit hit = oracle.pick(c, yaw, pitch);
+    boolean topUpTry(int x, int y, int z, int t, Spec sp, int now, float yaw, float pitch) { return topUpTry(x, y, z, t, sp, now, yaw, pitch, null); }
+    /** (ANYFACE: forced = the hit to make whatever the crosshair rests on) */
+    boolean topUpTry(int x, int y, int z, int t, Spec sp, int now, float yaw, float pitch, Hit forced) {
+        Hit hit = forced != null ? forced : oracle.pick(c, yaw, pitch);
         if (hit == null) return false;
         if (StateInfo.interactive[g.get(hit.x, hit.y, hit.z)] && !c.sneaking()) return false;
         int pred = oracle.predict(sp.item, hit, yaw, pitch, c.sneaking());
         if (pred == 0 || pred == now || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) return false;
         if (StateInfo.block[pred] != StateInfo.block[t]) return false;
         c.look(yaw, pitch);
+        if (forced != null) { c.forceHit(forced); anyfaceClicks++; }
         c.clickUse();
         if (c.sneaking()) c.sneak(true);
         tick();
@@ -619,7 +637,7 @@ abstract class Placing extends Moves {
                 if (DX[d] != 0) { ay = y + u; az = z + v; } else if (DY[d] != 0) { ax = x + u; az = z + v; } else { ax = x + u; ay = y + v; }
                 double dx = ax - ex, dy = ay - ey, dz = az - ez, hd = Math.sqrt(dx * dx + dz * dz);
                 if (hd < 1e-6 || Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.05) continue;
-                if (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != nx || ray.hy != ny || ray.hz != nz || ray.face != OPP[d]) continue;
+                if (!ANYLAST && (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != nx || ray.hy != ny || ray.hz != nz || ray.face != OPP[d])) continue;
                 float yaw = yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
                 int it = sp.item;
                 Hit hit = new Hit(ax, ay, az, OPP[d], nx, ny, nz, false);
@@ -660,11 +678,12 @@ abstract class Placing extends Moves {
                 double dx = ax - e.x, dy = ay - e.y, dz = az - e.z, hd = Math.sqrt(dx * dx + dz * dz);
                 if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.05) continue;
                 float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
-                Hit hit = oracle.pick(c, yaw, pitch);
+                Hit hit = ANYLAST ? new Hit(ax, ay, az, OPP[d], nx, ny, nz, false) : oracle.pick(c, yaw, pitch);
                 if (hit == null || hit.x != nx || hit.y != ny || hit.z != nz || hit.face != OPP[d]) continue;
                 int pred = oracle.predict(sp.item, hit, yaw, pitch, false);
                 if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
                 c.look(yaw, pitch);
+                if (ANYLAST) { c.forceHit(hit); anyfaceClicks++; }
                 c.clickUse();
                 tick();
                 int now = g.get(x, y, z);
@@ -748,7 +767,7 @@ abstract class Placing extends Moves {
             if (g.in(nx, ny, nz) && scaffold.contains(g.idx(nx, ny, nz)) && !oracle.floats(sp.first)) continue;
             // the face looks into the cell: the eye has to be on that side of it
             double side = DX[d] != 0 ? (x + 0.5 + 0.5 * DX[d] - ex) * DX[d] : DY[d] != 0 ? (y + 0.5 + 0.5 * DY[d] - ey) * DY[d] : (z + 0.5 + 0.5 * DZ[d] - ez) * DZ[d];
-            if (side < 0.02) continue;
+            if (side < 0.02 && !ANYLAST) continue;
             for (double u : INSIDE) for (double v : INSIDE) {
                 double ax = x + 0.5 + 0.5 * DX[d], ay = y + 0.5 + 0.5 * DY[d], az = z + 0.5 + 0.5 * DZ[d];
                 if (DX[d] != 0) { ay = y + u; az = z + v; } else if (DY[d] != 0) { ax = x + u; az = z + v; } else { ax = x + u; ay = y + v; }
@@ -756,7 +775,9 @@ abstract class Placing extends Moves {
                 if (hd < 1e-6 || Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.05) continue;
                 float yaw = yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
                 Hit hit;
-                if (act) {
+                if (ANYLAST) {
+                    hit = new Hit(ax, ay, az, OPP[d], nx, ny, nz, false);
+                } else if (act) {
                     hit = oracle.pick(c, yaw, pitch);
                     if (hit == null || hit.x != nx || hit.y != ny || hit.z != nz || hit.face != OPP[d]) continue;
                 } else {
@@ -767,6 +788,7 @@ abstract class Placing extends Moves {
                 if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
                 if (!act) return true;
                 c.look(yaw, pitch);
+                if (ANYLAST) { c.forceHit(hit); anyfaceClicks++; }
                 c.clickUse();
                 tick();
                 if (g.get(x, y, z) != 0) return true;

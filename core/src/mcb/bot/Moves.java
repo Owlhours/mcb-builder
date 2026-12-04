@@ -864,7 +864,7 @@ abstract class Moves extends BuildState {
                 // offered again, or the same route comes up for ever (walking steps see to that themselves)
                 byte m = tMove[tStep];
                 boolean loose = (m == Nav.BRIDGE || m == Nav.PILLAR) && count(scaffoldItem) > 0;
-                if (loose || m == Nav.WING || m == Nav.MINE || m == Nav.CLEAR || m == Nav.DIG) {
+                if (loose || m == Nav.WING || m == Nav.STILT || m == Nav.MINE || m == Nav.CLEAR || m == Nav.DIG) {
                     int a = tStep * 3 - 3, b = tStep * 3;
                     if (g.in(tPath[a], tPath[a + 1], tPath[a + 2]) && g.in(tPath[b], tPath[b + 1], tPath[b + 2])) {
                         // (the second time: once can be a slip)
@@ -890,7 +890,7 @@ abstract class Moves extends BuildState {
         byte[] move = java.util.Arrays.copyOf(nav.move, n);
         if (TRACE && verbose) {
             StringBuilder sb = new StringBuilder("route:");
-            for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLH".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]));
+            for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHK".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]));
             sb.append("  <- ").append(String.valueOf((Object) StackWalker.getInstance().walk(st -> st.skip(2).limit(5).map(f -> f.getMethodName()).toList())));
             log(sb.toString());
         }
@@ -977,7 +977,8 @@ abstract class Moves extends BuildState {
                 if (!tOk && STALE_CHECK && !depot && count(towerItem) == 0) checkScaffold();
                 if (!tOk) return fail("tower at " + rel(x, toY, z) + " from y=" + (path[(i - 1) * 3 + 1] - g.oy) + " have=" + count(towerItem) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
                 i = j;
-            } else if (m == Nav.WING) {
+            } else if (m == Nav.WING || m == Nav.STILT) {
+                if (m == Nav.STILT && !stilt(path[i * 3 - 3], path[i * 3 - 2], path[i * 3 - 1])) return fail("stilt");
                 if (!wing(path[i * 3 - 3], path[i * 3 - 2], path[i * 3 - 1], path[i * 3], path[i * 3 + 2])) return fail("walkway piece");
                 i++;
             } else if (m == Nav.DESCEND) {
@@ -1226,8 +1227,15 @@ abstract class Moves extends BuildState {
         try { return towerImpl(x, y, z, toY); } finally { activity = old; }
     }
 
+    /** FASTTOWER (MCB_FASTTOWER=1; scaffold experiment): from inside a column a click on the piece around the head lands on
+     *  top of the column however tall it is (ScaffoldingBlockItem walks up through scaffolding, no limit): the rest of the
+     *  column goes up one piece per tick, without the look tick and the two waiting ticks of each piece. */
+    static final boolean FASTTOWER = Sw.env("MCB_FASTTOWER") != null;
+    public long fastTowerPieces;
+
     boolean towerImpl(int x, int y, int z, int toY) {
         if (!centre(x, y, z) || !middle(x, z)) return false;
+        float lastPitch = Float.NaN;
         for (int guard = 0; guard < 800; guard++) {
             if (!c.onGround()) settle();
             if (cx() != x || cz() != z) return false;
@@ -1248,9 +1256,10 @@ abstract class Moves extends BuildState {
             else if (sHere && !sBelow) { pitch = 90; sneak = true; }   // second block: sneak-click the top of the first
             else if (!sHere && !sBelow) { pitch = 90; sneak = StateInfo.interactive[g.get(x, f - 1, z)]; }   // first block: onto the floor, into the own cell
             else { if (!descend(x, f - 1, z)) return fail("tower: could not get into the column at " + rel(x, f, z)); continue; }
+            boolean fast = FASTTOWER && !sneak && pitch == -90 && lastPitch == -90 && c.pitch() == -90;
             if (sneak) { c.keys(false, false, false, false, false, true, false); tick(); tick(); }
             c.look(c.yaw(), pitch);
-            tick();                                           // (the item is in the hand from this tick on)
+            if (!fast) tick();                                // (the item is in the hand from this tick on)
             Hit hit = oracle.pick(c, c.yaw(), pitch);
             boolean ok = false;
             if (hit != null) {
@@ -1265,7 +1274,9 @@ abstract class Moves extends BuildState {
             }
             placed++; nTowerBlocks++;
             addScaffold(x, next, z);
-            tick(); tick();
+            if (fast) fastTowerPieces++;
+            lastPitch = pitch;
+            if (!FASTTOWER || pitch != -90) { tick(); tick(); }
         }
         if (cy() == toY && c.onGround()) return true;
         return cy() > toY ? descend(x, toY, z) : climb(x, toY, z);
@@ -1306,6 +1317,35 @@ abstract class Moves extends BuildState {
         setHangFloor(true);
         one[0] = x; one[1] = py; one[2] = z;
         return follow(one, 0, 1);
+    }
+
+    /**
+     * STILT: standing in cell (px,py,pz) on a walkway piece at its limit, put a loose block under that piece by clicking the
+     * piece's bottom face (a face the bot cannot see from above: a forced hit, as the server accepts it). The piece and the
+     * walkway behind it count from 0 again once the game has re-read them (a tick or two).
+     */
+    boolean stilt(int px, int py, int pz) {
+        String old = enter("tower");
+        try {
+            if (count(scaffoldItem) == 0 || !hold(scaffoldItem)) return false;
+            if (!centre(px, py, pz) || !middle(px, pz)) return false;
+            if (!c.onGround()) settle();
+            int sy = py - 2;
+            if (cx() != px || cy() != py || cz() != pz || !g.isTower(px, py - 1, pz) || g.get(px, sy, pz) != 0) return false;
+            Hit hit = new Hit(px + 0.5, py - 1, pz + 0.5, Hit.DOWN, px, py - 1, pz, false);
+            int pred = oracle.predict(scaffoldItem, hit, c.yaw(), 90, false);
+            if (pred == 0 || oracle.placedX != px || oracle.placedY != sy || oracle.placedZ != pz) { stiltFails++; return false; }
+            c.look(c.yaw(), 90);
+            c.forceHit(hit);
+            c.clickUse();
+            tick();
+            if (g.get(px, sy, pz) == 0) tick();
+            if (g.get(px, sy, pz) == 0) { stiltFails++; return false; }
+            placed++; nStilts++;
+            addScaffold(px, sy, pz);
+            tick(); tick();   // (the walkway's pieces count again from the stilt)
+            return true;
+        } finally { activity = old; }
     }
 
     /**

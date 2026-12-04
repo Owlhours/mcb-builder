@@ -60,6 +60,8 @@ public final class LocalClient implements mcb.game.Client {
         public boolean forward, back, left, right, jump, sneak, sprint;
         public boolean attackClick, useClick, attackHeld;
         public BlockPos expectPos; public int expectFace = -1;
+        /** ANYFACE: the hit the click is made with, whatever the crosshair rests on (null: the crosshair's). */
+        public BlockHitResult forced;
         public int slot = -1;
         public boolean closeScreen, openInventory;
         public int[] slotClick;
@@ -231,6 +233,11 @@ public final class LocalClient implements mcb.game.Client {
     @Override public void jump(boolean j) { kJump = j; }
     @Override public void selectSlot(int slot) { wantSlot = slot; }
     @Override public void clickUse() { useClick = true; }
+    private BlockHitResult forcedHit;
+    /** ANYFACE: the next click (use or attack) is made on this block face and point, as a vanilla server accepts it. */
+    @Override public void forceHit(mcb.game.Hit h) {
+        forcedHit = new BlockHitResult(new net.minecraft.world.phys.Vec3(h.px, h.py, h.pz), net.minecraft.core.Direction.from3DDataValue(h.face), new BlockPos(h.x, h.y, h.z), false);
+    }
     @Override public void clickAttack() { attackClick = true; }
     @Override public void holdAttack(boolean held) { attackHeld = held; }
     @Override public void holdUse(boolean held) { useHeld = held; }
@@ -263,7 +270,7 @@ public final class LocalClient implements mcb.game.Client {
         f.forward = moveKeys && kForward; f.back = moveKeys && kBack; f.left = moveKeys && kLeft; f.right = moveKeys && kRight;
         f.jump = moveKeys && kJump; f.sprint = moveKeys && kSprint; f.sneak = kSneak;
         f.attackClick = clicks && attackClick; f.useClick = clicks && useClick; f.attackHeld = clicks && attackHeld;
-        f.expectPos = null; f.expectFace = -1;
+        f.expectPos = null; f.expectFace = -1; f.forced = null;
         f.slot = -1; f.closeScreen = false; f.openInventory = false; f.slotClick = null; f.waitFrame = !clicks;
     }
 
@@ -272,8 +279,10 @@ public final class LocalClient implements mcb.game.Client {
         ticks++;
         boolean click = useClick || attackClick;
         BlockHitResult want = null;
+        BlockHitResult forced = forcedHit;
+        forcedHit = null;
         if (click && !screenOpen()) {
-            want = pickAt(yaw, pitch);
+            want = forced != null ? forced : pickAt(yaw, pitch);
             if (!rotationSent()) {
                 // turn first: the server must have the view the click is made with
                 fill(frame, false, false);
@@ -281,7 +290,7 @@ public final class LocalClient implements mcb.game.Client {
                 usedThisTick = brokeThisTick = false;
                 handOff();
                 settleTicks++;
-                BlockHitResult again = pickAt(yaw, pitch);
+                BlockHitResult again = forced != null ? forced : pickAt(yaw, pitch);
                 if (want == null || again == null || !again.getBlockPos().equals(want.getBlockPos()) || again.getDirection() != want.getDirection()) {
                     useClick = attackClick = false; droppedClicks++; want = null;
                 } else want = again;
@@ -289,6 +298,8 @@ public final class LocalClient implements mcb.game.Client {
         }
         fill(frame, true, true);
         if (want != null) { frame.expectPos = want.getBlockPos().immutable(); frame.expectFace = want.getDirection().get3DDataValue(); }
+        frame.forced = forced;
+        if (forced != null && frame.attackHeld) { frame.expectPos = forced.getBlockPos().immutable(); frame.expectFace = forced.getDirection().get3DDataValue(); }
         if (useClick) uses++;
         if (attackClick) attacks++;
         frame.slot = wantSlot;

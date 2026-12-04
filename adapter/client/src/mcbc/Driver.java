@@ -51,6 +51,8 @@ public final class Driver {
         if (f == null || j == null || !j.running()) return;
         clicks = null;
         MinecraftAccessor acc = (MinecraftAccessor) mc;
+        // ANYFACE: the click goes at the given face, seen or not (the vanilla server checks reach only)
+        if (f.forced != null) mc.hitResult = f.forced;
         boolean instant = false;
         if (f.attackClick) {
             // (too soon after the last break: the held attack begins it once the gap has passed)
