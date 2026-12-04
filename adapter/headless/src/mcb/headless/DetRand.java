@@ -5,7 +5,7 @@ import mcb.env.Env;
 
 /**
  * MCB_DETRAND=1 (harness only; no bot decision changes): runs with block drops on (the capped depot, the client env)
- * repeat exactly. Needs the JVM started with -javaagent:tools/detrand/detrand.jar (tools/detrand/build.sh), which
+ * repeat exactly. Needs the JVM started with -javaagent:adapter/detrand/detrand.jar (adapter/detrand/build.sh), which
  * (1) takes System.nanoTime() out of RandomSupport.generateUniqueSeed(), (2) spawns drops (Block.popResource*,
  * ItemEntity's first motion) from one random of its own (DetRandHook) instead of the level's random, which async
  * chunk ticking draws from a varying number of times, and (3) gives every new entity a random seeded from a counter

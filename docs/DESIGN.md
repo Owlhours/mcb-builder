@@ -77,7 +77,11 @@ remapping step that has nothing to do here. The cost is that IDEs need the class
 planner (from git history, commit `0ff6f68`) and the shared planner side by side in the headless game with the
 client's settings (`mcb.headless.ClientRun`: fall damage on, registered containers read by walking to them, the grid
 read from the world, the client's `Rules`), and requires identical rows — including a trace of every key, click and
-position, tick by tick. It runs in CI too. What it cannot check is the client mod's own body (`mcbc.LocalClient`:
+position, tick by tick. That proved the merge of the two planners changed nothing. Since 2026-12-04 (branch `micro`)
+the planner deliberately plays a different course, so the check now compares the shared planner in client mode with
+its own recorded rows (`gate/expected/client-<mc>.tsv`, re-recorded with `tools/client-check.sh --record`, like the
+gate); `--old` still runs the side-by-side comparison. Its float, shortage and death checks must pass either way. It
+runs in CI too. What it cannot check is the client mod's own body (`mcbc.LocalClient`:
 latency, server acknowledgements, safety stops); that code was converted mechanically (types only).
 
 ## How "nothing changed" was checked

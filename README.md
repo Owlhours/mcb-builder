@@ -67,7 +67,9 @@ the [schematic readers](core/src/mcb/schem/README.md), the [judge](core/src/mcb/
 
 Before and after a change, run `tools/test.sh` (unit tests, no game needed), `gate/gate.sh` (31 test builds,
 generated in code, built by the real bot in the headless game; every tick and count must match) and
-`tools/client-check.sh` (the client mod's planner). CI runs all three. [docs/DESIGN.md](docs/DESIGN.md) explains
+`tools/client-check.sh` (the client mod's planner in the client's settings, against its recorded rows, plus
+float, shortage and death checks). CI runs all three. After a deliberate change of behaviour, re-record with
+`gate/gate.sh --record` (per Minecraft version) and `tools/client-check.sh --record`. [docs/DESIGN.md](docs/DESIGN.md) explains
 the layout and how "nothing changed" was checked when it was reorganised;
 [docs/BUILDING-ON-IT.md](docs/BUILDING-ON-IT.md) what you are walking into.
 

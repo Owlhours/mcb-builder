@@ -5,8 +5,13 @@
 # by walking to them, the grid read from the world), and requires identical rows: ticks, counts, verdict, and the
 # trace of every key, click and position, tick by tick.
 #
-#   tools/client-check.sh                  the generated test builds (gate/src/mcb/gate/Synth.java)
-#   tools/client-check.sh a.mcb b.mcb ...  normalised builds as well (the harness's corpus format)
+#   tools/client-check.sh                  the generated test builds (gate/src/mcb/gate/Synth.java), compared with
+#                                          gate/expected/client-<mc>.tsv (the shared planner's recorded rows)
+#   tools/client-check.sh --record         run them and write gate/expected/client-<mc>.tsv (after a deliberate
+#                                          change of behaviour, like gate/gate.sh --record)
+#   tools/client-check.sh --old [a.mcb..]  instead compare with the old client planner (0ff6f68), side by side; this was
+#                                          the check until 2026-12-04, when the planner deliberately left the old
+#                                          course (branch micro); kept for reference, not run by CI
 #   J=4 tools/client-check.sh ...          worker processes (default: the number of cores, at most 8)
 #
 # Then, whether the rows differ or not, it checks three things the old client did wrong: a floating build (a file
@@ -22,13 +27,16 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
+MODE=expected
+case "${1:-}" in --record) MODE=record; shift;; --old) MODE=old; shift;; esac
 . tools/deps.sh
 server_cp
 W=$ROOT/build/client-check; rm -rf "$W"; mkdir -p "$W"
 OLD_PLANNER=0ff6f68
 ENV_AT=$(git log --diff-filter=A --format=%H -- adapter/headless/src/mcb/headless/ClientGate.java | tail -1)
 [ -n "$ENV_AT" ] || { echo "client-check: ClientGate.java is not committed yet" >&2; exit 1; }
-# ---- the old side
+# ---- the old side (--old only)
+if [ "$MODE" = old ]; then
 mkdir -p "$W/old"
 git archive "$OLD_PLANNER" client/src/mcb | tar -x -C "$W/old"
 rm -rf "$W/old/client/src/mcb/env"                                   # (the client's own body; the headless one stands in)
@@ -47,6 +55,7 @@ final class ClientPlanner {
 }
 EOF
 compile "$W/old/classes" "$SERVER_CP" "$W/old/client/src" "$W/old/adapter/src" "$W/old/adapter/headless/src" "$W/old/shim" "$W/old/gate/src"
+fi
 # ---- the new side
 compile "$W/new/classes" "$SERVER_CP" core/src adapter/src adapter/server/src adapter/headless/src gate/src $(version_src server)
 # ---- run both
@@ -62,16 +71,34 @@ run() {  # side job...
     rm -rf "$d"
 }
 export -f run; export W SERVER_CP
-for side in old new; do
+sides=new; [ "$MODE" = old ] && sides="old new"
+for side in $sides; do
     xargs -P "$J" -L 1 bash -c 'run '"$side"' "$@"' _ < "$W/jobs"
     sort "$W/$side.rows" -o "$W/$side.rows"
 done
 n=$(wc -l < "$W/jobs")
-[ "$(wc -l < "$W/old.rows")" -eq "$n" ] && [ "$(wc -l < "$W/new.rows")" -eq "$n" ] || { echo "client-check: missing rows"; exit 1; }
-if diff "$W/old.rows" "$W/new.rows" > "$W/diff.txt"; then
-    echo "client-check: PASS, the shared planner in client mode played the old client planner's course on $n of $n builds"
+[ "$(wc -l < "$W/new.rows")" -eq "$n" ] || { echo "client-check: missing rows"; exit 1; }
+EXPECTED=gate/expected/client-$MC.tsv
+if [ "$MODE" = old ]; then
+    [ "$(wc -l < "$W/old.rows")" -eq "$n" ] || { echo "client-check: missing rows"; exit 1; }
+    if diff "$W/old.rows" "$W/new.rows" > "$W/diff.txt"; then
+        echo "client-check: PASS, the shared planner in client mode played the old client planner's course on $n of $n builds"
+    else
+        echo "client-check: FAIL (< old client planner, > shared planner):"; cat "$W/diff.txt"; ROWS_DIFFER=1
+    fi
+elif [ "$MODE" = record ]; then
+    [ $# -eq 0 ] || { echo "client-check: --record takes no build files (the expected rows are the generated builds)"; exit 1; }
+    { echo "# Expected client-check rows for Minecraft $MC (shared planner, client mode), recorded with tools/client-check.sh --record."; cat "$W/new.rows"; } > "$EXPECTED"
+    echo "client-check: recorded $n rows in $EXPECTED"
 else
-    echo "client-check: FAIL (< old client planner, > shared planner):"; cat "$W/diff.txt"; ROWS_DIFFER=1
+    [ -f "$EXPECTED" ] || { echo "client-check: no $EXPECTED (record it with --record)"; exit 1; }
+    grep -v '^#' "$EXPECTED" | sort > "$W/expected.rows"
+    if [ $# -gt 0 ]; then grep -v '^mcb' "$W/new.rows" > "$W/new.cmp" || true; else cp "$W/new.rows" "$W/new.cmp"; fi
+    if diff "$W/expected.rows" "$W/new.cmp" > "$W/diff.txt"; then
+        echo "client-check: PASS, $(wc -l < "$W/expected.rows") client-mode rows as recorded in $EXPECTED"
+    else
+        echo "client-check: FAIL, client-mode rows differ from $EXPECTED (< expected, > now):"; cat "$W/diff.txt"; ROWS_DIFFER=1
+    fi
 fi
 # (the checks below run whether the rows differ or not: each reports on its own)
 FAILED=0
