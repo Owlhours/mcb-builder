@@ -65,7 +65,9 @@ public final class Site {
         // scaffold material: a quick-to-break full cube that the target itself does not use
         boolean[] used = usedBlocks(target);
         String chosen = DEPOT_LOOSE[0];
-        for (String b : DEPOT_LOOSE) {
+        // (hugefix: MCB_QUARRY) dirt first, the block the ground gives when the bot digs it for more
+        String[] order = System.getenv("MCB_QUARRY") != null ? new String[] {"dirt", "moss_block", "pale_moss_block", "dried_kelp_block", "hay_block", "cobblestone"} : DEPOT_LOOSE;
+        for (String b : order) {
             if (!used[StateInfo.block[StateInfo.defaultState(b)]]) { chosen = b; break; }
         }
         this.scaffoldState = StateInfo.defaultState(chosen);

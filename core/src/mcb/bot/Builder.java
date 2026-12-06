@@ -79,7 +79,7 @@ public final class Builder extends Supplies {
 
     /** (scaffold experiment) counters for the run's row. */
     long downAtBuilt = -1, upAtBuilt = -1;
-    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + ","; }
+    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + hugeCounters(); }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -331,6 +331,8 @@ public final class Builder extends Supplies {
                 if (timeShort()) { if (verbose) log("time is running out: " + (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " scaffold blocks standing - on to the clean-up"); break; }
                 // COVER_TOUR: the spot nearby that serves the most cells first (coverTour)
                 if (coverTour()) { guard = 0; continue; }
+                boundCheck();   // (hugefix: BOUND)
+                dropWatch();    // (hugefix: DROPWATCH)
                 int i = pickNext();
                 if (i < 0) {
                     // (multibot) nothing of my own left that may go now: take over part of a partner's share
@@ -1062,6 +1064,7 @@ public final class Builder extends Supplies {
                 }
             }
             for (int n = 0; n < cells.length; n++) {
+                boundCheck(); dropWatch();   // (hugefix: BOUND, DROPWATCH in the passes over put-off cells too)
                 int bx = cx(), by = cy(), bz = cz(), k = -1, kh = -1;
                 long best = Long.MAX_VALUE, bestH = Long.MAX_VALUE;
                 boolean[] held = null;

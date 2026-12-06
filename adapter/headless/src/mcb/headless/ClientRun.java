@@ -283,7 +283,7 @@ public final class ClientRun {
         Builder b = ClientPlanner.builder(bc, grid, site, oracle, maxFall16);
         cur[0] = b;
         b.verbose = Boolean.getBoolean("mcb.verbose");
-        b.maxTicks = 48L * 3600 * 20;
+        b.maxTicks = Long.getLong("ticks", 48L * 3600 * 20);   // (hugefix: -Dticks=)
         b.shortage = owner == null ? item -> false : item -> owner.test(client, item);
         try {
             b.clearBox(i -> {

@@ -339,9 +339,43 @@ abstract class Moves extends BuildState {
     boolean sealsIn(int x, int y, int z, int t) {
         sealDbg = "";
         boolean r = sealsIn0(x, y, z, t);
+        if (!r && ROPE_ROOF && roofsRope(x, y, z, t)) { ropeRoofs++; r = true; }
         if (WATCH != null && x - g.ox == WATCH[0] && y - g.oy == WATCH[1] && z - g.oz == WATCH[2])
             log("WATCH sealsIn -> " + r + " walkThrough=" + StateInfo.walkThrough[t] + " ground=" + c.onGround() + " exitValid=" + exitValid + " state=" + StateInfo.name(t) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " stand=" + g.stand16(cx(), cy(), cz()) + " traps=" + trapsAvoided + " shut=" + alreadyShut + " dbg=" + sealDbg + " lastPlain=" + exitTrace);
         return r;
+    }
+
+    /** ROPE_ROOF (hugefix; MCB_ROPEROOF): with a finite supply, no block goes in over the stance at the end of a piece of
+     *  the bot's own rope (the column the rope climbed, up to 3 above where it stood) when with that block in place no
+     *  plain way leads from where the bot stands back to that stance: the rope could then not be walked back to and taken
+     *  down, and stays standing for good (1a23ade3: a 101-high pillar, a third of the supply, roofed over by the cell it
+     *  was put up for, placed from a stand beside it). The cell is put off; once the rope is down it goes in another way. */
+    static final boolean ROPE_ROOF = Sw.env("MCB_ROPEROOF") != null;
+    static final int ROPE_ROOF_MIN = Integer.parseInt(System.getenv().getOrDefault("MCB_ROPEROOF_MIN", "6"));
+    public long ropeRoofs, ropeRoofSelf;
+    boolean roofsRope(int x, int y, int z, int t) { return roofsRope(x, y, z, t, cx(), cy(), cz()); }
+
+    /** ROPE_ROOF from a given stance (selfPlace: the bot ends up standing on the block it puts under its feet). */
+    boolean roofsRope(int x, int y, int z, int t, int sx, int sy, int sz) {
+        if (rope.size() < ROPE_ROOF_MIN || StateInfo.walkThrough[t] || !c.onGround() || !finiteSupply() || !g.in(x, y, z)) return false;
+        int[] hit = null;
+        for (int k = rope.size() - 1; k >= 0; k--) {
+            int[] e = rope.get(k);
+            if (e[4] == x && e[6] == z && y >= e[5] && y <= e[5] + 3) { hit = e; break; }
+        }
+        if (hit == null || (sx == hit[4] && sy == hit[5] && sz == hit[6] && !(x == sx && y == sy && z == sz))) return false;
+        int i = g.idx(x, y, z);
+        char was = g.cur[i];
+        g.cur[i] = (char) t;
+        boolean usableWas = witnessUsable, learnWas = witnessLearn;
+        witnessUsable = false; witnessLearn = false;
+        boolean on = nav.towersOn;
+        var mineWas = nav.mine;
+        nav.towersOn = false; nav.mine = null;
+        nav.startH = Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16)));
+        if (x == hit[4] && y == hit[5] && z == hit[6]) { g.cur[i] = was; witnessUsable = usableWas; witnessLearn = learnWas; nav.towersOn = on; nav.mine = mineWas; return true; }
+        try { return !nav.search(sx, sy, sz, hit[4], hit[5], hit[6], 4000, null); }
+        finally { nav.towersOn = on; nav.mine = mineWas; witnessUsable = usableWas; witnessLearn = learnWas; g.cur[i] = was; }
     }
 
     boolean sealsIn0(int x, int y, int z, int t) {
@@ -843,11 +877,23 @@ abstract class Moves extends BuildState {
             if (plainOnly) noScaffoldNav = true;
             try {
             if (!route(st.x, gy, st.z, 20000)) return false;
+            // (hugefix: QUARRY) the climb needs more loose blocks than carried and the containers have none: dig some
+            if (nav.scaffoldMoves > 0 && count(scaffoldItem) < nav.scaffoldMoves + 4 && !restockWorthwhile() && quarryCheck(nav.scaffoldMoves + 8)) {
+                if (!route(st.x, gy, st.z, 20000)) return false;
+            }
             // do not set out on a climb without the blocks for it
             if (((nav.scaffoldMoves > 0 && count(scaffoldItem) < nav.scaffoldMoves + 4) || nav.towerMoves > count(towerItem)) && !stranded && restockWorthwhile()) {
                 if (verbose) log("restock wanted: route needs " + nav.scaffoldMoves + " loose / " + nav.towerMoves + " scaffolding, have " + count(scaffoldItem) + " / " + count(towerItem));
                 restock(layerNow == Integer.MAX_VALUE ? g.oy + g.sy : layerNow);
                 if (!route(st.x, gy, st.z, 20000)) return false;
+            }
+            // FUTILE (hugefix; MCB_FUTILE): with a finite supply and nothing in the containers to restock from, the bot does
+            // not set out on a climb that needs more temporary blocks than it carries (it would pillar up as far as they go,
+            // fail, take the pillar down and go again, round and round): the stance is given up, the cell put off
+            if (FUTILE && !stranded && !restocking && finiteSupply() && ((nav.scaffoldMoves > 0 && looseForClimb() < nav.scaffoldMoves) || nav.towerMoves > count(towerItem)) && !restockWorthwhile()) {
+                futileGuards++;
+                if (verbose) log("FUTILE: route needs " + nav.scaffoldMoves + " loose / " + nav.towerMoves + " scaffolding, have " + looseForClimb() + " / " + count(towerItem) + ", nothing to restock: not going");
+                return false;
             }
             if (!restocking) {
                 boolean oneWay = false;
@@ -881,6 +927,13 @@ abstract class Moves extends BuildState {
      *  one for clicking from where the bot comes to rest (no lean, no cap). */
     boolean omStopped, arriveLoose;
     int omGoal = -1;
+
+    static final boolean FUTILE = Sw.env("MCB_FUTILE") != null;
+    public long futileGuards;
+    /** FUTILE: the loose blocks a climb can use (the kind in use; with KINDFIX every loose kind carried: pillar switches kinds). */
+    int looseForClimb() { return KINDFIX ? looseCarried() : count(scaffoldItem); }
+    /** KINDFIX (hugefix; MCB_KINDFIX): a pillar or bridge whose loose kind ran out goes on with another kind carried. */
+    static final boolean KINDFIX = Sw.env("MCB_KINDFIX") != null;
 
     boolean restockWorthwhile() {
         for (Site.Stock st : stock) if (st.count > 0 && ((st.item == scaffoldItem && nav.scaffoldMoves > 0 && count(scaffoldItem) < nav.scaffoldMoves + 4) || (st.item == towerItem && nav.towerMoves > count(towerItem)))) return true;
@@ -1729,6 +1782,7 @@ abstract class Moves extends BuildState {
     }
 
     boolean pillarImpl(int x, int y, int z) {
+        if (KINDFIX && count(scaffoldItem) == 0) switchLoose();
         if (count(scaffoldItem) == 0) return false;
         if (!hold(scaffoldItem) || !centre(x, y, z)) return false;
         settle();

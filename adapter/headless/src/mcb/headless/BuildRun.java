@@ -85,8 +85,8 @@ public final class BuildRun {
         if (scaffoldingSupply >= 0) towerCount = scaffoldingSupply;
         Depot.setUp(env, site, scaffoldCount, towerCount);
         int depotDepth0 = Site.ROW_GAP + site.depotRows * Site.ROW_PITCH + 2;
-        int marginX0 = Math.max(6, site.depotCols * 2 - target.sx + 4);
-        env.pinSite(ox - marginX0, oz - depotDepth0, ox + target.sx + marginX0, oz + target.sz + 6, ox, oz - 2);
+        int marginX0 = Math.max(Math.max(6, site.depotCols * 2 - target.sx + 4), System.getenv("MCB_QUARRY") == null ? 0 : Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MARGIN", "20")));
+        env.pinSite(ox - marginX0, oz - depotDepth0, ox + target.sx + marginX0, oz + target.sz + Math.max(6, marginX0), ox, oz - 2);
         long tc = System.currentTimeMillis();
         // MCB_SEED=k: the bot starts k blocks further along the front of the build. Nothing else changes, but the
         // whole run takes another course: the way to measure how much of a verdict is the build and how much is chance.
@@ -101,9 +101,12 @@ public final class BuildRun {
         client.clearChanges();
         int depotDepth = Site.ROW_GAP + site.depotRows * Site.ROW_PITCH + 2;
         int marginX = Math.max(6, site.depotCols * 2 - target.sx + 4);
+        // (hugefix: MCB_QUARRY) a wider margin of ground round the build to dig loose blocks from
+        int qm = System.getenv("MCB_QUARRY") == null ? 0 : Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MARGIN", "20"));
+        marginX = Math.max(marginX, qm);
         int ground = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
         int top = Math.min(8, env.level.getMaxY() - (site.oy + target.sy));
-        Grid grid = new Grid(ox, site.oy, oz, target.sx, target.sy, target.sz, target.ids, marginX, depotDepth, 6, top, ground);
+        Grid grid = new Grid(ox, site.oy, oz, target.sx, target.sy, target.sz, target.ids, marginX, depotDepth, Math.max(6, qm), top, ground);
         long tSetup = System.currentTimeMillis() - t0;
         Builder b = new Builder(client, grid, site, oracle);
         current = b;

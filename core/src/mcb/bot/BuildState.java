@@ -228,8 +228,11 @@ abstract class BuildState extends Body {
         if (!rules.ownBlocksOnly) return true;
         if (isSupplyChest(x, y, z)) return false;
         if (g.inBox(x, y, z)) return true;
+        if (quarryAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == quarryAllow) return true;   // (hugefix: QUARRY)
         return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z));
     }
+    /** (hugefix: QUARRY) the one ground cell outside the box that may be broken now. */
+    int quarryAllow = -1;
 
     int col(int x, int z) { return (z - g.z0) * g.nx + (x - g.x0); }
 
@@ -256,6 +259,9 @@ abstract class BuildState extends Body {
         tickUse.merge(activity, 1L, Long::sum);
         climbTick();
         if (wentDown) downUse.merge(activity, 1L, Long::sum);
+        Ckpt.act = activity; Ckpt.botX = cx(); Ckpt.botY = cy(); Ckpt.botZ = cz(); Ckpt.botTick = ticks;
+        if (Ckpt.active()) Ckpt.tick((Builder) this);   // (hugefix) timeline / checkpoint / resume
+        if (restocking) tickUse.merge(activity.equals("travel") ? "travel_restock" : "in_restock", 1L, Long::sum);   // (hugefix: subsets, not extra ticks)
         if (Cheat.ANY && Cheat.freeActivity(activity)) { freed++; if (Cheat.FREE_UP && (activity.equals("pillar") || activity.equals("bridge") || activity.equals("tower"))) freedUp++; else freedDown++; }
         if (!restocking && c.screenOpen() && !inventoryOpenByMe) {
             // a click opened some block's screen (a chest, a hopper ...): close it again, or the bot stands frozen
@@ -1001,6 +1007,9 @@ abstract class BuildState extends Body {
     abstract boolean route(int x, int y, int z, int maxExpand);
     abstract boolean goTo(Stance st);
     abstract boolean restockWorthwhile();
+    abstract boolean quarryCheck(int need);
+    abstract void boundCheck();
+    abstract void dropWatch();
     abstract boolean lean(int x, int y, int z, int dir);
     abstract boolean leanImpl(int x, int y, int z, int dir);
     abstract void endLean();
@@ -1052,6 +1061,7 @@ abstract class BuildState extends Body {
     abstract boolean collectDrops();
     abstract boolean collectFresh();
     abstract void undoRopeImpl();
+    abstract void undoPick();
     abstract boolean breakUnderfoot(int sx, int sy, int sz, int bx, int by, int bz);
     abstract boolean clearBelow(int x, int y, int z);
     abstract boolean looseBelow(int x, int y, int z);

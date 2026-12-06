@@ -82,12 +82,22 @@ abstract class Scaffolds extends Stances {
         else if (had > 0 && thrifty() && collectDrops()) thriftCollects++;
     }
 
+    /** UNDO_PICK (MCB_UNDOPICK; hugefix): taking its way down, before the bot leaves a level by a pillar of its rope it
+     *  walks (no new blocks) for its own drops lying on that level within UNDO_PICK_R - what fell there while it
+     *  worked and took bridges in. Once the pillar is gone they lie out of reach (most despawned pieces lie on the
+     *  build's upper floors). Then it walks back to the rope and goes on. */
+    static final boolean UNDO_PICK = Sw.env("MCB_UNDOPICK") != null;
+    static final int UNDO_PICK_R = Integer.parseInt(System.getenv().getOrDefault("MCB_UNDOPICK_R", "24"));
+    public long undoPicks, undoPickGot;
     void undoRopeImpl() {
         endLean();
+        int lastKind = -1;
         while (!rope.isEmpty()) {
             int[] e = rope.get(rope.size() - 1);
             int cell = e[7];
             if (!scaffold.contains(cell)) { rope.remove(rope.size() - 1); continue; }
+            if (UNDO_PICK && e[0] == Nav.PILLAR && lastKind != Nav.PILLAR) undoPick();
+            lastKind = e[0];
             int bx = g.xOf(cell), by = g.yOf(cell), bz = g.zOf(cell);
             // get to the far end of this piece (walking or dropping only)
             boolean there = cx() == e[4] && cy() == e[5] && cz() == e[6] && c.onGround();
@@ -345,6 +355,22 @@ abstract class Scaffolds extends Stances {
         return !open && wayOut(cx(), cy(), cz());
     }
 
+    /** FALL_GUARD (MCB_FALLGUARD): the bot does not break the temporary block it stands on (or that carries it) when it
+     *  would then fall more than FALL_MAX blocks: from the top of its own rope such a fall leaves the rope standing with
+     *  no way back up to take it down (and in the game it is fall damage). It breaks it from beside, or leaves it. */
+    static final boolean FALL_GUARD = Sw.env("MCB_FALLGUARD") != null;
+    static final int FALL_MAX = Integer.parseInt(System.getenv().getOrDefault("MCB_FALL_MAX", "3"));
+    public long fallKept;
+    int fallWithout(int cell) {
+        char was = g.cur[cell];
+        g.cur[cell] = 0;
+        try {
+            int ty = cy();
+            while (ty > g.y0 && g.stand16(cx(), ty, cz()) < 0 && g.passable(cx(), ty, cz())) ty--;
+            return cy() - ty;
+        } finally { g.cur[cell] = was; }
+    }
+
     boolean removeScaffoldImpl(int i) {
         checkScaffold();
         // while building: a temporary block (or column) that is the bot's only way out of where it stands stays for
@@ -383,6 +409,7 @@ abstract class Scaffolds extends Stances {
             // (the X_KEEP test above is skipped for a bot that has just dropped onto the block and for a helper block lent
             // for a click, mustRemove): from beside it, or not at all
             if (hereOk && NO_STRAND && c.onGround() && cx() == x && cy() == y + 1 && cz() == z && strandsWithout(i)) { hereOk = false; noStrandKept++; }
+            if (hereOk && FALL_GUARD && c.onGround() && fallWithout(i) > FALL_MAX) { hereOk = false; fallKept++; }
             if (!hereOk) { unsafeSpots++; badStand.add(g.idx(cx(), cy(), cz())); }
             if (hereOk && findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z))))) { settle(); return true; }
