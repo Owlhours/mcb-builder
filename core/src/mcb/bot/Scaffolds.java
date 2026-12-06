@@ -204,7 +204,7 @@ abstract class Scaffolds extends Stances {
             ropeUndone++;
             // the entry itself, not the last one: a nested take-down above (removeScaffold -> tunnelTo -> undoRope) can have
             // emptied or changed the rope already (rope.remove(size-1) on an empty rope: IndexOutOfBoundsException, int2 client)
-            rope.remove(e);
+            ropeTaken(rope, e);
         }
         if (!rope.isEmpty()) { ropeOrphaned += rope.size(); rope.clear(); }   // could not be undone now: the final clean-up gets them
     }
@@ -261,12 +261,23 @@ abstract class Scaffolds extends Stances {
         boolean ok = found && count(scaffoldItem) >= nav.scaffoldMoves && count(towerItem) >= nav.towerMoves && travel();
         towersOff = tw;
         nav.towersOn = on;
-        if (rope.size() > n0) {
-            // (what the climb put on the rope is not kept: it stands as ordinary scaffolding, for the clean-up)
-            ropeOrphaned += rope.size() - n0;
-            rope.subList(n0, rope.size()).clear();
-        }
+        // (what the climb put on the rope is not kept: it stands as ordinary scaffolding, for the clean-up)
+        ropeOrphaned += ropeDropSince(rope, n0);
         return ok && cx() == x && cy() == y && cz() == z && c.onGround();
+    }
+
+    /** The rope take-down's bookkeeping for the piece of entry e just taken down: removes that entry itself (by identity),
+     *  wherever it now is, and nothing if a nested take-down already removed it or emptied the rope. Returns whether it was
+     *  still there. (Unit tests: core/test/mcb/bot/RopeListTest.) */
+    static boolean ropeTaken(List<int[]> rope, int[] e) { return rope.remove(e); }
+
+    /** Drops the entries put on the rope since it had n0 (none if a nested take-down shrank it below n0 meanwhile);
+     *  returns how many it dropped. */
+    static int ropeDropSince(List<int[]> rope, int n0) {
+        int n = rope.size() - n0;
+        if (n <= 0) return 0;
+        rope.subList(n0, rope.size()).clear();
+        return n;
     }
 
     /** HUNG_BACK: is a lost rope of n pieces whose top stands h above the floor of the build worth the climb back? */
