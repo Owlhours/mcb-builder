@@ -595,7 +595,7 @@ public final class Env {
         net.minecraft.server.WorldStem stem = net.minecraft.util.Util.blockUntilDone(ex -> net.minecraft.server.WorldLoader.load(ic, ctx -> {
             net.minecraft.core.Registry<net.minecraft.world.level.dimension.LevelStem> none =
                 new net.minecraft.core.MappedRegistry<>(net.minecraft.core.registries.Registries.LEVEL_STEM, com.mojang.serialization.Lifecycle.stable()).freeze();
-            net.minecraft.world.level.levelgen.WorldDimensions dims = ctx.datapackWorldgen().lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET)
+            net.minecraft.world.level.levelgen.WorldDimensions dims = ClientProtocol.worldgen(ctx).lookupOrThrow(net.minecraft.core.registries.Registries.WORLD_PRESET)
                 .getOrThrow(net.minecraft.world.level.levelgen.presets.WorldPresets.NORMAL).value().createWorldDimensions();
             net.minecraft.world.level.levelgen.WorldDimensions.Complete c = dims.bake(none);
             net.minecraft.world.level.storage.PrimaryLevelData ld = new net.minecraft.world.level.storage.PrimaryLevelData(settings, c.specialWorldProperty(), c.lifecycle());

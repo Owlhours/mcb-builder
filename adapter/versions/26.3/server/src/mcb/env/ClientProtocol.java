@@ -62,4 +62,8 @@ final class ClientProtocol {
     static void breakFaceChanged(ServerGamePacketListenerImpl net, BlockPos pos, Direction face) {
         net.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.CHANGE_DESTROY_DIRECTION, pos, face));
     }
+
+    /** (survival env, Env.bootSurvival) the world-generation registries of a data load: 26.2 datapackWorldgen(),
+     *  26.3 datapackWorldRegistries(). */
+    static net.minecraft.core.HolderLookup.Provider worldgen(net.minecraft.server.WorldLoader.DataLoadContext ctx) { return ctx.datapackWorldRegistries(); }
 }

@@ -51,4 +51,8 @@ final class ClientProtocol {
     static void breakFaceChanged(ServerGamePacketListenerImpl net, BlockPos pos, Direction face) {
         throw new UnsupportedOperationException("Minecraft 26.2 has no CHANGE_DESTROY_DIRECTION");
     }
+
+    /** (survival env, Env.bootSurvival) the world-generation registries of a data load: 26.2 datapackWorldgen(),
+     *  26.3 datapackWorldRegistries(). */
+    static net.minecraft.core.HolderLookup.Provider worldgen(net.minecraft.server.WorldLoader.DataLoadContext ctx) { return ctx.datapackWorldgen(); }
 }
