@@ -155,6 +155,7 @@ public final class SurvivalRun {
         env.pinSite(ox - reach, oz - reach, ox + target.sx + reach, oz + target.sz + reach, ox + target.sx / 2, oz + target.sz / 2);
         // every chunk of the neighbourhood generated and loaded before anything is read (else unloaded columns read as
         // stone, and runs differ by how far the async loading got)
+        DetProbe.build = build;
         loadAll(env, ox - reach, oz - reach, ox + target.sx + reach, oz + target.sz + reach);
         // MCB_SURV_TERRAIN=<dir>: the generated terrain of the neighbourhood is saved on the first run of a site and put back
         // exactly on later runs (vanilla's threaded feature placement differs a little from run to run), worldgen animals
@@ -224,6 +225,7 @@ public final class SurvivalRun {
             net.minecraft.world.level.storage.LevelData.RespawnData.of(level.dimension(), hut.bedHead, 0f, 0f), false), false);
         giveKit(env, client);
         DetRand.reset(env, client, seed ^ wseed);
+        DetProbe.open(build); DetProbe.line("s", 0, env, client);
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
         int stone = Block.getId(Blocks.STONE.defaultBlockState());
@@ -252,6 +254,7 @@ public final class SurvivalRun {
             st.ticks++;
             if (wallDeadline > 0 && System.currentTimeMillis() > wallDeadline) throw new IllegalStateException("wall limit");
             tickStats(env, client, st, tw0);
+            DetProbe.line("t", st.ticks, env, client);
             if (!client.player.isDeadOrDying()) lastCarried[0] = carriedAll(client);
             st.drops.update(client);
         };
@@ -400,6 +403,7 @@ public final class SurvivalRun {
             BlockState s1 = level.getBlockState(q.set(x, y, z));
             if (s1.getBlock() != s0.getBlock() && !(s1.is(Blocks.DIRT) && s0.is(BlockTags.DIRT))) { cleared++; if (!grid.inBox(x, y, z)) outsideBroken++; }
         }
+        DetProbe.close();
         out.wallMs = System.currentTimeMillis() - w0;
         var c = out.cols;
         c.put("wseed", "" + wseed); c.put("site_x", "" + ox); c.put("site_z", "" + oz); c.put("floor_y", "" + oy); c.put("biome", biome);
@@ -458,7 +462,9 @@ public final class SurvivalRun {
     static void loadAll(Env env, int x0, int z0, int x1, int z1) {
         for (int cx = (x0 >> 4) - 1; cx <= (x1 >> 4) + 1; cx++) for (int cz = (z0 >> 4) - 1; cz <= (z1 >> 4) + 1; cz++)
             env.level.getChunk(cx, cz);
+        DetProbe.gen(env, "gen0", x0, z0, x1, z1);
         for (int i = 0; i < 40; i++) env.tickServer();
+        DetProbe.gen(env, "gen1", x0, z0, x1, z1);
         for (int cx = (x0 >> 4) - 1; cx <= (x1 >> 4) + 1; cx++) for (int cz = (z0 >> 4) - 1; cz <= (z1 >> 4) + 1; cz++)
             if (!env.level.hasChunk(cx, cz)) env.level.getChunk(cx, cz);
     }

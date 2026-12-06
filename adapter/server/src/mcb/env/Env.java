@@ -598,9 +598,32 @@ public final class Env {
             .findSpecial(MinecraftServer.class, "tickServer", MethodType.methodType(void.class, BooleanSupplier.class), GameTestServer.class);
         Env env = new Env(server, tick);
         env.survival = true;
+        if (SURV_DET) env.detLevels(worldSeed);
         env.skipIdleWorld = false;
         env.applySurvivalRules();
         return env;
+    }
+    /**
+     * (simsurv) MCB_SURV_DET=1 (with the -javaagent detrand.jar, which then runs the server's worker and IO executors on
+     * the server thread): every level's random and its random-tick position LCG (Level.randValue, which vanilla seeds
+     * from a thread-local random) start from fixed values derived from the world seed, right after the server is up
+     * and before any level has ticked, so that everything from the first tick on repeats run to run.
+     */
+    public static final boolean SURV_DET = System.getenv("MCB_SURV_DET") != null;
+    void detLevels(long worldSeed) {
+        try {
+            if (!Class.forName("DetRandHook").getField("SYNC").getBoolean(null)) throw new IllegalStateException("MCB_SURV_DET without the detrand agent's sync executors");
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException("MCB_SURV_DET set but the JVM has no -javaagent:detrand.jar", e); }
+        try {
+            java.lang.reflect.Field rv = net.minecraft.world.level.Level.class.getDeclaredField("randValue");
+            rv.setAccessible(true);
+            int i = 0;
+            for (ServerLevel l : server.getAllLevels()) {
+                i++;
+                l.getRandom().setSeed(worldSeed * 0x9E3779B97F4A7C15L + i);
+                rv.setInt(l, (int) (worldSeed * 31 + i * 0x2F6B1C3DL));
+            }
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
     /** (survival env) The overworld clock (day time = total ticks mod 24000). */
     public net.minecraft.core.Holder<net.minecraft.world.clock.WorldClock> overworldClock() {
