@@ -52,6 +52,13 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
  * labelled k; the player state after that tick is labelled k; the planner's reports between tick k and k+1 carry
  * the planner's own count, which is also k. The five server ticks after the planner ended (before the judge looks)
  * are labelled T+1 .. T+5.
+ *
+ * <p>Header provenance (for the viewer's past-runs menu; never "?"): {@code bot.commit} (full sha), {@code bot.branch},
+ * {@code bot.dirty} and {@code harness.commit} from MCB_REPLAY_SHA / _BRANCH / _DIRTY / _HARNESS, else from the
+ * classpath resource mcb-build.properties, else "unknown"; {@code bot.build} = MCB_REPLAY_CLASSES or the classes
+ * directory. {@code run.box} = MCB_REPLAY_BOX or the host name; {@code run.campaign} = MCB_REPLAY_CAMPAIGN, the
+ * runner's campaign, or the MCB_REPLAY directory's name; {@code run.arm} = MCB_REPLAY_ARM (a short arm label such as
+ * base, climbh12), else "default". None of these enter switch_hash.
  */
 public final class TraceWriter implements Trace.Sink, TraceTap {
     public static final int VERSION = 1;
@@ -701,8 +708,9 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         h.put("format", "mcbt"); h.put("version", VERSION); h.put("detail", FULL ? "full" : "basic");
         h.put("created", java.time.Instant.now().toString());
         h.putAll(meta);
-        h.put("bot", Map.of("commit", envOr("MCB_REPLAY_SHA", "?"), "branch", envOr("MCB_REPLAY_BRANCH", "?"), "dirty", envOr("MCB_REPLAY_DIRTY", "?"), "build", envOr("MCB_REPLAY_CLASSES", "?")));
-        h.put("harness", Map.of("commit", envOr("MCB_REPLAY_HARNESS", "?"), "runner", meta.containsKey("runner") ? meta.get("runner") : "BuildRun"));
+        h.put("bot", Map.of("commit", stamp("MCB_REPLAY_SHA", "bot.commit"), "branch", stamp("MCB_REPLAY_BRANCH", "bot.branch"), "dirty", stamp("MCB_REPLAY_DIRTY", "bot.dirty"), "build", envOr("MCB_REPLAY_CLASSES", classesDir())));
+        h.put("harness", Map.of("commit", stamp("MCB_REPLAY_HARNESS", "harness.commit"), "runner", meta.containsKey("runner") ? meta.get("runner") : "BuildRun"));
+        h.put("run", Map.of("box", box(), "campaign", envOr("MCB_REPLAY_CAMPAIGN", meta.containsKey("campaign") ? String.valueOf(meta.get("campaign")) : campaignOfDir()), "arm", envOr("MCB_REPLAY_ARM", "default")));
         Map<String, String> sw = switches();
         h.put("switches", sw);
         h.put("switch_hash", switchHash(sw, meta));
@@ -837,7 +845,38 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         }
     }
 
-    static String envOr(String k, String d) { String v = System.getenv(k); return v == null ? d : v; }
+    static String envOr(String k, String d) { String v = System.getenv(k); return v == null || v.isBlank() ? d : v; }
+
+    /** Build stamp for the header (never "?"): the environment variable, else the classpath resource
+     *  mcb-build.properties (keys bot.commit = full sha, bot.branch, bot.dirty, harness.commit; written by the build that
+     *  made the classes), else "unknown". */
+    static String stamp(String env, String key) {
+        String v = System.getenv(env);
+        if (v != null && !v.isBlank()) return v;
+        String p = STAMP.getProperty(key);
+        return p == null || p.isBlank() ? "unknown" : p;
+    }
+    static final java.util.Properties STAMP = new java.util.Properties();
+    static {
+        try (var in = TraceWriter.class.getClassLoader().getResourceAsStream("mcb-build.properties")) { if (in != null) STAMP.load(in); }
+        catch (Exception e) { /* no stamp: "unknown" */ }
+    }
+    /** The classes directory (or jar) this writer was loaded from. */
+    static String classesDir() {
+        try { return Path.of(TraceWriter.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString(); }
+        catch (Exception e) { return "unknown"; }
+    }
+    /** run.box: MCB_REPLAY_BOX, else the host name (a box's container name). */
+    static String box() {
+        String v = envOr("MCB_REPLAY_BOX", envOr("HOSTNAME", null));
+        if (v != null) return v;
+        try { return java.net.InetAddress.getLocalHost().getHostName(); } catch (Exception e) { return "unknown"; }
+    }
+    /** run.campaign default: the name of the MCB_REPLAY directory. */
+    static String campaignOfDir() {
+        Path f = Path.of(DIR).toAbsolutePath().normalize().getFileName();
+        return f == null ? "unknown" : f.toString();
+    }
 
     /** The effective switches: Sw's baked-in defaults with the environment's overrides, plus every other MCB_* variable. */
     static Map<String, String> switches() {
