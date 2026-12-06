@@ -27,10 +27,14 @@ Free, open source (MIT) and unofficial: you run it in your own copy of Minecraft
 |---|---|
 | ![Close up: scaffolding columns and ladders against a half-built stone wall](docs/media/scaffolding-closeup.webp) | ![A ring of floating islands on tall supports, built by the bot](docs/media/floating-islands.webp) |
 
-**How well it builds.** In testing it completed **963 of 1,000** randomly drawn builds, and **89 %** of builds over
-10,000 blocks. That sample left out builds with redstone components and builds with blocks a survival player can't
-place; on an unfiltered sample it was 929 / 1,000. These figures come from a simulator that matched the real game
-tick for tick on the builds checked in both; [docs/METHOD.md](docs/METHOD.md) says how they were measured.
+**How well it builds.** In testing, release 1.0.0 completed **963 of 1,000** randomly drawn builds, and **89 %** of
+builds over 10,000 blocks. That sample left out builds with redstone components and builds with blocks a survival
+player can't place; on an unfiltered sample it was 929 / 1,000. These figures come from a simulator that matched
+the real game tick for tick on the builds checked in both; [docs/METHOD.md](docs/METHOD.md) says how they were
+measured. The 1,000-build sample has not been re-run for 1.1.0. Release 1.1.0 was measured in the real game code
+(headless, repeatable runs, three sites) on smaller development sets: on a 130-build set it passes at least as often and
+takes about half the game time of the first tree after 1.0.0 (12-02), and it does much better where temporary blocks
+are limited or falls hurt (see [docs/HISTORY.md](docs/HISTORY.md), "1.1.0").
 
 ## Two mods
 
@@ -68,7 +72,9 @@ the [schematic readers](core/src/mcb/schem/README.md), the [judge](core/src/mcb/
 Before and after a change, run `tools/test.sh` (unit tests, no game needed), `gate/gate.sh` (31 test builds,
 generated in code, built by the real bot in the headless game; every tick and count must match) and
 `tools/client-check.sh` (the client mod's planner in the client's settings, against its recorded rows, plus
-float, shortage and death checks). CI runs all three. After a deliberate change of behaviour, re-record with
+float, shortage and death checks). CI runs all three. Behaviours are behind switches with defaults in `core/src/mcb/bot/Sw.java` (`MCB_<X>=off` turns
+one off, `MCB_STOCK=1` restores the defaults from before 12-02); `MCB_DETRAND` makes headless runs repeatable
+([adapter/README.md](adapter/README.md)). After a deliberate change of behaviour, re-record with
 `gate/gate.sh --record` (per Minecraft version) and `tools/client-check.sh --record`. [docs/DESIGN.md](docs/DESIGN.md) explains
 the layout and how "nothing changed" was checked when it was reorganised;
 [docs/BUILDING-ON-IT.md](docs/BUILDING-ON-IT.md) what you are walking into.
@@ -76,7 +82,8 @@ the layout and how "nothing changed" was checked when it was reorganised;
 ## How it was made
 
 The code was written by Claude agents in an automated loop against a fixed benchmark, over ten days in November 2026,
-with a person setting the goals and making the calls. The commit history is the real development history, and the
+and then in a series of measured experiments in December 2026 (release 1.1.0), with a person setting the goals and
+making the calls. The commit history is the real development history, and the
 commits name the agent in a `Co-Authored-By` line. Changes were judged by measurement on held-out builds rather than
 read line by line; [docs/BUILDING-ON-IT.md](docs/BUILDING-ON-IT.md) explains what that means for anyone reusing the
 code, and [prompts.md](prompts.md) records what the owner asked for along the way.

@@ -7,6 +7,10 @@ scaffolding, places and breaks blocks within reach, and takes its blocks from co
 It uses the same planner as the [singleplayer mod](../builder/README.md), but drives the real client instead of
 a server-side bot player.
 
+Since 0.3.0 it also guards against falls where they hurt: it steps off edges and narrow footing carefully, takes
+its own ways down without falling, places a block under a fall that would hurt, and jumps short gaps instead of
+building across them.
+
 It stops and hands control back to you on any of these: damage, low health or food, a hostile mob or another
 player nearby, lava or fire nearby, a fall, a burst of server setbacks, or any key you press.
 
@@ -26,7 +30,7 @@ Put your schematics (`.schem`, `.litematic`, `.nbt`, `.schematic`) in `.minecraf
 2. **Fill them,** or your inventory, with what the build needs. Add **32 or more temporary blocks** of a kind the
    build doesn't use (moss, dirt, netherrack or cobblestone), and **16 or more scaffolding**. The preview lists
    what's needed. These are the least it starts with: tall builds use up many more temporary blocks (a few stacks
-   for a tower of glass), because the blocks it takes down again are not always picked up.
+   for a tower of glass). Several kinds of temporary block are fine: it uses all of them.
 3. **Run `/mcbc build <name>`.** The build goes 3 blocks in front of you, at your feet's height.
    - `/mcbc build <name> x y z` puts the schematic's origin at x y z, as Litematica and Baritone place it (y is the
      first layer above the ground for a file whose bottom layer has blocks). Empty layers at the bottom of the file
@@ -54,15 +58,18 @@ Put your schematics (`.schem`, `.litematic`, `.nbt`, `.schematic`) in `.minecraf
 
 Opening the chat pauses it, and it carries on by itself when the chat closes. If it runs out of a material
 mid-build, it first reads the supply containers again, then, if there really is none left, pauses and says what it
-needs. Fill a container and run `/mcbc resume`. The same goes for temporary blocks: without them it cannot reach
-cells high up, so when they run out (or it cannot get down to the containers without them) it pauses and asks for
-more of the kind it started with (it names it). `/mcbc resume` without adding any carries on and skips those cells; a build that ends with cells missing
-says why they were skipped.
+needs. Fill a container and run `/mcbc resume`. Temporary blocks work differently: it doesn't pause for them. When one kind runs out it goes on with
+another it carries or finds in the containers; when they run low it picks up what its breaking drops, takes back
+temporary blocks of its own that it no longer needs, and swaps stacks at a full chest. If the containers have none
+left it posts a notice once asking for more and carries on. Cells it still can't reach without them are skipped, and
+a build that ends with cells missing says why.
 
 **If you die,** the build pauses and waits. After you respawn (in the same dimension), `/mcbc resume` starts it
 again where it stands: the bot reads the site and the containers again and builds what is still missing. Walk back
-near the site first if you respawned far away; it says so if parts of the site are not loaded. What you dropped is
-not picked up, so the containers may now run short; it tells you, as at any start. With `autoResumeAfterDeath` on,
+near the site first if you respawned far away; it says so if parts of the site are not loaded. It first walks back
+to where you died and picks up what you dropped there, also up on the build or past its edge, as long as the items
+are still lying there (about 280 s after the death); only then does it read the containers, and it tells you if
+something is still short. With `autoResumeAfterDeath` on,
 it starts again by itself once you are healthy and nothing hostile is near.
 
 ## Settings (`config/mcb-client.properties`)
@@ -135,7 +142,7 @@ None of the runs changed anything outside the box. It hasn't been tested on publ
 
 ```
 cd client
-./build.sh            # -> client/build/mcb-client-0.2.0.jar
+./build.sh 0.3.0      # -> client/build/mcb-client-0.3.0.jar
 ```
 
 You need a JDK 25, `curl`, `unzip` and `python3`. The script downloads into `.deps/` at the top of the repository

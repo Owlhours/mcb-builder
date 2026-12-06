@@ -7,10 +7,11 @@ version touches only this folder (see [versions/](versions/)).
 |---|---|---|---|
 | `src/` | `mcb.mc` | the game ↔ planner bridge both mods share: `BlockFacts` (fills the planner's block and item tables from the game), `GameStates` (schematic block states → the game's state ids, with its data fixers), `GameSurvival` (the judge's "can it stay here?"), `Convert` | everything |
 | `server/src/` | `mcb.env` | the server-side body: `Env` (the vanilla server in-process, or the integrated server's own loop), `BotPlayer` (a server-side player moved by the vanilla physics), `BotClient` (the planner's `Client` on it: keys, view, clicks through the server's real packet handlers), `ServerOracle`, `Depot` (the supply chests a depot site sets up) | the singleplayer mod, the headless runner |
-| `headless/src/` | `mcb.headless` | one build start to verdict (`BuildRun`), the regression gate's runner (`Gate`), the client mod's settings headless (`ClientRun`, `ClientGate`), `OracleExample` | `gate/gate.sh`, `tools/client-check.sh`, the harness in mcb-sim |
+| `headless/src/` | `mcb.headless` | one build start to verdict (`BuildRun`), the regression gate's runner (`Gate`), the client mod's settings headless (`ClientRun`, `ClientGate`, and the float, shortage and death checks), the replay-trace writer (`TraceWriter`, with `MCB_REPLAY=<dir>`), `OracleExample` | `gate/gate.sh`, `tools/client-check.sh`, the harness in mcb-sim |
 | `builder/` | `mcb.mod` | the singleplayer Fabric mod: commands, the server-tick mixin, the job | `builder/build.sh` |
 | `client/` | `mcbc` | the client Fabric mod: `LocalClient` (the planner's `Client` on your own player), `ClientOracle`, safety stops, commands, mixins | `client/build.sh` |
-| `versions/` | | the pins of each Minecraft version (`<mc>.env`) | `tools/deps.sh` |
+| `versions/` | | the pins of each Minecraft version (`<mc>.env`) and the few source files that differ between versions (`<mc>/`) | `tools/deps.sh`, the build scripts |
+| `detrand/` | | the `MCB_DETRAND` java agent: seeds the game's clock-seeded random draws and item-drop randoms afresh at each run's start, so headless runs repeat (`build.sh` makes `detrand.jar`) | headless runs, the harness in mcb-sim |
 
 ## The placement oracle on its own
 

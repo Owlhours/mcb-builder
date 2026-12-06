@@ -15,9 +15,12 @@ else. The bot builds well, but the code was written for one benchmark, and that 
 - **The comments speak an internal language.** They refer to revision names (`covertour`, `hungtower`...), to the
   Rust simulator's functions and environment variables (`rev().walk_way`, `MCSIM_COVW`), and to build hashes from
   the corpus. None of those are in this repository. [HISTORY.md](HISTORY.md) has a glossary of the revision names.
-- **There are about 40 `MCB_NO_*` environment switches.** Each turns off one revision, and they exist so a change
-  could be blamed on one build. They are all on by default. Removing one changes the bot's course on many builds,
-  so treat them as features, not dead code.
+- **There are many environment switches.** About 60 `MCB_NO_*` switches each turn off one revision; they exist so a
+  change could be blamed on one build, and they are on by default. Since 12-02 the experiments added about 200 more
+  `MCB_<X>` switches and settings: most of the kept ones are on by default (`core/src/mcb/bot/Sw.java` has the table;
+  `MCB_<X>=off` turns one off, `MCB_STOCK=1` restores the defaults from before 12-02), and some experiments are left
+  off. Many of the newer ones act only where supplies are finite or falls hurt. Removing one changes the bot's course
+  on many builds, so treat them as features, not dead code.
 - **The commit history is real but filtered.** It's the development history cut down to the files in this
   repository. Messages often mention files, tools and sets that aren't here.
 
@@ -39,8 +42,9 @@ else. The bot builds well, but the code was written for one benchmark, and that 
   thinks, up to `maxThinkMs`.
 - **Memory grows with the site box.** The grid and route search keep about 17 bytes per cell of the box. Sites
   over about 100 million cells would need a sparse representation.
-- **Classes are big.** The bot is about 6,600 lines, and `Moves` and `Builder` are over a thousand lines each of
-  interlocking rules.
+- **Classes are big.** The bot (`core/src/mcb/bot`) was about 6,600 lines at 1.0.0 and is about 11,400 at 1.1.0;
+  `Moves` and `Builder` are about 2,000 lines each, and `Placing` and `Supplies` over a thousand, of interlocking
+  rules.
 
 ## Assumptions it makes
 

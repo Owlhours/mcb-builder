@@ -14,6 +14,12 @@ place. How it works is in [docs/METHOD.md](../../../../docs/METHOD.md) §2.
 | `Body` | walking, aiming, clicking and holding items, on a `Client` |
 | `BuildState` → `Moves` → `Placing` → `Stances` → `Scaffolds` → `Supplies` → `Builder` | the planner proper, one concern each (shared state; routes and travel; one block into one cell; where to stand; temporary blocks; supply trips; order of work and the main loop) |
 | `Rules` | what the world is like: fall damage, whose blocks are around, whether the world is re-read (the singleplayer mod's and the client mod's worlds differ here) |
+| `Sw` | the switch defaults baked in (`MCB_<X>=off` turns one off, `MCB_STOCK=1` restores the defaults from before 12-02) |
+| `Gap`, `Plan` | gap jumps as a route move (on by default); the planned-moves weighing (`MCB_PLAN`, off) |
+| `NavQueue` | the route search's open list, a 4-ary heap (`MCB_NAVQ=bin` for the binary heap) |
+| `Cheat` | measurement-only hooks for the cheat ladder, off unless `MCB_CHEAT` is set |
+| `Trace` | the replay-trace hooks (`MCB_REPLAY`): they only hand over values the planner already has, so a traced run takes the same course |
+| `Ckpt` | checkpoints by deterministic replay, for experiments; no decision reads it |
 
 ## The route search on its own
 
@@ -27,11 +33,13 @@ boolean found = nav.search(sx, sy, sz, gx, gy, gz, maxExpand, (x, y, z) -> allow
 for (int k = 0; k < nav.length; k++) { nav.path[3 * k] ...; nav.move[k] ...; }   // Nav.WALK, JUMP, DROP, PILLAR, BRIDGE ...
 ```
 
-Moves: walking, sprinting, jumping, dropping (capped by `maxFall16` when fall damage is on), climbing ladders and
-scaffolding, opening doors and gates, and — where the rule passed to `search` allows — pillaring and bridging with
-temporary blocks, putting up scaffolding columns, and mining through. Costs are in the `C_*` constants. Routes are
-good, not guaranteed shortest (the heuristic is weighted). A search has three outcomes: found, `exhausted` (no way),
-or the budget ran out (`!found && !exhausted`); the planner treats the last as "don't know", never as "no way".
+Moves: walking, sprinting, jumping, gap jumps, dropping (capped by `maxFall16` when fall damage is on), climbing
+ladders and scaffolding, opening doors and gates, and — where the rule passed to `search` allows — pillaring and
+bridging with temporary blocks, putting up scaffolding columns, and mining through. Two more, off by default, are
+sliding down onto a scaffolding column (`MCB_SLIDE`) and bridging with a block of the build itself (`MCB_TBRIDGE`).
+Costs are in the `C_*` constants. Routes are good, not guaranteed shortest (the heuristic is weighted). A search has
+three outcomes: found, `exhausted` (no way), or the budget ran out (`!found && !exhausted`); the planner treats the
+last as "don't know", never as "no way".
 
 The grid must not change while a search runs (rules passed in, such as the mine rule, must answer the same for the
 same cell within one search): each search remembers, per cell, the footing (`stand16`, `hang`), whether the bot's
@@ -56,7 +64,7 @@ different body (another client framework, a protocol client, an NPC), implement 
 `mcb.game.Oracle`; the two that ship are `mcb.env.BotClient`/`ServerOracle` (a server-side player) and
 `mcbc.LocalClient`/`ClientOracle` (the player's own client), in `adapter/`. Read
 [docs/BUILDING-ON-IT.md](../../../../docs/BUILDING-ON-IT.md) first: the planner's rules were tuned on a benchmark,
-and their switches (`MCB_NO_*`) are part of how it was measured.
+and their switches (`MCB_NO_*`, or `MCB_<X>=off`) are part of how it was measured.
 
 **Safe to change?** Run `gate/gate.sh` (31 generated test builds, every tick and count compared) and, for the
 client mod's settings, `tools/client-check.sh`. Both run in CI.

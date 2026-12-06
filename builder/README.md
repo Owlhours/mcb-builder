@@ -24,10 +24,12 @@ falls. It never flies or airplaces, and it places and breaks only within normal 
 - **It checks its own work.** `/mcb judge` compares the world with the schematic in 16×16×16 sections. A
   section passes with at most 3 % wrong cells, and a build passes when every section passes.
 
-**In testing:** the bot completed 963 of 1,000 randomly drawn builds, and 89 % of the builds over 10,000
+**In testing:** release 1.0.0 completed 963 of 1,000 randomly drawn builds, and 89 % of the builds over 10,000
 blocks. That sample left out builds with redstone components and builds with blocks a survival player can't
 place; an unfiltered sample gave 929 / 1,000. These numbers come from a simulator, which matched the real game
-tick for tick on the builds that were checked in both. See [../docs/METHOD.md](../docs/METHOD.md).
+tick for tick on the builds that were checked in both. See [../docs/METHOD.md](../docs/METHOD.md). The sample has
+not been re-run for 1.1.0, which was measured on smaller development sets; see
+[../docs/HISTORY.md](../docs/HISTORY.md) ("1.1.0").
 
 ## Install
 
@@ -47,7 +49,13 @@ Create a **new Superflat world** with **Allow Commands on**, and set render dist
 | `/mcb pause` / `/mcb resume` | pauses and resumes the bot |
 | `/mcb stop` | ends the build and leaves everything as it is |
 | `/mcb status` | the phase, cells done, blocks placed, scaffolding standing, ticks so far |
-| `/mcb judge` | PASS or FAIL, with the failing sections and their most common wrong cells |
+| `/mcb judge` | PASS or FAIL, with the failing sections and their most common wrong cells; a last line counts the exempt decoration (right / wrong / could stand), for information only |
+| `/mcb menu` | a clickable list of the schematics; a click starts `/mcb human` on it |
+| `/mcb human <name>` | human mode: the same site and chests the bot gets, but no bot; you build it in survival from an empty inventory, timed in server ticks. It ends when the judge sees the build perfect, or with `/mcb done`, and adds a row to `mcb-human-results.tsv` in the game folder |
+| `/mcb done` | ends a human-mode run |
+
+With **Litematica** installed, human mode also shows the schematic as Litematica's ghost overlay, lined up with the
+box; without it the mod works the same.
 
 **The first `/mcb build` changes nothing.** It shows the size of the box: the build, the supply chests and
 the margins the bot walks in. Run the same command again within 10 seconds to start.
@@ -76,7 +84,7 @@ When the build starts, the mod:
 
 ```
 cd builder
-./build.sh            # -> builder/build/mcb-builder-1.0.0.jar
+./build.sh 1.1.0      # -> builder/build/mcb-builder-1.1.0.jar
 ```
 
 You need a JDK 25, `curl` and `unzip`. Minecraft 26.2 is not obfuscated, so the mod compiles directly against
@@ -99,8 +107,9 @@ The mod is the shared planner plus the singleplayer glue:
 
 See [../docs/DESIGN.md](../docs/DESIGN.md) for why it is laid out this way, and run `../gate/gate.sh` after a change.
 
-Some features can be switched off with `MCB_NO_*` environment variables, for comparing behaviour. They are all
-on by default.
+Features can be switched off with environment variables, for comparing behaviour: the older ones with `MCB_NO_*`,
+the newer ones with `MCB_<X>=off`. `MCB_STOCK=1` restores the defaults from before 12-02. Some experimental switches
+are off by default; `../core/src/mcb/bot/Sw.java` has the table of defaults.
 
 ## License
 

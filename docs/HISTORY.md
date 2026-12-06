@@ -1,7 +1,7 @@
 # History
 
-How the bot got from nothing to 963 / 1,000 in ten days, what each named revision does, and how to read the git
-log.
+How the bot got from nothing to 963 / 1,000 in ten days, what each named revision does, how to read the git log,
+and what changed for 1.1.0.
 
 ## The git history
 
@@ -12,8 +12,10 @@ The commits in this repository are the real development history, filtered down t
 - **`client/`:** 3 commits on 2026-11-21. In the client's development repository, a `.gitignore` line (`build/`)
   also ignored `src/mcb/build/`, so those four files (`Judge`, `Site`, `StateInfo`, `Target`) first appear in the
   final commit. The client couldn't be built from its own history before that.
-- **The last commit** adds this documentation, the build scripts that download their dependencies, the license and
-  the READMEs.
+- **The last commit** of 1.0.0 adds this documentation, the build scripts that download their dependencies, the
+  license and the READMEs.
+- **After 1.0.0** (11-23 to 12-06, branch `micro`, released as 1.1.0) commits are made directly here. Merges of
+  experiments are single commits named after the experiment (`micro: scaffold (...)`), with the switches they add.
 
 Commits that changed only files not published here (the simulator, the evaluation scripts, result files and
 status notes) were dropped, so many messages mention things that aren't in this repository. Messages ending
@@ -46,7 +48,8 @@ project started fresh and kept only its lessons:
 
 ## Glossary of revisions
 
-Each revision was decided on held-out builds and is on by default. Most can be switched off with an environment
+Each revision was decided on held-out builds and is on by default (as at 1.0.0; for the later switches see
+"1.1.0" below). Most can be switched off with an environment
 variable, so a change in results can be blamed on one of them. The dates are 2026-11.
 
 | revision | date | what it does | switch |
@@ -136,3 +139,32 @@ then under overload (16 processes on 8 cores: baseline 1 in 16, new code 2 in 16
 version differences in two small per-version classes; see [../adapter/versions/README.md](../adapter/versions/README.md).
 On 26.3 the gate passes with its own expected rows: 29 of 31 builds take exactly the 26.2 course; two differ by a
 rounding difference that comes from the 26.3 test world's ground being at another height.
+
+## 1.1.0 (2026-12-06): builder 1.1.0, client 0.3.0
+
+Between 11-23 and 12-06 the bot was improved by a series of experiments, each run in its own sandbox against the
+previous tree and merged as one commit behind switches. They were measured in the real game code (the headless
+runner, `MCB_DETRAND` for repeatable runs, three build sites), not in the simulator, on three kinds of world:
+- **depot:** the singleplayer mod's world (chests filled with everything, drops off, no fall damage), on a
+  development set of 130 builds and a set of 57 large builds that earlier trees failed;
+- **capped depot:** the same with drops on and a finite stock of temporary blocks (256 loose blocks and 64
+  scaffolding), on 5 and 20 hard builds and 5 huge ones;
+- **client:** the client mod's settings headless (fall damage, your own containers, falls that hurt), on the 130.
+
+The 1,000-build sample of 1.0.0 was not re-run; nothing here is comparable to 963 / 1,000.
+
+| when | what | measured (paired, same builds, sites and seeds) |
+|---|---|---|
+| 11-25–28 | Client mod: temporary blocks of several kinds, picked up when low (`THRIFT`), taken back when not needed, swapped at a full chest; after a death it collects what was dropped first. Placement and route-search speed-ups (`AIM_GRID`, `SWEEP_ONCE`, `GATE_FACE`, `DEPOT_PACE`, `HOPPER_KEEP`, the footing memo, `NavQueue`). | — |
+| 12-02 | The combined fixes of the first experiments, baked in as defaults (`Sw.java`); human mode (`/mcb menu`, `/mcb human`, `/mcb done`) and the Litematica overlay. | — |
+| 12-03–04 | Scaffolding (`ANYFACE`: no need to see the face it clicks; `ANYNEAR`, `FASTTOWER`, `WINGS`, `STILT`), leftovers (`STEPOFF`), climbing (`ROPESTAY`, `SAFEUNDO`, `CLIMBSWEEP`, `MINEFIX`), bridging order (`ATTACHFIRST`), gap jumps (`GAP`), a client fall guard (`HANGGUARD`), repeatable runs (`MCB_DETRAND`). Tried and left off: `FASTUNDO`, `RIDE`, `SLIDE`, `DROPCOST`, `TBRIDGE`, `REACHDOWN`, `PLAN`, `ONMOVE`. | vs the 12-02 tree: depot 130 × 3 sites 378 → 387 passes, game time ×0.55; large 57 109 → 153; capped (5 builds) 35 → 51 of 60 draws, ×0.38; client 254 → 280 |
+| 12-06 | Falls where they hurt (client only: `STEPSAFE`, `SAFEPUSH`, `EDGEGUARD`, `NARROWGUARD`, `HANGBREAK`, `FOOTFIX`, `LEANFIX`, `CATCH`: a block placed under a fall that would hurt, `QUARRYWALK`, `TOPBAD`); supply upkeep where temporary blocks are finite (`BOUND`, `BOUND_IDLE`, `DROPWATCH`, `QUARRY`, `UNDOPICK`); taller climbs planned where supply is finite and falls don't hurt (`CLIMBH=12`, scoped); replay-trace hooks (`MCB_REPLAY`, off). | vs the 12-04 tree: depot 384/390 both, rows identical at one site; large 141/171 both; capped 5 builds 47 → 55 of 60 runs, 20 builds 21 → 38 of 120 (game time ×0.80); 5 huge builds, missing blocks at 48 h 729k → 391k (none finishes); client 289 → 309 of 390, deaths 8 → 3 |
+
+**Defaults.** Every change is behind a switch; `MCB_STOCK=1` restores the defaults from before 12-02 and
+`MCB_<X>=off` turns one off. Switches marked "client only" act only where falls hurt, and the supply-upkeep ones
+only where temporary blocks are finite, so the singleplayer mod's depot runs are unchanged by them (the depot rows
+were checked identical).
+
+**Known cost.** One capped hard build is lost with the taller climbs, and one capped build is lost with the supply
+upkeep; one client build ends early because a fall fix refuses a push. Three client deaths in 390 runs remain.
+The CI references were re-recorded for each deliberate change of behaviour, each as its own commit.

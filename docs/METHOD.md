@@ -142,7 +142,10 @@ repository is that port, and it agrees with the simulator's judge on the builds 
 - **Time limit:** 48 hours of game time at 20 ticks per second, 3,456,000 ticks per build. Read literally, "48
   Minecraft-clock hours" would be 48,000 ticks, which no build of more than a few thousand blocks could meet.
 - **World rules:** survival, Peaceful, fall damage off, random ticks off (no growth, decay or spread), time and
-  weather frozen, no mob spawning, and block drops off. Broken blocks vanish instead of lying around.
+  weather frozen, no mob spawning, and block drops off. Broken blocks vanish instead of lying around. (The later
+  experiments, from 12-02, also measured a capped depot, with drops on and a finite stock of temporary blocks, and
+  the client mod's settings headless, with fall damage and the player's own containers; see
+  [HISTORY.md](HISTORY.md), "1.1.0".)
 - **Site:** supply chests stand north of the build in stacked rows. They hold everything the target needs plus a
   5 % reserve, scaffolding, and loose blocks. Every chest's last row is left empty so things can be put back.
 - **Tools:** none. Every block is broken by hand.
@@ -218,7 +221,7 @@ in 1–6 sections. These overlap.
   never by adding a compensating behaviour. Without that rule, the work turned into an endless chain of fixes
   answering fixes.
 - **Attribution costs one build.** Because runs are deterministic, a build that got worse can be rerun once per
-  switch to name the part responsible. Every revision has an `MCB_NO_*` switch for this reason.
+  switch to name the part responsible. Every revision has a switch (`MCB_NO_*`, or `MCB_<X>=off` for the later ones) for this reason.
 
 **What the model of failures said.** Fitted to an early full run, a build failed for size-independent reasons
 about 8.6 % of the time, and met a fatal event (shut in, wedged, a region never reached) about once per 167,000
