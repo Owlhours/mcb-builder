@@ -73,3 +73,26 @@ rows; mobs off first, then mobs on. Baseline: j0b vs j0c exact rows 1/43 (MCB_DE
     hashCode: ResourceKey interns keys in a weak-valued map (a collected key comes back as a new object = a new identity
     hash); likewise TagKey's weak interner, EncoderCache (soft values), Block's weak-keyed shape cache. Fix F (agent):
     made strong (all bounded). (Note: the order of agent log lines in merged stdout/stderr is not meaningful.)
+11. sv43 repeat with A-E (det4 jar + svd12, rungs det-h43*): **41/43 exact rows** again, the same two builds
+    (32cf56, 95ff4e: both village sites), each flipping between the same two outcomes as in q43 (e.g. 32cf56 ticks
+    25700 or 24236 in both campaigns): a binary branch. With F (det5) the 32cf56 settle check still split (gB: 2
+    outcomes in 4; gC 3/3 one outcome). What is left: worldgen villagers' AI during the first settle ticks (a
+    villager's own random draws once more or less at settle tick 5); the identity-hash sequence is not the cause
+    there any more (runs with identical hash sequences still split). Not found within the time box.
+12. Mobs on (det5 + svd15): **fast16 16/16 exact** (det-mF), **4 long night builds 4/4 exact** (det-mL: 47k-108k
+    ticks, skeletons/zombies seen, engagements, a death), small5 5/5 (det-m2, det4). Mobs off, the two village builds
+    with det5 (det-v{a,b,c}, 3 runs): 32cf56 1 of 3 pairs exact (two outcomes), 95ff4e three outcomes.
+13. Speed, concurrent A/B on small5 (det-spbase vs det-spdet, same host load): SurvivalRun wall x1.16, whole JVM
+    x1.07 (boot is a little slower, generation about the same). sv43 campaigns vs j0b/j0c (run earlier, other host
+    load): x1.85 (q43) and x2.1 (h43, host load ~70-130): the long builds pay for light and chunk work on the server
+    thread.
+
+## How to use
+- Agent: `adapter/detrand/build.sh "$(/work/mcb-sim/harness/mc-classpath.sh)" /work/bin/detrand-det5.jar` (built).
+- Classes: built from this branch (e.g. /work/bin/svd15).
+- Env: `MCB_DETRAND=1 MCB_SURV_DET=1` and `java -javaagent:/work/bin/detrand-det5.jar ...` (as survjob.sh with
+  AG=-javaagent:/work/bin/detrand-det5.jar). MCB_SURV_DET without the agent fails loudly (Env.detLevels).
+  Without MCB_SURV_DET the agent behaves exactly as the old detrand.jar (all new patches are gated).
+- Diagnostics (off by default): MCB_DETPROBE=<dir> (per-tick hidden-state lines, gen dumps with
+  MCB_DETPROBE_DUMP=1, settle lines, boot-stage identity hashes "detidh" on stderr), MCB_DET_HTRACE=owner#method,...
+  (identity hashes per call), MCB_SURV_DET_NOORDER=1 (ablation: no insertion-ordered collections).
