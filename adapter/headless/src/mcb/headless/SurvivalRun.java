@@ -463,7 +463,8 @@ public final class SurvivalRun {
         for (int cx = (x0 >> 4) - 1; cx <= (x1 >> 4) + 1; cx++) for (int cz = (z0 >> 4) - 1; cz <= (z1 >> 4) + 1; cz++)
             env.level.getChunk(cx, cz);
         DetProbe.gen(env, "gen0", x0, z0, x1, z1);
-        for (int i = 0; i < 40; i++) env.tickServer();
+        for (int i = 0; i < 40; i++) { DetProbe.settleLine(env, i); env.tickServer(); }
+        DetProbe.settleLine(env, 40);
         DetProbe.gen(env, "gen1", x0, z0, x1, z1);
         for (int cx = (x0 >> 4) - 1; cx <= (x1 >> 4) + 1; cx++) for (int cz = (z0 >> 4) - 1; cz <= (z1 >> 4) + 1; cz++)
             if (!env.level.hasChunk(cx, cz)) env.level.getChunk(cx, cz);

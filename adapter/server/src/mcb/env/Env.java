@@ -558,25 +558,40 @@ public final class Env {
      */
     public static Env bootSurvival(Path universe, long worldSeed) throws Exception {
         SharedConstants.tryDetectVersion();
+        // (simsurv, MCB_SURV_DET) identity hashes repeatable from here on (DetHash): logging / netty init above asks for
+        // a varying number of them; the registries Bootstrap creates next get the same ones in every run
+        if (SURV_DET) { DetHash.reset(1); System.err.println("DetHash " + DetHash.status); }
+        idh("1");
         Bootstrap.bootStrap();
+        idh("2");
         mcb.mc.BlockFacts.install();
+        idh("3");
         if (Files.exists(universe)) {
             try (var s = Files.walk(universe)) { s.sorted(Comparator.reverseOrder()).forEach(p -> p.toFile().delete()); }
         }
         Files.createDirectories(universe);
+        idh("7");
         LevelStorageSource.LevelStorageAccess access = LevelStorageSource.createDefault(universe).createAccess("world");
+        idh("8");
         PackRepository packs = ServerPacksSource.createPackRepository(access);
+        idh("9");
         packs.reload();
+        if (SURV_DET) DetHash.reset(2);  // pack discovery asks for a varying number of identity hashes too
+        idh("10");
         java.util.List<String> ids = new java.util.ArrayList<>(packs.getAvailableIds());
+        idh("11");
         ids.remove("vanilla"); ids.addFirst("vanilla");
+        idh("12");
         net.minecraft.world.level.WorldDataConfiguration wdc = new net.minecraft.world.level.WorldDataConfiguration(
             new net.minecraft.world.level.DataPackConfig(java.util.List.of("vanilla"), java.util.List.of()), net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS);
         net.minecraft.world.level.LevelSettings settings = new net.minecraft.world.level.LevelSettings("Survival Level", GameType.SURVIVAL,
             new net.minecraft.world.level.LevelSettings.DifficultySettings(Difficulty.HARD, false, false), false, wdc);
         net.minecraft.server.WorldLoader.PackConfig pc = new net.minecraft.server.WorldLoader.PackConfig(packs, wdc, false, true);
+        idh("17");
         net.minecraft.server.WorldLoader.InitConfig ic = new net.minecraft.server.WorldLoader.InitConfig(pc,
             net.minecraft.commands.Commands.CommandSelection.DEDICATED, net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER);
         net.minecraft.world.level.levelgen.WorldOptions opts = new net.minecraft.world.level.levelgen.WorldOptions(worldSeed, true, false);
+        idh("20");
         net.minecraft.server.WorldStem stem = net.minecraft.util.Util.blockUntilDone(ex -> net.minecraft.server.WorldLoader.load(ic, ctx -> {
             net.minecraft.core.Registry<net.minecraft.world.level.dimension.LevelStem> none =
                 new net.minecraft.core.MappedRegistry<>(net.minecraft.core.registries.Registries.LEVEL_STEM, com.mojang.serialization.Lifecycle.stable()).freeze();
@@ -587,20 +602,31 @@ public final class Env {
             return new net.minecraft.server.WorldLoader.DataLoadOutput<>(new net.minecraft.world.level.storage.LevelDataAndDimensions.WorldDataAndGenSettings(ld,
                 new net.minecraft.world.level.levelgen.WorldGenSettings(opts, dims)), c.dimensionsRegistryAccess());
         }, net.minecraft.server.WorldStem::new, net.minecraft.util.Util.backgroundExecutor(), ex)).get();
+        idh("30");
         java.lang.reflect.Constructor<GameTestServer> k = GameTestServer.class.getDeclaredConstructor(Thread.class, LevelStorageSource.LevelStorageAccess.class,
             PackRepository.class, net.minecraft.server.WorldStem.class, Optional.class, boolean.class, int.class);
         k.setAccessible(true);
+        idh("33");
         GameTestServer server = k.newInstance(Thread.currentThread(), access, packs, stem, Optional.empty(), false, 1);
+        idh("34");
         Method init = GameTestServer.class.getDeclaredMethod("initServer");
+        idh("35");
         init.setAccessible(true);
+        idh("36");
         if (!(boolean) init.invoke(server)) throw new IllegalStateException("initServer failed");
+        idh("37");
         MethodHandle tick = MethodHandles.privateLookupIn(GameTestServer.class, MethodHandles.lookup())
             .findSpecial(MinecraftServer.class, "tickServer", MethodType.methodType(void.class, BooleanSupplier.class), GameTestServer.class);
         Env env = new Env(server, tick);
+        idh("40");
         env.survival = true;
-        if (SURV_DET) env.detLevels(worldSeed);
+        idh("41");
+        if (SURV_DET) { DetHash.reset(3); env.detLevels(worldSeed); }
+        idh("42");
         env.skipIdleWorld = false;
+        idh("43");
         env.applySurvivalRules();
+        idh("44");
         return env;
     }
     /**
@@ -625,6 +651,9 @@ public final class Env {
             }
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
+    /** (simsurv DET diagnostics, MCB_DETPROBE) the server thread's next identity hash code, at a boot stage. */
+    static { idh("clinit"); }
+    static void idh(String stage) { if (System.getenv("MCB_DETPROBE") != null) System.err.println("detidh " + stage + " " + System.identityHashCode(new Object())); }
     /** (survival env) The overworld clock (day time = total ticks mod 24000). */
     public net.minecraft.core.Holder<net.minecraft.world.clock.WorldClock> overworldClock() {
         return level.registryAccess().get(net.minecraft.world.clock.WorldClocks.OVERWORLD).orElseThrow();
@@ -680,6 +709,9 @@ public final class Env {
 
     public void tickServer() {
         if (live != null) { live.run(); serverTicks++; return; }
+        // (simsurv, MCB_SURV_DET) re-seed the identity hash generator every tick: whatever asked for a varying number of
+        // identity hashes before cannot shift the ones handed out from here on
+        if (SURV_DET) DetHash.reset(0x9E3779B97F4A7C15L * (serverTicks + 1000));
         try {
             tickServer.invoke(server, NO_TIME);
         } catch (RuntimeException | Error e) {

@@ -12,6 +12,7 @@ public class DetRandAgent {
     static final boolean SYNC = System.getenv("MCB_SURV_DET") != null;
     static final ClassDesc HOOK = ClassDesc.of("DetRandHook"), RS = ClassDesc.of("net.minecraft.util.RandomSource");
     public static void premain(String args, Instrumentation inst) {
+        if (System.getenv("MCB_DETPROBE") != null) System.err.println("detidh premain " + System.identityHashCode(new Object()));
         inst.addTransformer(new ClassFileTransformer() {
             @Override public byte[] transform(ClassLoader l, String name, Class<?> c, ProtectionDomain pd, byte[] in) {
                 try {
