@@ -580,6 +580,7 @@ abstract class Supplies extends Scaffolds {
     // breakable outside the box (Rules.ownBlocksOnly otherwise).
     static final int QUARRY_MIN = Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MIN", "32"));
     static final int QUARRY_N = Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_N", "192"));
+    static final boolean QUARRY_WALK = Sw.env("MCB_QUARRYWALK") != null;
     static final long QUARRY_GAP = Long.parseLong(System.getenv().getOrDefault("MCB_QUARRY_GAP", "4000"));
     long quarryRuns, quarryDug, quarryTicks, quarryFails, lastQuarry = -1000000;
     boolean quarrying;
@@ -640,7 +641,10 @@ abstract class Supplies extends Scaffolds {
             if (best < 0) return;
             int x = g.xOf(best), z = g.zOf(best);
             boolean ok = false;
-            if (route(x, y + 1, z, 6000)) {
+            // QUARRYWALK (MCB_QUARRYWALK; int2, where falls hurt): route() only plans the way, so the bot walks it (travel)
+            // before breaking the cell; without, centre() went straight at the cell from wherever the bot stood and walked
+            // off its pillar (a 36-block fall to death, 4517063c client). Depot and capped runs (no fall damage) as before.
+            if (route(x, y + 1, z, 6000) && (!(QUARRY_WALK && rules.fallDamage) || travel())) {
                 quarryAllow = best;
                 try { ok = breakUnderfoot(x, y + 1, z, x, y, z); } finally { quarryAllow = -1; }
                 if (ok) { for (int t = 0; t < 10; t++) tick(); collectFresh(); }

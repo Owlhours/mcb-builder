@@ -33,8 +33,7 @@ public final class Sw {
         // owner 2026-12-04: gap jumps on by default (gaps worker: client env x0.958 ticks, fewer deaths; depot neutral)
         Map.entry("MCB_GAP", "1"),
         // deaths experiment 2026-12-05 (int2 /work/REPORT.md): client-only fall fixes, the worker's fl2 arm. They act only
-        // where falls hurt (client sites); MCB_CATCH (scaffolding fall catch) stays off: its fall pattern is what
-        // anticheats look for
+        // where falls hurt (client sites); MCB_CATCH (scaffolding fall catch): set by measurement in int2 (REPORT.md)
         Map.entry("MCB_SAFEPUSH", "1"), Map.entry("MCB_EDGEGUARD", "1"), Map.entry("MCB_NARROWGUARD", "1"),
         Map.entry("MCB_HANGBREAK", "1"), Map.entry("MCB_STEPSAFE", "1"), Map.entry("MCB_FOOTFIX", "1"),
         Map.entry("MCB_LEANFIX", "1"),
@@ -43,8 +42,10 @@ public final class Sw {
         // FALLGUARD, FUTILE, STARVE and the pillar worker's MCB_CLIMBH stay off (CLIMBH: the owner's call)
         Map.entry("MCB_BOUND", "1"), Map.entry("MCB_BOUND_IDLE", "1"), Map.entry("MCB_DROPWATCH", "1"),
         Map.entry("MCB_QUARRY", "1"), Map.entry("MCB_UNDOPICK", "1"),
-        // int2 2026-12-06: a clean-up break refused for fall damage marks that stand bad (client only)
-        Map.entry("MCB_TOPBAD", "1"));
+        // int2 2026-12-06 (client only): a clean-up break refused for fall damage marks that stand bad; the quarry walks
+        // its planned way instead of heading straight for the cell (a fall to death)
+        Map.entry("MCB_TOPBAD", "1"),
+        Map.entry("MCB_QUARRYWALK", "1"));
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }
