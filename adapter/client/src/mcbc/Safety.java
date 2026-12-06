@@ -39,8 +39,11 @@ public final class Safety {
             // water or a bed catch the fall)
             // SLIDE (MCB_SLIDE; descent experiment): sneak held in the air, a scaffolding column's top lets the player in and
             // the climbable cell resets the fall: a column under the player is a catch then
-            double total = p.fallDistance + landingDrop(level, p, SLIDE && p.isShiftKeyDown());
-            if (total > 3.9) return "falling (" + fmt((float) total) + " blocks: it would hurt; feet at " + fmt((float) p.getY()) + ", fell " + fmt((float) p.fallDistance) + ", vy " + String.format(java.util.Locale.ROOT, "%.3f", p.getDeltaMovement().y) + ")";
+            double total = p.fallDistance + landingDrop(level, p, (SLIDE || CATCH) && p.isShiftKeyDown());   // (CATCH: the catch sneaks into its piece, as SLIDE does)
+            // CATCH (MCB_CATCH; deaths experiment): with scaffolding on it, the bot's own catch (Body.catchBefore) places a
+            // piece under itself and lands in it; stopping here would hand over a player in mid-fall. A catch that fails
+            // still ends in damage, which stops the job above.
+            if (total > 3.9 && !(CATCH && p.getInventory().countItem(net.minecraft.world.item.Items.SCAFFOLDING) > 0)) return "falling (" + fmt((float) total) + " blocks: it would hurt; feet at " + fmt((float) p.getY()) + ", fell " + fmt((float) p.fallDistance) + ", vy " + String.format(java.util.Locale.ROOT, "%.3f", p.getDeltaMovement().y) + ")";
         }
         // other players and hostile mobs
         if (Config.playerRadius > 0) for (Player o : level.players()) {
@@ -86,6 +89,7 @@ public final class Safety {
 
     /** How far the player still falls before it lands on something that does not catch it (0 if it is caught). */
     static final boolean SLIDE = mcb.bot.Sw.env("MCB_SLIDE") != null;
+    static final boolean CATCH = mcb.bot.Sw.env("MCB_CATCH") != null;
 
     static double landingDrop(ClientLevel level, LocalPlayer p) { return landingDrop(level, p, false); }
 

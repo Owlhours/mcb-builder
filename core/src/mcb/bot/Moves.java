@@ -600,6 +600,7 @@ abstract class Moves extends BuildState {
                     if (g.in(px, py, pz) && g.stand16(px, py, pz) >= 0
                         && g.stand16(px + DXH[d], py - 1, pz + DZH[d]) < 0 && g.stand16(px + DXH[d], py, pz + DZH[d]) < 0 && g.stand16(px + DXH[d], py + 1, pz + DZH[d]) < 0) continue;
                 }
+                if (SAFEPUSH && rules.fallDamage && !pushSafe(cx(), cy(), cz(), d)) { pushRefused++; continue; }
                 c.look(yawTo(DXH[d], DZH[d]), 0);
                 for (int n = 0; n < 10; n++) { c.keys(true, false, false, false, round == 1 || n > 3, false, false); tick(); }
                 c.releaseKeys();
@@ -898,11 +899,15 @@ abstract class Moves extends BuildState {
         if (!g.passable(bx, y, bz) || !g.passable(bx, y + 1, bz) || StateInfo.anyTop[g.get(bx, y - 1, bz)] > 6 || StateInfo.anyTop[g.get(bx, y - 2, bz)] > 22) return false;
         if (g.isTower(x, y - 1, z)) return false;
         if (!centre(x, y, z) || onTower()) return false;
+        leanFromX = c.x(); leanFromZ = c.z(); leanFromY = y;
         double lastX = Double.NaN, lastZ = Double.NaN;
         for (int n = 0; n < 40; n++) {
             c.look(yawTo(DXH[dir], DZH[dir]), c.pitch());
             c.keys(true, false, false, false, false, true, false);
             tick();
+            // LEANFIX: sneaking holds back only from drops deeper than a step; one onto a slab or stair beside the edge
+            // (0.5 down) is taken, and the bot ends up on that block's corner, off the stand it planned (933080a4)
+            if (LEAN_FIX_ON() && c.y() < y - 1e-3) { leanFixes++; leaning = true; holdSneak = true; endLean(); return false; }
             if (Math.abs(c.x() - lastX) + Math.abs(c.z() - lastZ) < 1e-4 && n > 3) break;
             lastX = c.x(); lastZ = c.z();
         }
@@ -919,6 +924,24 @@ abstract class Moves extends BuildState {
         holdSneak = false;
         // step back onto the middle of the block before letting go of sneak
         int x = cx(), y = cy(), z = cz();
+        if (LEAN_FIX_ON() && !Double.isNaN(leanFromX) && y != leanFromY) {
+            // LEANFIX: off the level it leaned from (stepped down beside the edge), back to where the lean began (a stand
+            // the bot stood on), not to a cell picked from the grid around where it is now: 933080a4 hung off a slab's
+            // corner and walked to the middle of an empty cell, 28 blocks up. On its own level the old step-back stays.
+            double tx = leanFromX, tz = leanFromZ;
+            leanFromX = Double.NaN;
+            leanBacks++;
+            for (int n = 0; n < 40; n++) {
+                double dx = tx - c.x(), dz = tz - c.z();
+                if (dx * dx + dz * dz < 0.01) break;
+                c.look(yawTo(dx, dz), c.pitch());
+                c.keys(true, false, false, false, false, true, false);
+                tick();
+            }
+            c.releaseKeys();
+            tick();
+            return;
+        }
         if (g.stand16(x, y, z) < 0) {
             // the body's centre hangs over the neighbouring cell: find the block we are actually on
             for (int d = 0; d < 4; d++) if (g.stand16(x + DXH[d], y, z + DZH[d]) >= 0 && Math.abs(c.x() - (x + DXH[d] + 0.5)) < 0.85 && Math.abs(c.z() - (z + DZH[d] + 0.5)) < 0.85) { x += DXH[d]; z += DZH[d]; break; }
@@ -941,10 +964,41 @@ abstract class Moves extends BuildState {
     public long travels, travelTicks;
     private int curMove = -1;
     private long curMoveT;
+    @Override protected int moveCode() { return curMove; }
+    @Override protected String moveTag() { return curMove >= 0 && curMove < 18 ? String.valueOf("WJDPBdcMCSTGLHKXRG".charAt(curMove)) : "-"; }
     void noteMove(int m) {
         if (curMove >= 0 && curMove < 18) moveTicks[curMove] += ticks - curMoveT;
         curMove = m; curMoveT = ticks;
         if (m >= 0 && m < 18) moveCount[m]++;
+    }
+
+    /**
+     * SAFEPUSH (deaths experiment, MCB_SAFEPUSH; only where falls hurt): the unstuck push (10 ticks of forward, with
+     * jumps) carries the bot up to two cells that way. It goes only if each of the next two cells that way is either a
+     * wall (the push stops there) or has footing no deeper than the planner's capped drop below the bot's level.
+     * Without it, NO_STAND's look at the first cell let a push jump off a 27-block edge (0f7a3400).
+     */
+    static final boolean SAFEPUSH = Sw.env("MCB_SAFEPUSH") != null;
+    /** LEANFIX (deaths experiment, MCB_LEANFIX; only where falls hurt): see leanImpl and endLean. */
+    static final boolean LEAN_FIX_SW = Sw.env("MCB_LEANFIX") != null;
+    boolean LEAN_FIX_ON() { return LEAN_FIX_SW && rules.fallDamage; }
+    public long leanFixes, leanBacks;
+    private double leanFromX = Double.NaN, leanFromZ = Double.NaN;
+    private int leanFromY;
+    public long pushRefused;
+    @Override String deathCounters() { return super.deathCounters() + (SAFEPUSH ? "pushRefused:" + pushRefused + "," : "") + (EDGEGUARD ? "edgeGuards:" + edgeGuards + "," : "") + (HANG_BREAK ? "hangBreaks:" + hangBreaks + "," : "") + (LEAN_FIX_SW ? "leanFixes:" + leanFixes + ",leanBacks:" + leanBacks + "," : ""); }
+    boolean pushSafe(int x0, int y0, int z0, int d) {
+        int maxDrop = Math.max(1, nav.maxFall16 / 16);
+        for (int k = 1; k <= 2; k++) {
+            int x = x0 + DXH[d] * k, z = z0 + DZH[d] * k;
+            if (!g.in(x, y0, z)) return y0 - g.y0 <= maxDrop + 1;
+            boolean wall = !g.passable(x, y0, z) && g.stand16(x, y0 + 1, z) < 0 || !g.passable(x, y0 + 1, z) && g.stand16(x, y0 + 1, z) < 0;
+            if (wall) return true;
+            boolean foot = false;
+            for (int yy = y0 + 1; yy >= y0 - maxDrop && !foot; yy--) if (g.in(x, yy, z) && g.stand16(x, yy, z) >= 0) foot = true;
+            if (!foot) return false;
+        }
+        return true;
     }
 
     boolean travel() {
@@ -1025,6 +1079,12 @@ abstract class Moves extends BuildState {
             for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]));
             sb.append("  <- ").append(String.valueOf((Object) StackWalker.getInstance().walk(st -> st.skip(2).limit(5).map(f -> f.getMethodName()).toList())));
             log(sb.toString());
+        }
+        if (TICKLOG != null && ticks >= TICKLOG[0] && ticks <= TICKLOG[1]) {
+            StringBuilder sb = new StringBuilder("ROUTE t" + ticks + ":");
+            for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]))
+                .append('{').append(StateInfo.name(g.get(path[k * 3], path[k * 3 + 1] - 1, path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" h=").append(g.stand16(path[k * 3], path[k * 3 + 1], path[k * 3 + 2])).append('}');
+            System.out.println(sb);
         }
         int i = 1;
         routesTravelled++; routeSteps += n - 1;

@@ -685,6 +685,9 @@ abstract class Supplies extends Scaffolds {
                 if (st.isEmpty()) continue;
                 Integer want = need.get(st.getItem());
                 if (want != null && count(st.getItem()) - st.getCount() < want) continue;
+                // (MCB_CATCH, where falls hurt: the catch's reserve stays carried; put back, the next fall had nothing to
+                // place - 7f854a1f, ca52dff3 "noitem")
+                if (CATCH && rules.fallDamage && st.getItem() == mcb.build.ItemInfo.SCAFFOLDING && c.count(st.getItem()) - st.getCount() < CATCH_RESERVE) { catchKept++; continue; }
                 int menuSlot = invSlot(inv);
                 if (menuSlot >= c.menuSize()) break;
                 int before = st.getCount();

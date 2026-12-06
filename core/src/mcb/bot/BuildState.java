@@ -103,6 +103,83 @@ abstract class BuildState extends Body {
     double lookY(Site.Stock s) { return depot ? s.chestY + 0.45 : s.py; }
     double lookZ(Site.Stock s) { return depot ? s.chestZ + 0.7 : s.pz; }
 
+    /**
+     * HANGBREAK (deaths experiment, MCB_HANGBREAK; only where falls hurt): no break that would bring down the
+     * scaffolding piece the bot stands on (or in) when that piece hangs over more air than a capped drop. Vanilla's
+     * scaffolding distance (ScaffoldingBlock.getDistance: the piece below's distance, or 0 on a sturdy top; else the
+     * least neighbour's + 1; 7 = it falls) is worked out again around the bot with the block gone. Covers every break
+     * path at once (the clean-up sweep, rope and column take-downs, a walk's take-down of the way behind): ac5481c6 died
+     * both ways, from the sweep (GAP off) and from a column take-down while on its walkway (GAP on).
+     */
+    static final boolean HANG_BREAK = Sw.env("MCB_HANGBREAK") != null;
+    /** FOOTFIX (deaths experiment, MCB_FOOTFIX; only where falls hurt): two clean-up take-down falls of 4+ blocks
+     *  (the real client's "paused: falling" after every cell is placed): see dangerousBreak and hangBreak. */
+    static final boolean FOOT_FIX = Sw.env("MCB_FOOTFIX") != null;
+    public long hangBreaks;
+    boolean hangBreak(int bx, int by, int bz) {
+        int fx = cx(), fy = cy(), fz = cz();
+        int py;
+        if (g.in(fx, fy, fz) && StateInfo.scaffolding[g.get(fx, fy, fz)]) py = fy;
+        else if (g.in(fx, fy - 1, fz) && StateInfo.scaffolding[g.get(fx, fy - 1, fz)]) py = fy - 1;
+        else return false;
+        // the piece's own column down to what carries it; a column on a solid block is not at risk from a side break
+        int ly = py;
+        while (g.in(fx, ly - 1, fz) && StateInfo.scaffolding[g.get(fx, ly - 1, fz)]) ly--;
+        int under = g.get(fx, ly - 1, fz);
+        if (!(fx == bx && fz == bz && by < ly) && !StateInfo.walkThrough[under]) return false;   // (stands on a column on the ground)
+        // the drop if it goes: down from the piece's level to the first thing that stops the fall
+        int d = 0;
+        while (g.in(fx, py - 1 - d, fz) && (g.passable(fx, py - 1 - d, fz) || (fx == bx && fz == bz && py - 1 - d == by)) && d * 16 <= nav.maxFall16 + 16) d++;
+        // FOOTFIX: the fall starts at the feet; standing ON the piece (py = fy - 1) the bot also falls through the piece's
+        // own cell, one block more than the cells below it (03e20e70: 3 cells below = 48/16 passed, the real drop was 4.0)
+        if ((FOOT_FIX ? d + (fy - py) : d) * 16 <= nav.maxFall16) return false;
+        if (Math.abs(bx - fx) > 8 || Math.abs(bz - fz) > 8 || by > py) return false;
+        return scaffoldDistanceWithout(fx, py, fz, bx, by, bz) >= 7;
+    }
+    /** Vanilla scaffolding distance of the piece at (px,py,pz) with the block at (bx,by,bz) gone: worked level by level
+     *  from the ground up over the 17x17 columns around it (below first, then the level's neighbours to a fixed point). */
+    int scaffoldDistanceWithout(int px, int py, int pz, int bx, int by, int bz) {
+        final int R = 8, W = 2 * R + 1;
+        int y0 = py;
+        for (int dx = -R; dx <= R; dx++) for (int dz = -R; dz <= R; dz++) {
+            int yy = py;
+            while (yy > g.y0 && g.in(px + dx, yy, pz + dz) && StateInfo.scaffolding[g.get(px + dx, yy, pz + dz)]) yy--;
+            y0 = Math.min(y0, yy + 1);
+        }
+        int[] below = new int[W * W], cur = new int[W * W];
+        java.util.Arrays.fill(below, -1);   // -1: no scaffolding below
+        for (int y = y0; y <= py; y++) {
+            for (int dx = -R; dx <= R; dx++) for (int dz = -R; dz <= R; dz++) {
+                int x = px + dx, z = pz + dz, k = (dx + R) * W + (dz + R);
+                boolean gone = x == bx && y == by && z == bz;
+                int s = gone || !g.in(x, y, z) ? 0 : g.get(x, y, z);
+                if (!StateInfo.scaffolding[s]) { cur[k] = -1; continue; }
+                int b = below[k];
+                boolean belowGone = x == bx && y - 1 == by && z == bz;
+                int sb = belowGone ? 0 : g.get(x, y - 1, z);
+                if (b >= 0) cur[k] = b;
+                else if (StateInfo.scaffolding[sb]) cur[k] = 7;   // (a piece below that falls: no support)
+                else cur[k] = !belowGone && StateInfo.sturdyTop[sb] ? 0 : 7;
+            }
+            for (boolean changed = true; changed; ) {
+                changed = false;
+                for (int k = 0; k < W * W; k++) {
+                    if (cur[k] <= 0) continue;
+                    int i = k / W, j = k % W, best = cur[k];
+                    if (i > 0 && cur[k - W] >= 0) best = Math.min(best, cur[k - W] + 1);
+                    if (i < W - 1 && cur[k + W] >= 0) best = Math.min(best, cur[k + W] + 1);
+                    if (j > 0 && cur[k - 1] >= 0) best = Math.min(best, cur[k - 1] + 1);
+                    if (j < W - 1 && cur[k + 1] >= 0) best = Math.min(best, cur[k + 1] + 1);
+                    if (best < cur[k]) { cur[k] = best; changed = true; }
+                }
+            }
+            for (int k = 0; k < W * W; k++) below[k] = cur[k] >= 7 ? -1 : cur[k];   // (a piece at 7 falls: nothing above stands on it)
+            if (y == y0 - 1) break;
+        }
+        int v = cur[R * W + R];
+        return v < 0 ? 7 : v;
+    }
+
     /** STEP_OFF: more fall allowed for one break (Scaffolds.undoRopeImpl) */
     int fallSlack16;
     /** ({@link Rules#fallDamage}) Would breaking (x,y,z) - with a scaffolding column, everything of it above too -
@@ -110,6 +187,7 @@ abstract class BuildState extends Body {
     @Override protected boolean dangerousBreak(int x, int y, int z) {
         if (!rules.fallDamage) return false;
         if (!c.onGround()) return false;
+        if (HANG_BREAK && hangBreak(x, y, z)) { hangBreaks++; return true; }
         int fx = cx(), fy = cy(), fz = cz();
         boolean tower = StateInfo.scaffolding[g.get(x, y, z)];
         int top = y;
@@ -124,6 +202,11 @@ abstract class BuildState extends Body {
                     int s = g.get(bx, yy, bz);
                     if (s == 0 || (StateInfo.walkThrough[s] && !StateInfo.scaffolding[s])) continue;
                     if (yy == fy && StateInfo.colTop[s] <= 0) continue;
+                    // FOOTFIX: a scaffolding piece the feet are inside holds nothing (its top is above the feet; from inside
+                    // it is no floor): 5294622b stood on a moss block inside a piece and broke the moss
+                    if (FOOT_FIX && yy == fy && StateInfo.scaffolding[s] && c.y() - fy < 0.05) continue;
+                    // HANGBREAK: a narrow top (a lantern - maybe hanging from the very block -, chain, end rod) is no footing (32ce05ce)
+                    if (HANG_BREAK && Nav.narrowTop(s) && !(bx == x && bz == z && goneAt.test(yy))) continue;
                     if (bx == x && bz == z && goneAt.test(yy)) touched = true; else kept = true;
                 }
         if (!touched || kept) return false;
@@ -133,7 +216,7 @@ abstract class BuildState extends Body {
             boolean gone = fx == x && fz == z && goneAt.test(ty);
             if (!gone && s != 0 && StateInfo.rung[s] != 0) return false;   // (caught on the way by a ladder)
             // (scaffolding is no catch: a player falling onto it from above lands on its top and takes the damage)
-            if (!gone && s != 0 && (!StateInfo.walkThrough[s] || StateInfo.scaffolding[s])) break;
+            if (!gone && s != 0 && (!StateInfo.walkThrough[s] || StateInfo.scaffolding[s]) && !(HANG_BREAK && Nav.narrowTop(s))) break;
             ty--;
         }
         return (fy - (ty + 1)) * 16 > nav.maxFall16 + fallSlack16;
@@ -164,7 +247,8 @@ abstract class BuildState extends Body {
     /** (scaffold experiment) counters of the scaffold behaviours, "name:n," each (for the run's row). */
     public String scafCounters() { StringBuilder d = new StringBuilder(); downUse.forEach((k, v) -> d.append("dn_").append(k.replace(' ', '_')).append(':').append(v).append(','));
         fallsBy.forEach((k, v) -> d.append("fall_").append(k.replace(' ', '_')).append(':').append(v).append(','));
-        bouncesBy.forEach((k, v) -> d.append("bnc_").append(k.replace(' ', '_')).append(':').append(v).append(',')); return descentCounters() + d + "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra() + climbStats(); }
+        bouncesBy.forEach((k, v) -> d.append("bnc_").append(k.replace(' ', '_')).append(':').append(v).append(',')); return descentCounters() + d + "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra() + climbStats() + (CATCH ? catchCounters() : "") + deathCounters(); }
+    String deathCounters() { return rules.fallDamage ? "safetyPauses:" + safetyPauses + "," : ""; }   // (deaths experiment: overridden in Moves)
     String scafExtra() { return ""; }   // (overridden in Builder)
 
     @Override public void tick() {
@@ -220,6 +304,8 @@ abstract class BuildState extends Body {
     /** PLAN_TEMPLOG: where and when each temporary block was put up (verbose runs only), and the last gap landing. */
     final java.util.HashMap<Integer, String> tempOrigin = new java.util.HashMap<>();
     long lastGapLand = -1;
+
+    @Override protected void catchPlaced(int x, int y, int z) { if (g.in(x, y, z)) addScaffold(x, y, z); }
 
     void addScaffold(int x, int y, int z) {
         if (Plan.TEMPLOG && verbose) tempOrigin.put(g.idx(x, y, z), "t" + ticks + " " + activity + " from " + rel(cx(), cy(), cz()) + " gapAgo=" + (lastGapLand < 0 ? -1 : ticks - lastGapLand) + " mainDone=" + mainDone + " cleaning=" + cleaning);

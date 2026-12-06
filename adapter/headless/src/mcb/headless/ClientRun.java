@@ -183,6 +183,7 @@ public final class ClientRun {
             out.diedAt = new int[] { (int) Math.floor(client.x()), (int) Math.floor(client.y()), (int) Math.floor(client.z()) };
             client.player.kill(env.level);
         };
+        mcb.bot.Body.hurtWhy = () -> { var ds = client.player.getLastDamageSource(); return ds == null ? "?" : ds.getMsgId(); };
         Builder b = build(client, grid, site, client, out, cur);
         long ticks0 = 0, placed0 = 0, broken0 = 0, trips0 = 0;
         client.afterTick = null;
@@ -265,7 +266,7 @@ public final class ClientRun {
         out.scaffoldPlaced = b.scaffoldPlaced; out.scaffoldLeft = b.scaffoldLeft();
         out.ladder = new long[] { b.scaffoldRemoved, b.looseOut, b.freed, b.freedUp, b.freedDown, b.scaffoldPeak };
         out.skips = b.skipReasons.toString();
-        { StringBuilder sb = new StringBuilder(); for (var e : b.tickUse.entrySet()) sb.append(e.getKey().replace(' ', '_').replace(':', '_')).append(':').append(e.getValue()).append(','); sb.append(b.scafCounters()); BuildRun.lastActs = sb.toString(); }
+        { StringBuilder sb = new StringBuilder(); for (var e : b.tickUse.entrySet()) sb.append(e.getKey().replace(' ', '_').replace(':', '_')).append(':').append(e.getValue()).append(','); sb.append(b.scafCounters()); if (b.hurtLog.length() > 0) sb.append("hurtlog:").append(b.hurtLog); if (b.pauseLog.length() > 0) sb.append(" pauselog:").append(b.pauseLog); BuildRun.lastActs = sb.toString(); }
         out.refusedBreaks = b.refusedBreaks; out.fallBreaksRefused = b.fallBreaksRefused; out.died = b.died;
         out.trace = client.trace;
         for (int i = 0; i < 5; i++) env.tickServer();

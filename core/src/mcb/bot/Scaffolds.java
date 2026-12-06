@@ -173,7 +173,10 @@ abstract class Scaffolds extends Stances {
                 // rules allow, at (nearly) full health in a peaceful world: about one point of damage, instead of a piece
                 // left for good. NO_STRAND still holds: not where the bot would have no way back.
                 if (!ok && scaffold.contains(cell) && c.onGround() && cx() == bx && cy() == by + 1 && cz() == bz && c.health() >= 18
-                        && !(NO_STRAND && strandsWithout(cell))) {
+                        && !(NO_STRAND && strandsWithout(cell))
+                        // STEPSAFE (MCB_STEPSAFE; deaths experiment): the real client pauses on any damage and on any fall it
+                        // predicts to hurt (mcbc Safety, > 3.9 blocks); the extra block is taken only where the catch covers it
+                        && !stepSafeRefuses()) {
                     fallSlack16 = STEP_OFF_FALL16;
                     try { ok = breakUnderfoot(bx, by + 1, bz, bx, by, bz); } finally { fallSlack16 = 0; }
                     if (ok) stepOffFalls++;
@@ -315,6 +318,14 @@ abstract class Scaffolds extends Stances {
     /** STEP_OFF: see undoRopeImpl */
     static final boolean STEP_OFF = Sw.env("MCB_STEPOFF") != null;
     public long stepOffTries, stepOffs, stepOffFalls;
+    /** (deaths experiment) see the STEP_OFF one-block-more fall. */
+    public static final boolean STEP_SAFE = Sw.env("MCB_STEPSAFE") != null;
+    public long stepSafeRefused;
+    private boolean stepSafeRefuses() {
+        if (!STEP_SAFE || (CATCH && c.count(mcb.build.ItemInfo.SCAFFOLDING) > 0)) return false;
+        stepSafeRefused++;
+        return true;
+    }
     static final int STEP_OFF_FALL16 = Integer.parseInt(System.getenv().getOrDefault("MCB_STEPOFF_FALL16", "16"));
 
     /** NO_STRAND: with the temporary block in cell (the one the bot stands on) gone in thought: would the bot come down where it
@@ -784,6 +795,13 @@ abstract class Scaffolds extends Stances {
     /** OWN_DOWN: pieces the clean-up failed on after putting up scaffolding to get at them, and how often. */
     final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap futile = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
 
+    /** SWEEPGUARD (deaths experiment, MCB_SWEEPGUARD; client only like HANGGUARD): sweepScaffold skips a scaffolding
+     *  piece when the bot stands on a hanging piece (no column of its own down to a solid block, over more than 3 of
+     *  air) within 7 of it and not below it: the piece underfoot may hang from it (ac5481c6: the bot broke the column
+     *  piece its walkway piece hung from, 34 up, and fell with it). */
+    static final boolean SWEEP_GUARD = Sw.env("MCB_SWEEPGUARD") != null;
+    public long sweepGuards;
+    @Override String deathCounters() { return super.deathCounters() + (SWEEP_GUARD ? "sweepGuards:" + sweepGuards + "," : "") + (STEP_SAFE ? "stepSafeRefused:" + stepSafeRefused + "," : "") + "stepOffFalls:" + stepOffFalls + ","; }
     /** Breaks every scaffold block within reach of where the bot stands, except the one it stands on. */
     void sweepScaffold() {
         boolean again = true;
@@ -800,6 +818,8 @@ abstract class Scaffolds extends Stances {
                 boolean mine = false;
                 for (int[] r : rope) if (r[7] == si) { mine = true; break; }
                 if (mine) continue;
+                // SWEEPGUARD (deaths experiment): not a piece the bot's own hanging floor piece may hang from
+                if (SWEEP_GUARD && !depot && c.onGround() && StateInfo.scaffolding[g.get(tx, ty, tz)] && hangsNear(tx, ty, tz)) { sweepGuards++; continue; }
                 if (findBreak(tx, ty, tz, e.x, e.y, e.z, click) && breakBlock(tx, ty, tz, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(tx, ty, tz))))) again = true;
             }
         }
