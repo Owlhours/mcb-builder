@@ -57,8 +57,13 @@ public final class Sw {
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
-        String v = System.getenv(name);
-        if (v != null) return "off".equals(v) ? null : v;
-        return STOCK ? null : DEFAULTS.get(name);
+        return resolve(name, System.getenv(name), STOCK);
+    }
+
+    /** {@link #env}'s rule, without the process environment: `set` = the variable's value (null = not set), `stock` =
+     *  MCB_STOCK set. (Unit tests: core/test/mcb/bot/SwTest.) */
+    static String resolve(String name, String set, boolean stock) {
+        if (set != null) return "off".equals(set) ? null : set;
+        return stock ? null : DEFAULTS.get(name);
     }
 }

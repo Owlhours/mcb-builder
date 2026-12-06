@@ -1,0 +1,87 @@
+package mcb.bot;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+/** The switch defaults ({@link Sw}): how a set variable, "off" and MCB_STOCK combine with the baked-in defaults, the
+ *  owner's decided defaults, and that every default is read through Sw.env (a default read with System.getenv, or
+ *  under a misspelt name, would silently do nothing). */
+class SwTest {
+    @Test void setValueWinsOverDefault() {
+        assertEquals("1", Sw.resolve("MCB_GAP", null, false));          // default on
+        assertEquals("2", Sw.resolve("MCB_GAP", "2", false));           // a set value wins
+        assertEquals("7", Sw.resolve("MCB_EG_SF2", "7", false));
+        assertEquals("5", Sw.resolve("MCB_EG_SF2", null, false));
+    }
+
+    @Test void offTurnsOneOff() {
+        assertNull(Sw.resolve("MCB_ANYFACE", "off", false));
+        assertNull(Sw.resolve("MCB_ANYFACE", "off", true));
+        assertNull(Sw.resolve("MCB_NOT_A_SWITCH", "off", false));
+        // only the exact word: anything else set is a value
+        assertEquals("OFF", Sw.resolve("MCB_ANYFACE", "OFF", false));
+        assertEquals("0", Sw.resolve("MCB_ANYFACE", "0", false));
+    }
+
+    @Test void stockDropsEveryDefaultButNotWhatIsSet() {
+        for (String k : Sw.DEFAULTS.keySet()) {
+            assertNull(Sw.resolve(k, null, true), k);
+            assertEquals("x", Sw.resolve(k, "x", true), k);
+        }
+    }
+
+    @Test void unsetSwitchWithoutDefaultIsOff() {
+        assertNull(Sw.resolve("MCB_FASTUNDO", null, false));
+        assertNull(Sw.resolve("MCB_NOT_A_SWITCH", null, false));
+    }
+
+    /** Owner decisions 2026-12-04 (micro-SUMMARY): ANYFACE, ATTACHFIRST and GAP on; FASTUNDO, ONMOVE and the descent
+     *  moves off. A change here is a change of the bot's defaults: update the test with the owner's decision. */
+    @Test void ownerDefaults() {
+        for (String on : new String[] {"MCB_ANYFACE", "MCB_ATTACHFIRST", "MCB_GAP", "MCB_HANGGUARD", "MCB_STEPOFF",
+                "MCB_ROPESTAY", "MCB_SAFEUNDO", "MCB_CLIMBSWEEP", "MCB_MINEFIX", "MCB_NO_TAKEBACK"})
+            assertNotNull(Sw.resolve(on, null, false), on + " should be on by default");
+        for (String off : new String[] {"MCB_FASTUNDO", "MCB_ONMOVE", "MCB_TBRIDGE", "MCB_RIDE", "MCB_SLIDE", "MCB_EG_HOPE",
+                "MCB_ANYLAST", "MCB_RECYCLE", "MCB_ROPESEAL", "MCB_COLREUSE", "MCB_REACHDOWN"})
+            assertNull(Sw.resolve(off, null, false), off + " should be off by default");
+    }
+
+    @Test void defaultsAreWellFormed() {
+        for (var e : Sw.DEFAULTS.entrySet()) {
+            assertTrue(e.getKey().matches("MCB_[A-Z0-9_]+"), e.getKey());
+            assertFalse(e.getValue().isEmpty() || "off".equals(e.getValue()), e.getKey());
+        }
+        // the numeric ones are parsed with Integer.parseInt when the class loads: a bad value would stop the bot
+        for (String k : new String[] {"MCB_EG_SF2", "MCB_ATTACH_PEN", "MCB_ATTACH_MINH"})
+            Integer.parseInt(Sw.DEFAULTS.get(k));
+    }
+
+    @Test void everyDefaultIsReadThroughSwEnv() throws IOException {
+        Path src = Path.of("core/src");
+        if (!Files.isDirectory(src)) return;   // (run from somewhere other than the repository root: nothing to scan)
+        StringBuilder all = new StringBuilder();
+        try (Stream<Path> files = Files.walk(src)) {
+            for (Path p : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".java") && !f.endsWith("Sw.java"))::iterator)
+                all.append(Files.readString(p)).append('\n');
+        }
+        String text = all.toString();
+        List<String> unread = new ArrayList<>(), bypassed = new ArrayList<>();
+        for (String k : Sw.DEFAULTS.keySet()) {
+            if (!text.contains('"' + k + '"')) unread.add(k);
+            if (text.contains("System.getenv(\"" + k + "\")") || text.contains("getOrDefault(\"" + k + "\"")) bypassed.add(k);
+        }
+        assertTrue(unread.isEmpty(), "defaults that no code reads: " + unread);
+        assertTrue(bypassed.isEmpty(), "defaults read past Sw.env (the default never applies): " + bypassed);
+    }
+}
