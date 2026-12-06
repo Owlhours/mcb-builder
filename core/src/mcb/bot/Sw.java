@@ -42,7 +42,9 @@ public final class Sw {
         // (Supplies.finiteSupply: client sites, the capped depot), so the singleplayer depot is unchanged. ROPEROOF,
         // FALLGUARD, FUTILE, STARVE and the pillar worker's MCB_CLIMBH stay off (CLIMBH: the owner's call)
         Map.entry("MCB_BOUND", "1"), Map.entry("MCB_BOUND_IDLE", "1"), Map.entry("MCB_DROPWATCH", "1"),
-        Map.entry("MCB_QUARRY", "1"), Map.entry("MCB_UNDOPICK", "1"));
+        Map.entry("MCB_QUARRY", "1"), Map.entry("MCB_UNDOPICK", "1"),
+        // int2 2026-12-06: a clean-up break refused for fall damage marks that stand bad (client only)
+        Map.entry("MCB_TOPBAD", "1"));
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }

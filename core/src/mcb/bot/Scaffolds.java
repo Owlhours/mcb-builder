@@ -371,6 +371,11 @@ abstract class Scaffolds extends Stances {
         } finally { g.cur[cell] = was; }
     }
 
+    /** TOP_BAD (MCB_TOPBAD, int2 2026-12-06; acts only where falls hurt): see removeScaffoldImpl. Found with the client
+     *  shortage check: with BOUND the clean-up chose to stand on a lone loose block 15 up, its break was refused
+     *  (fall damage), and the same stance was chosen again on every try: the block was left behind. */
+    static final boolean TOP_BAD = Sw.env("MCB_TOPBAD") != null;
+    public long topBad;
     boolean removeScaffoldImpl(int i) {
         checkScaffold();
         // while building: a temporary block (or column) that is the bot's only way out of where it stands stays for
@@ -413,6 +418,9 @@ abstract class Scaffolds extends Stances {
             if (!hereOk) { unsafeSpots++; badStand.add(g.idx(cx(), cy(), cz())); }
             if (hereOk && findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z))))) { settle(); return true; }
+                // TOP_BAD: the break was refused because the bot stands on the block over a drop that hurts (client): this
+                // stand is no good for it, so the next stance is another (beside it), not the same one three times
+                if (TOP_BAD && c.onGround() && cx() == x && cy() == y + 1 && cz() == z && dangerousBreak(x, y, z)) { badStand.add(g.idx(cx(), cy(), cz())); topBad++; }
             }
             Stance st = planStance(x, y, z, null, true);
             if (st == null) {
