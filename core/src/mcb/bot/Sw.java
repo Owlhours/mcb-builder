@@ -33,7 +33,9 @@ public final class Sw {
         // owner 2026-12-04: gap jumps on by default (gaps worker: client env x0.958 ticks, fewer deaths; depot neutral)
         Map.entry("MCB_GAP", "1"),
         // deaths experiment 2026-12-05 (int2 /work/REPORT.md): client-only fall fixes, the worker's fl2 arm. They act only
-        // where falls hurt (client sites); MCB_CATCH (scaffolding fall catch): set by measurement in int2 (REPORT.md)
+        // where falls hurt (client sites). MCB_CATCH (a scaffolding block placed under a fall that would hurt) on by
+        // measurement (int2 REPORT.md: client dev130 x3, real-client pauses 102 -> 53, passes 172 -> 175, ticks +3.6%)
+        Map.entry("MCB_CATCH", "1"),
         Map.entry("MCB_SAFEPUSH", "1"), Map.entry("MCB_EDGEGUARD", "1"), Map.entry("MCB_NARROWGUARD", "1"),
         Map.entry("MCB_HANGBREAK", "1"), Map.entry("MCB_STEPSAFE", "1"), Map.entry("MCB_FOOTFIX", "1"),
         Map.entry("MCB_LEANFIX", "1"),
