@@ -72,6 +72,9 @@ abstract class Scaffolds extends Stances {
 
     static final boolean TAKE_BACK = Sw.env("MCB_NO_TAKEBACK") == null;
 
+    /** STEP_OFF in progress (no nested step-off: see undoRopeImpl). */
+    boolean steppingOff;
+
     void undoRope() {
         String old = enter("undo");
         towersOff = true;
@@ -173,12 +176,15 @@ abstract class Scaffolds extends Stances {
             // forbid. Left so, it is orphaned where it is (a bridge piece hung inside a glass shaft that is then closed
             // again: no later clean-up gets back to it). Instead the bot steps off to any stance it can walk to without
             // putting anything new up and takes the piece from beside it, as the clean-up does.
-            if (!ok && STEP_OFF && scaffold.contains(cell) && c.onGround() && cx() == bx && cy() == by + 1 && cz() == bz && !rope.isEmpty()) {
+            // (not from inside another step-off: removeScaffold -> tunnelTo -> undoRope came back here for the same piece
+            // without end, a StackOverflowError that also broke the next builds of the process; int2, 081651c2 client)
+            if (!ok && STEP_OFF && !steppingOff && scaffold.contains(cell) && c.onGround() && cx() == bx && cy() == by + 1 && cz() == bz && !rope.isEmpty()) {
                 boolean nsn = noScaffoldNav, kr = keepRope;
                 noScaffoldNav = true;
                 keepRope = true;
+                steppingOff = true;
                 stepOffTries++;
-                try { ok = removeScaffold(cell); } finally { noScaffoldNav = nsn; keepRope = kr; }
+                try { ok = removeScaffold(cell); } finally { noScaffoldNav = nsn; keepRope = kr; steppingOff = false; }
                 // ... and where no stance is left to take it from (a one-piece island), one block more of fall than the
                 // rules allow, at (nearly) full health in a peaceful world: about one point of damage, instead of a piece
                 // left for good. NO_STRAND still holds: not where the bot would have no way back.
