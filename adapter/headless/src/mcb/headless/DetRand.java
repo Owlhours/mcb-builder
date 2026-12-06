@@ -27,6 +27,11 @@ public final class DetRand {
             f.setAccessible(true);
             ((java.util.concurrent.atomic.AtomicLong) f.get(null)).set(8682522807148012L ^ salt);
             env.level.getRandom().setSeed(0x5DEECE66DL ^ salt);
+            // (simsurv) the random-tick position LCG (Level.randValue) starts from a thread-local random: reset it too, so
+            // that random ticks (leaf decay, grass, snow, crops) repeat run to run
+            java.lang.reflect.Field rv = net.minecraft.world.level.Level.class.getDeclaredField("randValue");
+            rv.setAccessible(true);
+            rv.setInt(env.level, (int) (0x2F6B1C3DL ^ salt ^ (salt >>> 32)));
             bc.player.getRandom().setSeed(0x2545F4914F6CDD1DL ^ salt);
             hook.getMethod("reset", long.class).invoke(null, 0x9E3779B97F4A7C15L ^ salt);
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }

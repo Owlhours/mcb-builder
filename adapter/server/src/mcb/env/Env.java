@@ -625,6 +625,12 @@ public final class Env {
         r.set(GameRules.SPAWN_PHANTOMS, true, server);
         r.set(GameRules.SPAWN_WANDERING_TRADERS, true, server);
         r.set(GameRules.SPAWN_WARDENS, true, server);
+        // (simsurv) MCB_SURV_NOMOBS: no mob spawning of any kind (natural, patrols, phantoms, traders, wardens, spawner
+        // blocks); the sims' validation runs (mcsim has no mobs). Everything else stays vanilla survival.
+        if (System.getenv("MCB_SURV_NOMOBS") != null) {
+            for (var g : java.util.List.of(GameRules.SPAWN_MOBS, GameRules.SPAWN_MONSTERS, GameRules.SPAWN_PATROLS, GameRules.SPAWN_PHANTOMS,
+                    GameRules.SPAWN_WANDERING_TRADERS, GameRules.SPAWN_WARDENS, GameRules.SPAWNER_BLOCKS_WORK)) r.set(g, false, server);
+        }
         server.setDifficulty(Difficulty.HARD, true);
         server.getPlayerList().setViewDistance(6);
         server.getPlayerList().setSimulationDistance(6);
