@@ -376,6 +376,7 @@ abstract class Scaffolds extends Stances {
      *  (fall damage), and the same stance was chosen again on every try: the block was left behind. */
     static final boolean TOP_BAD = Sw.env("MCB_TOPBAD") != null;
     public long topBad;
+    final it.unimi.dsi.fastutil.ints.IntOpenHashSet topRefused = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     boolean removeScaffoldImpl(int i) {
         checkScaffold();
         // while building: a temporary block (or column) that is the bot's only way out of where it stands stays for
@@ -420,7 +421,9 @@ abstract class Scaffolds extends Stances {
                 if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z))))) { settle(); return true; }
                 // TOP_BAD: the break was refused because the bot stands on the block over a drop that hurts (client): this
                 // stand is no good for it, so the next stance is another (beside it), not the same one three times
-                if (TOP_BAD && c.onGround() && cx() == x && cy() == y + 1 && cz() == z && dangerousBreak(x, y, z)) { badStand.add(g.idx(cx(), cy(), cz())); topBad++; }
+                // (only from the second refusal of the same block on: a first refusal mostly sorts itself out more cheaply,
+                // spire in tools/client-check.sh took 9,750 -> 15,666 ticks when every first refusal moved the stance)
+                if (TOP_BAD && c.onGround() && cx() == x && cy() == y + 1 && cz() == z && dangerousBreak(x, y, z) && !topRefused.add(i)) { badStand.add(g.idx(cx(), cy(), cz())); topBad++; }
             }
             Stance st = planStance(x, y, z, null, true);
             if (st == null) {
