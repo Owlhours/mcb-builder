@@ -233,9 +233,20 @@ public final class Nav {
         return heuristicTo(x, y, z, tx, ty, tz);
     }
 
+    /** CLIMB_H (MCB_CLIMBH=1, pillar worker): height still to go is estimated at the cost of climbing a standing column
+     *  (C_CLIMB; MCB_CLIMBH=<n>: n a level; 12 measured), not of putting up a new one. With the new-column cost (16 a
+     *  level) the estimate at the foot of a
+     *  standing column is higher than a whole route with a new column beside it, so a column already there was never
+     *  found when the goal was high up (e57e139b: a 90-high new column one block from a 90-high standing one). */
+    public static final int CLIMB_H = Sw.env("MCB_CLIMBH") == null ? 0 : "1".equals(Sw.env("MCB_CLIMBH")) ? C_CLIMB : Integer.parseInt(Sw.env("MCB_CLIMBH"));
+
+    /** The CLIMB_H estimate in force for the next searches (Moves: off in the clean-up unless MCB_CLIMBH_CLEAN). */
+    public int climbH = CLIMB_H;
+    public static final boolean CLIMB_H_CLEAN = Sw.env("MCB_CLIMBH_CLEAN") != null;
+
     private int heuristicTo(int x, int y, int z, int tx, int ty, int tz) {
         int dy = ty - y;
-        return (mine != null ? 5 : 1) * (2 * (Math.abs(tx - x) + Math.abs(tz - z)) * C_WALK + (dy > 0 ? dy * (towersOn ? C_TOWER + towerPenalty : C_PILLAR + scaffoldPenalty) : -dy * 2));
+        return (mine != null ? 5 : 1) * (2 * (Math.abs(tx - x) + Math.abs(tz - z)) * C_WALK + (dy > 0 ? dy * (climbH > 0 ? climbH : towersOn ? C_TOWER + towerPenalty : C_PILLAR + scaffoldPenalty) : -dy * 2));
     }
 
     private void relax(int from, int x, int y, int z, int c, byte h) {

@@ -560,6 +560,7 @@ abstract class Scaffolds extends Stances {
         boolean progress = false;
         int ownFrom = scafLog.size(), lastBest = -1;
         cleaning = true;
+        nav.climbH = Nav.CLIMB_H_CLEAN ? Nav.CLIMB_H : 0;
         try {
         while (scaffold.size() > hopeless.size() && guard++ < 100000) {
             // going round in circles (taking one block away at the price of leaving others) is not progress
@@ -676,6 +677,7 @@ abstract class Scaffolds extends Stances {
         if (OWN_DOWN && !ownDown && scafLog.size() > ownFrom) ownDownNow(ownFrom);
         } finally {
             cleaning = false;
+            nav.climbH = Nav.CLIMB_H;
         }
     }
 

@@ -431,10 +431,15 @@ abstract class Moves extends BuildState {
     int unreachableFrom = -1;
     long unreachableAt = -1;
 
+    static final boolean NAVDBG = System.getenv("MCB_NAVDBG") != null;
+    static final String NAVPROBE = System.getenv("MCB_NAVPROBE");
+    long probeTick = -1;
+
     boolean search(int x, int y, int z, int maxExpand) {
         if (!c.onGround()) settle();   // (in the air, or sliding down a ladder: wait until standing)
         nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
         nav.towersOn = haveTower && !towersOff && !noScaffoldNav;
+        nav.climbH = cleaning && !Nav.CLIMB_H_CLEAN ? 0 : Nav.CLIMB_H;
         // in the last rounds of the clean-up (what is left then is what kept coming back) a new tall column is the
         // last thing wanted - it has to be taken down again, and from the far side of a wall that starts the whole
         // thing over: rather break through and mend that later
@@ -475,6 +480,18 @@ abstract class Moves extends BuildState {
             if (ok) relaxedRoutes++;
         }
         boxedExpanded = nav.expanded;
+        if (NAVDBG && verbose) {
+            log("NAVDBG search " + rel(x, y, z) + " max=" + maxExpand + " ok=" + ok + " cost=" + (ok ? nav.goalCost : -1) + " expanded=" + nav.expanded + " exhausted=" + nav.exhausted + " towersOn=" + nav.towersOn + " tp=" + nav.towerPenalty);
+            if (NAVPROBE != null && probeTick != ticks) {
+                probeTick = ticks;
+                int[] pr = java.util.Arrays.stream(NAVPROBE.split(",")).mapToInt(Integer::parseInt).toArray();
+                for (int mx : new int[] { maxExpand, 50000 }) {
+                    boolean pk = nav.search(cx(), cy(), cz(), g.ox + pr[0], g.oy + pr[1], g.oz + pr[2], mx, this::scaffoldOk);
+                    log("NAVDBG probe " + NAVPROBE + " max=" + mx + " ok=" + pk + " cost=" + (pk ? nav.goalCost : -1) + " expanded=" + nav.expanded + " exhausted=" + nav.exhausted);
+                }
+                nav.search(cx(), cy(), cz(), x, y, z, maxExpand, this::scaffoldOk);   // (back to the real search's state)
+            }
+        }
         if (!ok && nav.expanded <= (X_UNSTICK ? 3 : 1) && !(cx() == x && cy() == y && cz() == z) && unstick()) {
             nav.dropKept();   // (the world has changed)
             nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
@@ -755,6 +772,7 @@ abstract class Moves extends BuildState {
         if (!c.onGround()) settle();
         nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
         nav.towersOn = haveTower && !towersOff && !noScaffoldNav;
+        nav.climbH = cleaning && !Nav.CLIMB_H_CLEAN ? 0 : Nav.CLIMB_H;
         // The key: the plan, the start cell and the rules. The world must be the same too, and there is no cheap
         // test of that here; it holds because a plan only changes the world in thought and puts every block back
         // before it asks for a route, a new plan is a new key (plans), and the one thing that really changes the
