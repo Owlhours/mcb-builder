@@ -202,7 +202,9 @@ abstract class Scaffolds extends Stances {
             }
             if (!ok && scaffold.contains(cell)) { if (verbose) log("rope: could not take down " + rel(bx, by, bz) + " kind=" + e[0] + " pieces=" + rope.size() + " there=" + there + " end=" + rel(e[4], e[5], e[6]) + " navExpanded=" + nav.expanded + " exhausted=" + nav.exhausted + (CLIMB_LOG ? around(e[4], e[5], e[6]) : "")); break; }
             ropeUndone++;
-            rope.remove(rope.size() - 1);
+            // the entry itself, not the last one: a nested take-down above (removeScaffold -> tunnelTo -> undoRope) can have
+            // emptied or changed the rope already (rope.remove(size-1) on an empty rope: IndexOutOfBoundsException, int2 client)
+            rope.remove(e);
         }
         if (!rope.isEmpty()) { ropeOrphaned += rope.size(); rope.clear(); }   // could not be undone now: the final clean-up gets them
     }
