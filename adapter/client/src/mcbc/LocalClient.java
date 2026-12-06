@@ -142,6 +142,18 @@ public final class LocalClient implements mcb.game.Client {
     @Override public boolean sneaking() { return player.isShiftKeyDown(); }
     @Override public float health() { return player.getHealth(); }
     @Override public boolean dead() { return player.isDeadOrDying(); }
+    // (survival) hunger, time of day, sleep, eating: what MCB_EAT / MCB_SLEEP read (all synced to the client by vanilla)
+    @Override public int food() { return player.getFoodData().getFoodLevel(); }
+    @Override public long dayTime() { return Math.floorMod(mc.level.getOverworldClockTime(), 24000L); }
+    @Override public boolean thunder() { return mc.level.isThundering(); }
+    @Override public boolean sleeping() { return player.isSleeping(); }
+    @Override public boolean usingItem() { return player.isUsingItem(); }
+    @Override public int hostilesNear(double r) {
+        int n = 0;
+        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r) n++;
+        return n;
+    }
+    @Override public int blockLight(int x, int y, int z) { return mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, new BlockPos(x, y, z)); }
 
     public BlockState block(BlockPos pos) { return mc.level.getBlockState(pos); }
     @Override public int blockAt(int x, int y, int z) { return Block.getId(mc.level.getBlockState(new BlockPos(x, y, z))); }

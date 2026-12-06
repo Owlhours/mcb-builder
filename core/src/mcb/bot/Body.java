@@ -772,12 +772,33 @@ public class Body {
 
     /** Lets the body come to rest (on the ground, not sliding). */
     public void settle() {
+        // (SWIM) in water: come up to the surface (jump held) instead of sinking to the bottom
+        if (Grid.SWIM && inWaterCell()) { surface(); return; }
         // (a bot sneaking at an edge keeps sneaking: letting go would drop it off)
         if (holdSneak) c.keys(false, false, false, false, false, true, false); else c.releaseKeys();
         long t0 = ticks;
         for (int i = 0; i < 40 && !(c.onGround() && hspeed() < 0.003); i++) tick();
         settleTicks += ticks - t0;
     }
+    /** (SWIM) Feet or eyes in a water cell and not standing. */
+    boolean inWaterCell() {
+        if (c.onGround()) return false;
+        int x = cx(), z = cz();
+        return mcb.build.StateInfo.water[g.get(x, cy(), z)] || mcb.build.StateInfo.water[g.get(x, (int) Math.floor(c.eye().y), z)];
+    }
+    /** (SWIM) Hold jump until the body floats in a surface cell (Grid.swimCell) or stands; at most 80 ticks. */
+    void surface() {
+        long t0 = ticks;
+        for (int i = 0; i < 80 && !c.dead(); i++) {
+            if (c.onGround() && hspeed() < 0.003) break;
+            if (g.swimCell(cx(), cy(), cz()) && c.velocity().y > -0.05 && c.velocity().y < 0.08 && i > 3) break;
+            c.keys(false, false, false, false, true, false, false);
+            tick();
+        }
+        c.releaseKeys();
+        surfaceTicks += ticks - t0;
+    }
+    public long surfaceTicks;
     /** (experiment onmove) ticks spent in settle() waiting to stand still */
     public long settleTicks;
 
@@ -1051,6 +1072,12 @@ public class Body {
     /** Breaks the block at (x,y,z) by aiming at the given point on it and holding attack. */
     /** (multibot trace) what was broken, by kind; null: not kept. */
     public java.util.Map<String, Integer> BREAK_LOG = System.getenv("MCB_MTRACE") == null ? null : new java.util.TreeMap<>();
+    /** (survival) MCB_FLOODSEAL: before a block that holds water back is broken, the water cells beside and above it get
+     *  a loose block each (Builder.beforeBreak), so that opening it does not let the water run in; ice is broken with the
+     *  silk-touch axe (it drops itself instead of turning to water); water in a cell the target wants filled is placed
+     *  into (water is replaceable). */
+    public static final boolean FLOOD_SEAL = Sw.env("MCB_FLOODSEAL") != null;
+    protected void beforeBreak(int x, int y, int z, int before) { }
     public boolean breakBlock(int x, int y, int z, double ax, double ay, double az, int maxTicks) {
         c.note("break " + x + "," + y + "," + z);
         if (TICKLOG != null) lastNote = "t" + ticks + " break " + (x - g.ox) + "," + (y - g.oy) + "," + (z - g.oz) + " " + StateInfo.name(g.get(x, y, z)).replaceAll("\\[.*", "");
@@ -1065,6 +1092,9 @@ public class Body {
         // NO_STAND: not the block the bot stands on, when it would come down where it has no footing (a hopper's rim, a
         // cauldron). The block stays: a temporary one for the clean-up or for a stand beside it.
         if (NO_STAND && noFootingUnder(x, y, z)) return false;
+        // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
+        if (FLOOD_SEAL) beforeBreak(x, y, z, before);
+        if (TOOLS && tools != null) holdTool(before);
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
         c.clickAttack();
@@ -1080,6 +1110,21 @@ public class Body {
         c.holdAttack(false);
         tick();
         return g.get(x, y, z) == 0;
+    }
+
+    /** (survival) MCB_TOOLS: break with the kit tool that fits the block (StateInfo.tool), when it is carried. */
+    static final boolean TOOLS = Sw.env("MCB_TOOLS") != null;
+    /** (survival) Item ids of the pickaxe, axe, shovel, hoe and shears (index = StateInfo.tool - 1); null = none. */
+    public int[] tools;
+    public long toolSwaps;
+    void holdTool(int state) {
+        int k = mcb.build.StateInfo.tool[state];
+        // (FLOOD_SEAL) ice with the silk-touch axe: it drops itself and leaves no water behind
+        if (FLOOD_SEAL && mcb.build.StateInfo.ice[state] && tools.length > 1) k = 2;
+        if (k <= 0 || k > tools.length) return;
+        int item = tools[k - 1];
+        if (heldItem() == item || count(item) == 0) return;
+        if (hold(item, !c.sneaking() && c.onGround())) toolSwaps++;
     }
 
     /** ANYFACE: the hit for breaking block (x,y,z) at aim point (ax,ay,az): the face is the side of the cell the point is

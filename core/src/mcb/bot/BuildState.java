@@ -229,6 +229,8 @@ abstract class BuildState extends Body {
         if (isSupplyChest(x, y, z)) return false;
         if (g.inBox(x, y, z)) return true;
         if (quarryAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == quarryAllow) return true;   // (hugefix: QUARRY)
+        // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)
+        if (Nav.SNOW_DIG && StateInfo.powder[g.get(x, y, z)]) return true;
         return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z));
     }
     /** (hugefix: QUARRY) the one ground cell outside the box that may be broken now. */
@@ -1031,6 +1033,8 @@ abstract class BuildState extends Body {
     abstract void spent(int state);
     abstract boolean unstick();
     abstract void guardHealth();
+    /** (survival) Called at the start of every route search (Builder: the night trip). */
+    void careHook() { }
     abstract int mineTicks(int x, int y, int z);
     abstract boolean route(int x, int y, int z, int maxExpand);
     abstract boolean goTo(Stance st);

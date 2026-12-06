@@ -44,6 +44,12 @@ public final class StateInfo {
     public static boolean[] hazard;
     /** Hurts while stood on, but slowly (magma): allowed, with an eye on the bot's health. */
     public static boolean[] hot;
+    /** (survival) lava, source or flowing. */
+    public static boolean[] lava;
+    /** (survival) water one can swim in: water (source or flowing), bubble columns, kelp, seagrass. */
+    public static boolean[] water;
+    /** (survival) Which tool breaks the state fastest: 0 none, 1 pickaxe, 2 axe, 3 shovel, 4 hoe, 5 shears. */
+    public static byte[] tool;
     /** Climbing: 1 = ladder; 2 = a trapdoor that opens by hand, open; 3 = the same, closed in the top half of its cell. */
     public static byte[] rung;
     /** For ladders and trapdoors: 1 + the 2D index of their facing. */
@@ -85,6 +91,8 @@ public final class StateInfo {
     public static boolean[] pistonBase;   // a piston or sticky piston (not its head)
     public static boolean[] machine;      // piston bases and heads, observers, slime and honey blocks: parts of machines
     public static boolean[] tnt, hopper, bamboo, bambooShoot, cobweb, ice, chain;
+    /** (survival) powder snow (MCB_SNOWGUARD / MCB_SNOWDIG). */
+    public static boolean[] powder;
 
     // ---- properties
     /** Chests: 0 single, 1 left, 2 right; the state's facing (face numbering), the same state as a single chest, and
@@ -123,7 +131,7 @@ public final class StateInfo {
         name = new String[n]; blockName = new String[n]; descriptionId = new String[n]; block = new int[n];
         air = new boolean[n]; fluid = new boolean[n]; gravity = new boolean[n]; replaceable = new boolean[n]; fullCube = new boolean[n];
         noCollision = new boolean[n]; scaffolding = new boolean[n]; walkThrough = new boolean[n]; sturdyTop = new boolean[n];
-        doorEdges = new byte[n]; handDoor = new boolean[n]; closedGate = new boolean[n]; hazard = new boolean[n]; hot = new boolean[n];
+        doorEdges = new byte[n]; handDoor = new boolean[n]; closedGate = new boolean[n]; hazard = new boolean[n]; hot = new boolean[n]; lava = new boolean[n]; water = new boolean[n]; tool = new byte[n];
         rung = new byte[n]; rungFacing = new byte[n]; leaves = new boolean[n]; climbable = new boolean[n]; interactive = new boolean[n];
         secondary = new boolean[n]; late = new boolean[n]; technical = new boolean[n];
         dewater = new char[n]; canon = new char[n]; loose = new char[n]; item = new int[n]; itemCount = new byte[n]; contentItem = new int[n];
@@ -131,7 +139,7 @@ public final class StateInfo {
         destroyTime = new float[n]; needsTool = new boolean[n]; firstState = new char[n];
         decorWide = new boolean[n]; gameMaster = new boolean[n];
         chest = new boolean[n]; door = new boolean[n]; handTrapdoor = new boolean[n]; fenceGate = new boolean[n]; pistonBase = new boolean[n];
-        machine = new boolean[n]; tnt = new boolean[n]; hopper = new boolean[n]; bamboo = new boolean[n]; bambooShoot = new boolean[n];
+        machine = new boolean[n]; powder = new boolean[n]; tnt = new boolean[n]; hopper = new boolean[n]; bamboo = new boolean[n]; bambooShoot = new boolean[n];
         cobweb = new boolean[n]; ice = new boolean[n]; chain = new boolean[n];
         chestType = new byte[n]; chestFacing = new byte[n]; chestLink = new byte[n]; chestSingle = new char[n];
         doorLower = new boolean[n]; doorHingeRight = new boolean[n]; doorFacing = new byte[n]; facing = new byte[n]; axis = new byte[n];

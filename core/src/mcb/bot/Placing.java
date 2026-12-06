@@ -241,7 +241,7 @@ abstract class Placing extends Moves {
             if (sneak) c.sneak(true);
             tick();
             int now = g.get(x, y, z);
-            if (now == 0) { failedClicks++; continue; }
+            if (now == 0 || (FLOOD_SEAL && StateInfo.water[now])) { failedClicks++; continue; }
             placed++;
             if (!sameKind(now, t) && StateInfo.loose[now] != StateInfo.loose[sp.first] && !shootFor(now, t)) {
                 // not what was meant to go here (should not happen): take it out again
@@ -740,7 +740,7 @@ abstract class Placing extends Moves {
         if (y != g.oy) return false;
         for (int ox = -1; ox <= 1; ox++) for (int oz = -1; oz <= 1; oz++) {
             if (ox == 0 && oz == 0) continue;
-            int sx = x + ox, sz = z + oz, sy = g.y0;
+            int sx = x + ox, sz = z + oz, sy = g.oy - 1;
             if (!g.in(sx, sy, sz) || sz < g.oz - 1 || g.get(sx, sy, sz) != g.groundState || g.get(sx, sy + 1, sz) != 0 || g.get(sx, sy + 2, sz) != 0) continue;
             if (g.target(sx, sy + 1, sz) != 0 || g.stand16(sx, sy + 1, sz) != 0) continue;
             int pi = g.idx(sx, sy, sz);

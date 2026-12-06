@@ -40,6 +40,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * <p>Needs a bootstrapped game with its tags bound (a booted server, or a client that has joined a world).
  */
 public final class BlockFacts {
+    /** (survival) MCB_LAVAGUARD: lava is an obstacle with a one-cell margin (see Grid.stand16). */
+    public static final boolean LAVA_GUARD = mcb.bot.Sw.env("MCB_LAVAGUARD") != null;
+    /** (survival) MCB_SNOWGUARD: powder snow is an obstacle (not walked into, not stood in). */
+    public static final boolean SNOW_GUARD = mcb.bot.Sw.env("MCB_SNOWGUARD") != null;
     private BlockFacts() { }
 
     /** Makes {@link StateInfo#init()} fill the tables from this game. Call before anything uses the planner. */
@@ -124,6 +128,15 @@ public final class BlockFacts {
             StateInfo.hazard[i] = (b instanceof net.minecraft.world.level.block.CampfireBlock && s.getValue(BlockStateProperties.LIT))
                 || b == Blocks.CACTUS || b == Blocks.WITHER_ROSE || b instanceof net.minecraft.world.level.block.BaseFireBlock;
             StateInfo.hot[i] = b == Blocks.MAGMA_BLOCK;
+            StateInfo.lava[i] = b == Blocks.LAVA;
+            StateInfo.water[i] = StateInfo.fluid[i] && s.getFluidState().is(net.minecraft.tags.FluidTags.WATER) && StateInfo.noCollision[i];
+            StateInfo.tool[i] = (byte) (s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE) ? 1 : s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE) ? 2
+                : s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_SHOVEL) ? 3 : s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_HOE) ? 4
+                : (s.is(net.minecraft.tags.BlockTags.LEAVES) || s.is(net.minecraft.tags.BlockTags.WOOL) || b == Blocks.COBWEB || b == Blocks.VINE) ? 5 : 0);
+            // (survival) LAVAGUARD: lava is never walked through, fallen through or stood next to (Grid.stand16)
+            if (LAVA_GUARD && StateInfo.lava[i]) { StateInfo.walkThrough[i] = false; StateInfo.hazard[i] = true; }
+            // (survival) SNOWGUARD: powder snow (an entity without leather boots sinks in and freezes) is never walked into
+            if (SNOW_GUARD && b == Blocks.POWDER_SNOW) { StateInfo.walkThrough[i] = false; StateInfo.hazard[i] = true; }
             if (b instanceof net.minecraft.world.level.block.LadderBlock) {
                 StateInfo.rung[i] = 1;
                 StateInfo.rungFacing[i] = (byte) (1 + s.getValue(BlockStateProperties.HORIZONTAL_FACING).get2DDataValue());
@@ -254,6 +267,7 @@ public final class BlockFacts {
             StateInfo.machine[i] = b instanceof net.minecraft.world.level.block.piston.PistonBaseBlock || b instanceof net.minecraft.world.level.block.piston.PistonHeadBlock
                 || b instanceof net.minecraft.world.level.block.ObserverBlock || b == Blocks.SLIME_BLOCK || b == Blocks.HONEY_BLOCK;
             StateInfo.tnt[i] = b instanceof net.minecraft.world.level.block.TntBlock;
+            StateInfo.powder[i] = b == Blocks.POWDER_SNOW;
             StateInfo.hopper[i] = b instanceof net.minecraft.world.level.block.HopperBlock;
             StateInfo.bamboo[i] = b == Blocks.BAMBOO;
             StateInfo.bambooShoot[i] = b == Blocks.BAMBOO_SAPLING;

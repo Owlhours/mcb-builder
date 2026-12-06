@@ -87,6 +87,10 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     static final int P_ACTIVITY = 1, P_TARGET = 2, P_STAND = 3, P_PATH = 4, P_PATH_END = 5, P_TEMP_UP = 6, P_TEMP_DOWN = 7, P_RESULT = 8;
     static final String[] PLANS = {"none", "activity", "target", "stand", "path", "path_end", "temp_up", "temp_down", "cell_result"};
     static final String[] MOVES = {"walk", "jump", "drop", "pillar", "bridge", "dig", "clear", "mine", "climb", "descend", "tower", "gate", "ladder", "wing", "stilt", "slide", "tbridge", "gap"};
+    /** (survival) + swim (MCB_SWIM: a step through water at the surface, into it from the bank or a drop, or out onto the bank). */
+    static final String[] SURV_MOVES = {"walk", "jump", "drop", "pillar", "bridge", "dig", "clear", "mine", "climb", "descend", "tower", "gate", "ladder", "wing", "stilt", "slide", "tbridge", "gap", "swim"};
+    /** (survival, MCB_SNOWDIG) + snow (a step that digs powder snow out of the column ahead). */
+    static final List<String> SURV_MOVES_SNOW = java.util.stream.Stream.concat(java.util.Arrays.stream(SURV_MOVES), java.util.stream.Stream.of("snow")).toList();
     static final short NOCELL = Short.MIN_VALUE;
 
     final Env env;
@@ -176,9 +180,25 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     final Stream sInitial = new Stream("world_initial", false, "run-length encoded world in bounds at tick 0", c("state", "u32"), c("run", "u32"));
     final Stream sTargets = new Stream("targets", false, "run-length encoded target over the build box", c("state", "u32"), c("run", "u32"));
     final Stream sVitals = new Stream("vitals", true, "health, absorption, food, saturation, air: tick 0 and on change", c("tick", "u32"), c("health", "f32"), c("absorption", "f32"), c("food", "u8"), c("saturation", "f32"), c("air", "i16"));
-    final Stream sDamage = new Stream("damage", true, "damage taken: amount (health + absorption lost) and damage type", c("tick", "u32"), c("amount", "f32"), c("type", "u32"), c("health", "f32"));
     final Stream sBoxes = new Stream("boxes", true, "(logistics) shulker box contents: per inventory slot holding a box (0..40, 41 = cursor) and the box open on screen (-1), on change; kind 0 = the box (item = box item, count = content rows that follow, -1 = no box there any more), kind 1 = one content stack (item, count)", c("tick", "u32"), c("slot", "i8"), c("kind", "u8"), c("item", "u32"), c("count", "i32"));
-    final Stream[] all = {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sBoxes};
+    final Stream sDamage = survival
+        ? new Stream("damage", true, "damage taken: amount (health + absorption lost) and damage type; source = entity type of the attacker (survival)", c("tick", "u32"), c("amount", "f32"), c("type", "u32"), c("health", "f32"), c("source", "u32"))
+        : new Stream("damage", true, "damage taken: amount (health + absorption lost) and damage type", c("tick", "u32"), c("amount", "f32"), c("type", "u32"), c("health", "f32"));
+    /** (survival env) Mobs within 32 blocks of the bot, every 5th tick. */
+    final Stream sMobs = new Stream("mobs", true, "(survival) mobs within 32 blocks of the bot that are inside the traced bounds + 8 blocks or target the bot, sampled every 5 ticks: entity id, type (text), feet position, health, flags (1 hostile, 2 targets the bot, 4 dead/dying), body yaw (degrees, Minecraft convention)",
+        c("tick", "u32"), c("id", "u32"), c("type", "u32"), c("x", "f32"), c("y", "f32"), c("z", "f32"), c("hp", "f32"), c("flags", "u8"), c("yaw", "f32"));
+    /** (survival env) Time of day and weather, every 100 ticks. */
+    final Stream sWorld = new Stream("world", true, "(survival) time of day (overworld clock mod 24000; 0 = sunrise, 13000 night) and weather, every 100 ticks",
+        c("tick", "u32"), c("daytime", "u32"), c("rain", "f32"), c("thunder", "f32"));
+    /** (survival env) The top block of every column in a 128 x 128 square round the build's centre, at tick 0. */
+    final Stream sSurround = new Stream("surroundings", false, "(survival) at tick 0, the top block of each column (heightmap WORLD_SURFACE: leaves, water, snow included) in a 128 x 128 square centred on the build: x, z, y origin-relative, state",
+        c("x", "i16"), c("z", "i16"), c("y", "i16"), c("state", "u32"));
+    /** (survival env) Set before constructing: adds the mobs stream and the damage source column. */
+    public static boolean survival;
+    /** (survival env) Header additions of the pending trace (Ladder merges them into its meta). */
+    public static Map<String, Object> pendingMeta;
+    final Stream[] all = survival ? new Stream[] {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sMobs, sWorld, sSurround, sBoxes}
+        : new Stream[] {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sBoxes};
 
     // ---------------------------------------------------------------- set-up
     public TraceWriter(Env env, BotClient client, Site site, Target target, Grid grid) {
@@ -202,6 +222,15 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
                         mirror[idx(x, y, z)] = (char) id;
                     }
         }
+        if (survival) {
+            Col[] sc = sSurround.cols;
+            int cx = ox + target.sx / 2 - 64, cz = oz + target.sz / 2 - 64;
+            for (int z = cz; z < cz + 128; z++) for (int x = cx; x < cx + 128; x++) {
+                if (!level.hasChunk(x >> 4, z >> 4)) continue;
+                int ty = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                sc[0].add(x - ox); sc[1].add(z - oz); sc[2].add(ty - oy); sc[3].add(state(Block.getId(level.getBlockState(p.set(x, ty, z)))));
+            }
+        }
         prevInv = inventory();
         lastSlot = client.player.getInventory().getSelectedSlot();
         lastHeld = Item.getId(client.player.getMainHandItem().getItem());
@@ -221,14 +250,19 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         float h = p.getHealth(), a = p.getAbsorptionAmount(), sat = p.getFoodData().getSaturationLevel();
         int f = p.getFoodData().getFoodLevel(), air = p.getAirSupply();
         if (!force && vh >= 0 && h + a < vh + va - 1e-4f) {
-            String type = "?";
+            String type = "?", source = "";
             try {
                 if (LAST_DMG == null) { LAST_DMG = net.minecraft.world.entity.LivingEntity.class.getDeclaredField("lastDamageSource"); LAST_DMG.setAccessible(true); }
                 Object ds = LAST_DMG.get(p);
-                if (ds instanceof net.minecraft.world.damagesource.DamageSource d) type = d.typeHolder().unwrapKey().map(k -> k.identifier().toString()).orElse(d.getMsgId());
+                if (ds instanceof net.minecraft.world.damagesource.DamageSource d) {
+                    type = d.typeHolder().unwrapKey().map(k -> k.identifier().toString()).orElse(d.getMsgId());
+                    net.minecraft.world.entity.Entity e = d.getEntity() != null ? d.getEntity() : d.getDirectEntity();
+                    if (e != null && e != p) source = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
+                }
             } catch (ReflectiveOperationException | RuntimeException e) { type = "?"; }
             Col[] c = sDamage.cols;
             c[0].add((int) tick); c[1].add(vh + va - h - a); c[2].add(text(type)); c[3].add(h);
+            if (c.length > 4) c[4].add(text(source));
         }
         if (!force && h == vh && a == va && f == vf && sat == vs && air == vair) return;
         vh = h; va = a; vf = f; vs = sat; vair = air;
@@ -651,6 +685,34 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     String worldSha1 = "";
     Map<String, Object> outcome = new TreeMap<>();
 
+    /** (survival env) Mobs within r blocks of the player (sMobs). */
+    public void mobs(long tick, Env env, net.minecraft.world.entity.player.Player p, double r) {
+        long n0 = System.nanoTime();
+        Col[] c = sMobs.cols;
+        for (net.minecraft.world.entity.Entity e : env.level.getEntities((net.minecraft.world.entity.Entity) null, p.getBoundingBox().inflate(r), x -> x instanceof net.minecraft.world.entity.Mob)) {
+            net.minecraft.world.entity.Mob m = (net.minecraft.world.entity.Mob) e;
+            boolean targets = m.getTarget() == p;
+            if (!targets && (m.getX() < x0 - 8 || m.getX() > x0 + nx + 8 || m.getY() < y0 - 8 || m.getY() > y0 + ny + 8 || m.getZ() < z0 - 8 || m.getZ() > z0 + nz + 8)) continue;
+            int f = (m instanceof net.minecraft.world.entity.monster.Enemy ? 1 : 0) | (targets ? 2 : 0) | (m.isDeadOrDying() ? 4 : 0);
+            c[0].add((int) tick); c[1].add(m.getId()); c[2].add(text(BuiltInRegistries.ENTITY_TYPE.getKey(m.getType()).toString()));
+            c[3].add((float) (m.getX() - ox)); c[4].add((float) (m.getY() - oy)); c[5].add((float) (m.getZ() - oz)); c[6].add(m.getHealth()); c[7].add(f); c[8].add(m.getYRot());
+        }
+        nanos += System.nanoTime() - n0;
+    }
+
+    /** (survival env) A world row (time of day, weather). */
+    public void world(long tick, long daytime, float rain, float thunder) {
+        Col[] c = sWorld.cols;
+        c[0].add((int) tick); c[1].add((int) Math.floorMod(daytime, 24000L)); c[2].add(rain); c[3].add(thunder);
+    }
+
+    /** (survival env) The planner is through; ticks = the run's clock over every segment (deaths, resets). */
+    public void botDoneTicks(long ticks, Builder b) {
+        botDone(b, null);
+        botTicks = ticks;
+        outcome.put("tick_check", t == ticks ? "ok" : "trace " + t + " vs run " + ticks);
+    }
+
     /** The planner is through (b.run() returned). */
     public void botDone(Builder b, BuildRun.Outcome o) {
         botTicks = b.ticks;
@@ -786,7 +848,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         h.put("final", fm);
         h.put("outcome", outcome);
         Map<String, Object> en = new java.util.LinkedHashMap<>();
-        en.put("cause", List.of(CAUSES)); en.put("cause_temp_flag", TEMP); en.put("action", List.of(ACTIONS)); en.put("plan", List.of(PLANS)); en.put("move", List.of(MOVES));
+        en.put("cause", List.of(CAUSES)); en.put("cause_temp_flag", TEMP); en.put("action", List.of(ACTIONS)); en.put("plan", List.of(PLANS)); en.put("move", survival ? (mcb.bot.Nav.SNOW_DIG ? SURV_MOVES_SNOW : List.of(SURV_MOVES)) : List.of(MOVES));
         en.put("cell_result", List.of("placed", "put_off", "skipped")); en.put("judge_cls", List.of("none", "missing", "wrong", "leftover", "exempt", "impossible"));
         en.put("player_flags", List.of("on_ground", "sneak", "sprint", "climbing", "in_water", "screen_open", "breaking", "dead"));
         en.put("face", List.of("down", "up", "north", "south", "west", "east")); en.put("supply_where", List.of("carried", "depot", "in_boxes"));
@@ -933,6 +995,8 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         Path f = Path.of(DIR).toAbsolutePath().normalize().getFileName();
         return f == null ? "unknown" : f.toString();
     }
+    /** (survival) the build stamp's value for key, else d. */
+    static String stampOr(String key, String d) { String v = STAMP.getProperty(key); return v == null || v.isBlank() ? d : v; }
 
     /** The effective switches: Sw's baked-in defaults with the environment's overrides, plus every other MCB_* variable. */
     static Map<String, String> switches() {

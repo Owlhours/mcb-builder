@@ -135,7 +135,7 @@ abstract class Moves extends BuildState {
             exitValid = true; exitGen++;
             if (Builder.PARANOID) {
                 StringBuilder sb = new StringBuilder("(found at t" + ticks + ")");
-                for (int k = 0; k < Math.min(nav.length, 14); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2]));
+                for (int k = 0; k < Math.min(nav.length, 14); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRGwn".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2]));
                 exitTrace = sb.toString();
             }
         }
@@ -143,7 +143,7 @@ abstract class Moves extends BuildState {
         if (!ok) { trapSearches++; nav.effort = 4; try { ok = breaking ? nav.ask(Nav.PFHEUR, x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(Nav.PFHEUR, x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; } certainNo = !ok && nav.exhausted; }
         if (Builder.PARANOID && !plainOk && ok && verbose && wayOutLogs++ < 400) {
             StringBuilder sb = new StringBuilder("wayOut from " + rel(x, y, z) + " only with scaffolding:");
-            for (int k = 0; k < Math.min(nav.length, 8); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("{").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" on ").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1] - 1, nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" h=").append(g.stand16(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("}");
+            for (int k = 0; k < Math.min(nav.length, 8); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRGwn".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("{").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" on ").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1] - 1, nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" h=").append(g.stand16(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("}");
             sb.append("  <- ").append(String.valueOf((Object) StackWalker.getInstance().walk(st -> st.skip(1).limit(6).map(f -> f.getMethodName()).toList())));
             log(sb.toString());
         }
@@ -443,6 +443,8 @@ abstract class Moves extends BuildState {
     int climbHNow() { return CLIMB_H_SCOPE && (rules.fallDamage || !finiteSupply()) ? 0 : Nav.CLIMB_H; }
 
     boolean search(int x, int y, int z, int maxExpand) {
+        careHook();
+        if (Nav.SNOW_DIG) snowEscape();
         if (!c.onGround()) settle();   // (in the air, or sliding down a ladder: wait until standing)
         nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
         nav.towersOn = haveTower && !towersOff && !noScaffoldNav;
@@ -748,6 +750,8 @@ abstract class Moves extends BuildState {
         int goal = g.idx(x, y, z);
         if (unreachable.contains(goal)) return false;
         if (search(x, y, z, maxExpand)) return true;
+        // (MCB_SNOWDIG=last) no way without digging powder snow: once more with it
+        if (Nav.SNOW_LAST && !nav.snowOn) { nav.snowOn = true; try { if (search(x, y, z, maxExpand)) return true; } finally { nav.snowOn = false; } }
         if ((shutIn >= 3 || forceMine) && !mendOnly) {
             // last resort: break out through the build itself (not while mending what was broken out)
             nav.mine = this::mineTicks;
@@ -789,6 +793,7 @@ abstract class Moves extends BuildState {
         boolean ok = nav.searchKept(towersOff ? 1 : 0, key, cx(), cy(), cz(), x, y, z, maxExpand, this::scaffoldOk);
         if (ok && nav.keptWasResumed) return route(x, y, z, maxExpand);
         if (!ok && nav.expanded <= 400) { nav.dropKept(); return route(x, y, z, maxExpand); }
+        if (!ok && Nav.SNOW_LAST) return route(x, y, z, maxExpand);
         boxedExpanded = nav.expanded;
         if (!ok) unreachable.add(goal);
         return ok;
@@ -922,7 +927,7 @@ abstract class Moves extends BuildState {
             }
             if (!restocking) {
                 boolean oneWay = false;
-                for (int k = 1; k < nav.length && !oneWay; k++) oneWay = nav.move[k] == Nav.DROP || nav.move[k] == Nav.SLIDE || nav.move[k] == Nav.GAP || ((nav.move[k] == Nav.WALK || nav.move[k] == Nav.LADDER) && nav.path[k * 3 + 1] < nav.path[k * 3 - 2]);
+                for (int k = 1; k < nav.length && !oneWay; k++) oneWay = nav.move[k] == Nav.DROP || nav.move[k] == Nav.SLIDE || nav.move[k] == Nav.GAP || ((nav.move[k] == Nav.WALK || nav.move[k] == Nav.LADDER || nav.move[k] == Nav.SNOW) && nav.path[k * 3 + 1] < nav.path[k * 3 - 2]);
                 boolean viaGap = false;
                 for (int k = 1; k < nav.length && !viaGap; k++) viaGap = nav.move[k] == Nav.GAP;
                 exitNoGap = viaGap;
@@ -1096,7 +1101,7 @@ abstract class Moves extends BuildState {
                 // offered again, or the same route comes up for ever (walking steps see to that themselves)
                 byte m = tMove[tStep];
                 boolean loose = (m == Nav.BRIDGE || m == Nav.PILLAR) && count(scaffoldItem) > 0;
-                if (loose || m == Nav.WING || m == Nav.STILT || m == Nav.MINE || m == Nav.CLEAR || m == Nav.DIG) {
+                if (loose || m == Nav.WING || m == Nav.STILT || m == Nav.MINE || m == Nav.CLEAR || m == Nav.DIG || m == Nav.SNOW) {
                     int a = tStep * 3 - 3, b = tStep * 3;
                     if (g.in(tPath[a], tPath[a + 1], tPath[a + 2]) && g.in(tPath[b], tPath[b + 1], tPath[b + 2])) {
                         // (the second time: once can be a slip)
@@ -1158,7 +1163,7 @@ abstract class Moves extends BuildState {
         byte[] move = java.util.Arrays.copyOf(nav.move, n);
         if (TRACE && verbose) {
             StringBuilder sb = new StringBuilder("route:");
-            for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRG".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]));
+            for (int k = 0; k < n; k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRGwn".charAt(move[k]) + ">").append(rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]));
             sb.append("  <- ").append(String.valueOf((Object) StackWalker.getInstance().walk(st -> st.skip(2).limit(5).map(f -> f.getMethodName()).toList())));
             log(sb.toString());
         }
@@ -1188,6 +1193,9 @@ abstract class Moves extends BuildState {
                 if (!pOk) return fail("pillar at " + rel(x, y, z) + " have=" + count(scaffoldItem) + " cell=" + StateInfo.name(g.get(x, y, z)) + " below=" + StateInfo.name(g.get(x, y - 1, z)));
                 i++;
             } else if (m == Nav.BRIDGE) {
+                // (SNOWDIG) a bridge over powder snow: the powder snow in the floor cell (and at feet and head height) goes first
+                if (Nav.SNOW_DIG && !snowDig(path[i * 3], path[(i - 1) * 3 + 1] - 1, path[(i - 1) * 3 + 1] + 1, path[i * 3 + 2]))
+                    return fail("snow before bridge at " + rel(path[i * 3], path[(i - 1) * 3 + 1] - 1, path[i * 3 + 2]));
                 boolean bOk = bridge(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 2]);
                 if (bOk) rope.add(new int[] {Nav.BRIDGE, path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 1], path[i * 3 + 2], g.idx(path[i * 3], path[i * 3 + 1] - 1, path[i * 3 + 2])});
                 if (!bOk) return fail("bridge from " + rel(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2]) + " to " + rel(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]) + " on=" + StateInfo.name(g.get(path[(i - 1) * 3], path[(i - 1) * 3 + 1] - 1, path[(i - 1) * 3 + 2])));
@@ -1249,6 +1257,16 @@ abstract class Moves extends BuildState {
                 if (!mOk) return fail("mine at " + rel(x, y, z));
                 one[0] = x; one[1] = y; one[2] = z;
                 if (!follow(one, 0, 1)) return fail("walk after mining " + rel(x, y, z));
+                i++;
+            } else if (m == Nav.SNOW) {
+                // (SNOWDIG) powder snow broken in the column ahead, from the head down to the cell stepped into; then the step
+                int x = path[i * 3], y = path[i * 3 + 1], z = path[i * 3 + 2];
+                int fy = path[(i - 1) * 3 + 1];
+                // (up one: the head room over the own cell first)
+                if (y > fy && !snowDig(path[(i - 1) * 3], fy + 2, fy + 2, path[(i - 1) * 3 + 2])) return fail("snow dig over the head at " + rel(x, y, z));
+                if (!snowDig(x, y, Math.max(y, fy) + 1, z)) return fail("snow dig at " + rel(x, y, z));
+                one[0] = x; one[1] = y; one[2] = z;
+                if (!follow(one, 0, 1)) return fail("walk after digging snow " + rel(x, y, z));
                 i++;
             } else if (m == Nav.CLIMB || m == Nav.TOWER) {
                 int x = path[i * 3], z = path[i * 3 + 2];
@@ -1318,6 +1336,21 @@ abstract class Moves extends BuildState {
                     return fail("gap jump " + rel(path[a], path[a + 1], path[a + 2]) + " -> " + rel(path[b], path[b + 1], path[b + 2]) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
                 }
                 i++;
+            } else if (m == Nav.SWIM) {
+                int j = i;
+                while (j < n && move[j] == Nav.SWIM) j++;
+                String old = enter("swim");
+                boolean sOk;
+                try { sOk = swim(path, i, j); } finally { activity = old; c.releaseKeys(); }
+                if (!sOk) {
+                    int k = Math.max(1, Math.min(n - 1, failedStep));
+                    if (g.in(path[k * 3 - 3], path[k * 3 - 2], path[k * 3 - 1]) && g.in(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]))
+                        nav.blockedEdges.add(Nav.edge(g.idx(path[k * 3 - 3], path[k * 3 - 2], path[k * 3 - 1]), g.idx(path[k * 3], path[k * 3 + 1], path[k * 3 + 2])));
+                    unreachable.clear();
+                    return fail("swim " + rel(path[k * 3 - 3], path[k * 3 - 2], path[k * 3 - 1]) + " -> " + rel(path[k * 3], path[k * 3 + 1], path[k * 3 + 2]) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
+                }
+                swimSteps += j - i;
+                i = j;
             } else if (m == Nav.DIG) {
                 if (!digDown(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3 + 1])) return fail("dig at " + rel(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2]));
                 i++;
@@ -1367,6 +1400,43 @@ abstract class Moves extends BuildState {
     }
 
     long laddersUsed;
+    public long swimSteps, swimTicks;
+
+    /** (SWIM) Through route cells from..to-1 that the planner reached by swimming: forward with jump held (it keeps the
+     *  head at the surface and lifts the player out over a bank one block up), no sprint; a water cell counts as reached
+     *  when the body is near its middle, a bank cell when standing in it. */
+    boolean swim(int[] path, int from, int to) {
+        long t0 = ticks;
+        try {
+            for (int i = from; i < to; i++) {
+                int wx = path[i * 3], wy = path[i * 3 + 1], wz = path[i * 3 + 2];
+                failedStep = i;
+                boolean water = g.swimCell(wx, wy, wz);
+                boolean lastWater = water && i == to - 1;
+                int budget = 80 + 20 * Math.max(0, Math.abs(cy() - wy));
+                int stuck = 0;
+                double lx = c.x(), lz = c.z();
+                while (true) {
+                    double dx = wx + 0.5 - c.x(), dz = wz + 0.5 - c.z(), dist = Math.sqrt(dx * dx + dz * dz);
+                    if (water && !lastWater && cx() == wx && cz() == wz && dist < 0.45) break;
+                    if (water && lastWater && cx() == wx && cz() == wz && dist < 0.3) break;
+                    if (!water && c.onGround() && cx() == wx && cz() == wz && Math.abs(c.y() - (wy + Math.max(0, g.stand16(wx, wy, wz)) / 16.0)) < 0.05) break;
+                    if (--budget < 0 || c.dead()) return false;
+                    c.look(yawTo(dx, dz), 0f);
+                    boolean fwd = dist > (water ? 0.15 : 0.1);
+                    c.keys(fwd, false, false, false, true, false, false);
+                    tick();
+                    double mv = Math.abs(c.x() - lx) + Math.abs(c.z() - lz);
+                    if (mv < 1e-3) { if (++stuck > 40) return false; } else stuck = 0;
+                    lx = c.x(); lz = c.z();
+                }
+            }
+            // on the bank at the end: let the body come to rest
+            c.releaseKeys();
+            for (int k = 0; k < 10 && c.onGround() && hspeed() > 0.01; k++) tick();
+            return true;
+        } finally { swimTicks += ticks - t0; }
+    }
     static final boolean MVLOG = System.getenv("MCB_MVLOG") != null;
 
     // ------------------------------------------------------------------ GAP (gaps experiment; see Gap)
@@ -1838,6 +1908,45 @@ abstract class Moves extends BuildState {
     }
 
     /** From cell (px,py,pz), standing on a full block, put scaffolding beside that block towards (x,z) and step onto it. */
+    /** (SNOWDIG) powder snow cells broken (row/trace: bot_break of powder snow). */
+    public long snowDug;
+    /** (SNOWDIG) Breaks the powder snow in column (x,z) from y1 down to y0 (top first) from where the bot stands. */
+    boolean snowDig(int x, int y0, int y1, int z) {
+        for (int yy = y1; yy >= y0; yy--) {
+            int w = g.get(x, yy, z);
+            if (!StateInfo.powder[w]) continue;
+            settle();
+            var e = c.eye();
+            if (!findBreak(x, yy, z, e.x, e.y, e.z, click) || !breakBlock(x, yy, z, click.ax, click.ay, click.az, Math.max(40, breakTicks(w) + 20))) {
+                if (verbose) log("snow dig failed at " + rel(x, yy, z));
+                return false;
+            }
+            snowDug++;
+        }
+        return true;
+    }
+
+    /** (SNOWDIG) The bot is in powder snow (knocked or slipped in; it sinks and freezes there, and no stand around it counts
+     *  as one to start from): the powder snow at its feet and head goes first. */
+    public long snowEscapes;
+    void snowEscape() {
+        boolean any = false;
+        int x0 = (int) Math.floor(c.x() - 0.31), x1 = (int) Math.floor(c.x() + 0.31), z0 = (int) Math.floor(c.z() - 0.31), z1 = (int) Math.floor(c.z() + 0.31);
+        int y0 = (int) Math.floor(c.y() + 0.01), y1 = (int) Math.floor(c.y() + 1.79);
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++)
+        for (int yy = y1; yy >= y0; yy--) {
+            int w = g.get(x, yy, z);
+            if (!StateInfo.powder[w]) continue;
+            any = true;
+            var e = c.eye();
+            double ax = x + 0.5, ay = yy + 0.5, az = z + 0.5;
+            if (findBreak(x, yy, z, e.x, e.y, e.z, click)) { ax = click.ax; ay = click.ay; az = click.az; }
+            if (breakBlock(x, yy, z, ax, ay, az, Math.max(40, breakTicks(w) + 20))) snowDug++;
+            else if (verbose) log("snow escape failed at " + rel(x, yy, z));
+        }
+        if (any) { snowEscapes++; settle(); }
+    }
+
     boolean bridge(int px, int py, int pz, int x, int z) {
         String old = enter("bridge");
         try { return bridgeImpl(px, py, pz, x, z); } finally { activity = old; }
@@ -1856,7 +1965,7 @@ abstract class Moves extends BuildState {
             c.clickUse();
             c.keys(false, false, false, false, false, true, false);
             tick();
-            ok = g.get(x, py - 1, z) != 0;
+            ok = g.get(x, py - 1, z) != 0 && !(FLOOD_SEAL && StateInfo.water[g.get(x, py - 1, z)]);
         }
         leaning = false;
         holdSneak = false;

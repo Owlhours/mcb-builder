@@ -19,6 +19,10 @@ import mcb.game.Oracle;
 
 /** Trips to the supply chests: what to carry for the work ahead, what to put back, in which order to fetch. */
 abstract class Supplies extends Scaffolds {
+    /** (FLOOD_SEAL) Builder.unstrand. */
+    boolean unstrand() { return false; }
+    /** (survival env) Items the bot carries for itself (tools, food, the kit): never put back into a chest to make room. */
+    public final java.util.Set<Integer> keep = new java.util.HashSet<>();
     Supplies(Client c, Grid g, Site site, Oracle oracle, Rules rules) { super(c, g, site, oracle, rules); }
 
     int scaffoldTrips, towerTrips, chestLogs;
@@ -1276,6 +1280,8 @@ abstract class Supplies extends Scaffolds {
                     nav.effort = 1;
                     ok = ok && travel();
                 }
+                // (FLOOD_SEAL) standing in water it cannot climb out of: drain it, then once more
+                if (!ok && FLOOD_SEAL && unstrand()) { ok = search(ax, ay, az, 200000) && travel(); }
                 if (!ok) {
                     if (verbose) {
                         StringBuilder sb2 = new StringBuilder("cannot reach chest; pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " ground=" + c.onGround() + " stand=" + g.stand16(cx(), cy(), cz()) + " expanded=" + nav.expanded + " around (y+2..y-1; rows z-1..z+1, cols x-1..x+1):");
@@ -1300,7 +1306,7 @@ abstract class Supplies extends Scaffolds {
             for (int inv = 0; inv < 36 && !tidied; inv++) {
                 Stack st = c.inventorySlot(inv);
                 if (st.isEmpty()) continue;
-                if (keepItem(st.getItem())) continue;   // (SHULKER: the boxes and the box tool stay with the bot)
+                if (keepItem(st.getItem()) || keep.contains(st.getItem())) continue;   // (SHULKER: the boxes and the box tool stay with the bot)
                 Integer want = need.get(st.getItem());
                 if (want != null && count(st.getItem()) - st.getCount() < want) continue;
                 // (MCB_CATCH, where falls hurt: the catch's reserve stays carried; put back, the next fall had nothing to
@@ -1315,7 +1321,7 @@ abstract class Supplies extends Scaffolds {
             }
             // still crowded (the chest took nothing more)? then the tidying goes on at the next chest
             int unneeded = 0;
-            for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !need.containsKey(st.getItem()) && !keepItem(st.getItem())) unneeded++; }
+            for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !need.containsKey(st.getItem()) && !keepItem(st.getItem()) || keep.contains(st.getItem())) unneeded++; }
             tidied = unneeded == 0 || freeSlots() >= 6;
             // everything on the list that this chest holds
             for (int j = k; j < todo.size(); j++) {
@@ -1340,7 +1346,7 @@ abstract class Supplies extends Scaffolds {
                     int victim = -1, worst = order.indexOf(s.item);
                     for (int inv = 0; inv < 36; inv++) {
                         Stack st = c.inventorySlot(inv);
-                        if (st.isEmpty() || st.getItem() == scaffoldItem || st.getItem() == towerItem || keepItem(st.getItem())) continue;
+                        if (st.isEmpty() || st.getItem() == scaffoldItem || st.getItem() == towerItem || keepItem(st.getItem()) || keep.contains(st.getItem())) continue;
                         int pr = order.indexOf(st.getItem());
                         if (pr < 0) pr = Integer.MAX_VALUE;
                         if (pr > worst) { worst = pr; victim = inv; }
