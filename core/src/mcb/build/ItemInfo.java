@@ -11,6 +11,8 @@ public final class ItemInfo {
     public static final int NONE = -1;
     /** The empty hand (the game's air item), and the scaffolding item; set by the filler. */
     public static int AIR, SCAFFOLDING;
+    /** (huge round 2) the plain shulker box item (-1 until the adapter sets it). */
+    public static int SHULKER_BOX = -1;
 
     public static int N;
     /** The item's registry name without the namespace ({@code oak_planks}). */
@@ -26,6 +28,13 @@ public final class ItemInfo {
 
     /** The item's name (for logs); "none" for {@link #NONE}. */
     public static String name(int item) { return item < 0 ? "none" : name[item]; }
+
+    /** (logistics) the item id for a registry name without the namespace, or {@link #NONE}. */
+    public static int byName(String n) {
+        if (name == null) return NONE;
+        for (int k = 0; k < N; k++) if (n.equals(name[k])) return k;
+        return NONE;
+    }
 
     /** A full stack of this item. */
     public static int maxStack(int item) { return maxStack[item]; }

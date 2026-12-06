@@ -177,7 +177,8 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     final Stream sTargets = new Stream("targets", false, "run-length encoded target over the build box", c("state", "u32"), c("run", "u32"));
     final Stream sVitals = new Stream("vitals", true, "health, absorption, food, saturation, air: tick 0 and on change", c("tick", "u32"), c("health", "f32"), c("absorption", "f32"), c("food", "u8"), c("saturation", "f32"), c("air", "i16"));
     final Stream sDamage = new Stream("damage", true, "damage taken: amount (health + absorption lost) and damage type", c("tick", "u32"), c("amount", "f32"), c("type", "u32"), c("health", "f32"));
-    final Stream[] all = {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage};
+    final Stream sBoxes = new Stream("boxes", true, "(logistics) shulker box contents: per inventory slot holding a box (0..40, 41 = cursor) and the box open on screen (-1), on change; kind 0 = the box (item = box item, count = content rows that follow, -1 = no box there any more), kind 1 = one content stack (item, count)", c("tick", "u32"), c("slot", "i8"), c("kind", "u8"), c("item", "u32"), c("count", "i32"));
+    final Stream[] all = {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sBoxes};
 
     // ---------------------------------------------------------------- set-up
     public TraceWriter(Env env, BotClient client, Site site, Target target, Grid grid) {
@@ -375,11 +376,13 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     @Override public void swing(boolean attack) { long n0 = System.nanoTime(); action(A_SWING, attack ? 1 : 0, 0); nanos += System.nanoTime() - n0; }
     @Override public void breakAbort(BlockPos pos) { long n0 = System.nanoTime(); action(A_BREAK_ABORT, pos.getX(), pos.getY(), pos.getZ(), -1, 0, 0, 0, 0, 0); nanos += System.nanoTime() - n0; }
     @Override public void slot(int slot) { long n0 = System.nanoTime(); action(A_SLOT, slot, 0); nanos += System.nanoTime() - n0; }
-    private boolean screenOpen, containerOpen, depotDirty;
+    private boolean screenOpen, containerOpen, depotDirty, boxOpen, nextScreenBox;
+    @Override public void screenIsBox(boolean box) { nextScreenBox = box; }
     @Override public void screen(boolean open, boolean container) {
         long n0 = System.nanoTime();
-        if (open) { if (!screenOpen || container != containerOpen) action(A_SCREEN_OPEN, container ? 1 : 0, 0); screenOpen = true; containerOpen = container; }
-        else { if (screenOpen) action(A_SCREEN_CLOSE, container ? 1 : 0, 0); if (containerOpen) depotDirty = true; screenOpen = false; containerOpen = false; }
+        // (logistics) a = 2: the container is a shulker box
+        if (open) { boolean box = container && nextScreenBox; nextScreenBox = false; if (!screenOpen || container != containerOpen) action(A_SCREEN_OPEN, box ? 2 : container ? 1 : 0, 0); screenOpen = true; containerOpen = container; boxOpen = box; }
+        else { if (screenOpen) action(A_SCREEN_CLOSE, boxOpen ? 2 : container ? 1 : 0, 0); if (containerOpen && !boxOpen) depotDirty = true; screenOpen = false; containerOpen = false; boxOpen = false; }
         nanos += System.nanoTime() - n0;
     }
     @Override public void slotClick(int slot, int button, int type) { long n0 = System.nanoTime(); action(A_SLOT_CLICK, slot, button | (type << 8)); nanos += System.nanoTime() - n0; }
@@ -415,6 +418,56 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         ItemStack cur = client.player.containerMenu.getCarried();
         if (!cur.isEmpty()) m.merge(Item.getId(cur.getItem()), cur.getCount(), Integer::sum);
         return m;
+    }
+    // ---- (logistics) shulker boxes: contents of carried boxes and of the box open on screen
+    private final Map<Integer, List<int[]>> prevBoxes = new HashMap<>();
+    private final Map<Integer, Integer> prevBoxItem = new HashMap<>();
+    private Map<Integer, Integer> prevInBoxes = new TreeMap<>();
+    private static List<int[]> boxContents(ItemStack st) {
+        var cc = st.get(net.minecraft.core.component.DataComponents.CONTAINER);
+        if (cc == null) return null;
+        List<int[]> l = new ArrayList<>();
+        cc.nonEmptyItemCopyStream().forEach(x -> l.add(new int[] {Item.getId(x.getItem()), x.getCount()}));
+        return l;
+    }
+    private static boolean isBoxItem(ItemStack st) { return st.getItem() instanceof net.minecraft.world.item.BlockItem bi && bi.getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock; }
+    private static boolean same(List<int[]> a, List<int[]> b) {
+        if (a == null || b == null) return a == b;
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (a.get(i)[0] != b.get(i)[0] || a.get(i)[1] != b.get(i)[1]) return false;
+        return true;
+    }
+    private void boxRows(long tick, int slot, int boxItem, List<int[]> l) {
+        Col[] c = sBoxes.cols;
+        c[0].add((int) tick); c[1].add(slot); c[2].add(0); c[3].add(item(boxItem)); c[4].add(l == null ? -1 : l.size());
+        if (l != null) for (int[] e : l) { c[0].add((int) tick); c[1].add(slot); c[2].add(1); c[3].add(item(e[0])); c[4].add(e[1]); }
+    }
+    /** box contents per slot (and the open box), written on change; supplies where = 2: totals inside carried boxes */
+    private void boxes(long tick) {
+        var inv = client.player.getInventory();
+        TreeMap<Integer, Integer> inBoxes = new TreeMap<>();
+        for (int i = 0; i <= 42; i++) {
+            ItemStack st = i < 41 ? inv.getItem(i) : i == 41 ? client.player.containerMenu.getCarried() : ItemStack.EMPTY;
+            int key = i;
+            List<int[]> l = null; int boxItem = 0;
+            if (i == 42) {   // the box open on screen: its 27 slots
+                key = -1;
+                if (boxOpen && client.player.containerMenu instanceof net.minecraft.world.inventory.ShulkerBoxMenu m) {
+                    l = new ArrayList<>(); boxItem = Item.getId(net.minecraft.world.item.Items.SHULKER_BOX);
+                    for (int k = 0; k < 27; k++) { ItemStack x = m.getSlot(k).getItem(); if (!x.isEmpty()) l.add(new int[] {Item.getId(x.getItem()), x.getCount()}); }
+                }
+            } else if (!st.isEmpty() && isBoxItem(st)) {
+                boxItem = Item.getId(st.getItem());
+                l = boxContents(st); if (l == null) l = new ArrayList<>();
+                for (int[] e : l) inBoxes.merge(e[0], e[1], Integer::sum);
+            }
+            List<int[]> was = prevBoxes.get(key);
+            if (!same(was, l)) {
+                if (l == null) { boxRows(tick, key, prevBoxItem.getOrDefault(key, boxItem), null); prevBoxes.remove(key); prevBoxItem.remove(key); }
+                else { boxRows(tick, key, boxItem, l); prevBoxes.put(key, l); prevBoxItem.put(key, boxItem); }
+            }
+        }
+        if (!inBoxes.equals(prevInBoxes)) { diffSupplies(tick, prevInBoxes, inBoxes, 2, false); prevInBoxes = inBoxes; }
     }
     /** What the depot chests hold (headless depot: double chests at the stock positions); read without side effects. */
     Map<Integer, Integer> depot() {
@@ -469,6 +522,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         }
         if (held != lastHeld || slot != lastSlot) { action(A_HELD, item(held), slot); lastHeld = held; lastSlot = slot; }
         if (!now.equals(prevInv)) { diffSupplies(t + 1, prevInv, now, 0, !screenOpen && !client.screenOpen()); prevInv = now; }
+        boxes(t + 1);
         if (depotDirty) { depotDirty = false; Map<Integer, Integer> d = depot(); if (!d.equals(prevDepot)) { diffSupplies(t + 1, prevDepot, d, 1, false); prevDepot = d; } }
         t++;
         nanos += System.nanoTime() - n0;
@@ -735,7 +789,9 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         en.put("cause", List.of(CAUSES)); en.put("cause_temp_flag", TEMP); en.put("action", List.of(ACTIONS)); en.put("plan", List.of(PLANS)); en.put("move", List.of(MOVES));
         en.put("cell_result", List.of("placed", "put_off", "skipped")); en.put("judge_cls", List.of("none", "missing", "wrong", "leftover", "exempt", "impossible"));
         en.put("player_flags", List.of("on_ground", "sneak", "sprint", "climbing", "in_water", "screen_open", "breaking", "dead"));
-        en.put("face", List.of("down", "up", "north", "south", "west", "east")); en.put("supply_where", List.of("carried", "depot"));
+        en.put("face", List.of("down", "up", "north", "south", "west", "east")); en.put("supply_where", List.of("carried", "depot", "in_boxes"));
+        en.put("screen", List.of("inventory", "container", "shulker_box"));
+        en.put("box_row", List.of("box", "content"));
         h.put("enums", en);
         double traceMs = (nanos + (System.nanoTime() - n0)) / 1e6;
         h.put("trace_ms", Math.round(traceMs));

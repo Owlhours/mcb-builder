@@ -76,6 +76,7 @@ public final class BlockFacts {
         }
         ItemInfo.AIR = itemId(Items.AIR);
         ItemInfo.SCAFFOLDING = itemId(Items.SCAFFOLDING);
+        ItemInfo.SHULKER_BOX = itemId(Items.SHULKER_BOX);
         // ---- block states
         int N = Block.BLOCK_STATE_REGISTRY.size();
         StateInfo.allocate(N);

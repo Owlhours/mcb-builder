@@ -3,6 +3,7 @@ package mcb.bot;
 import mcb.build.ItemInfo;
 import mcb.game.Stack;
 import mcb.game.SlotClick;
+import mcb.game.Hit;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.ArrayList;
@@ -656,11 +657,372 @@ abstract class Supplies extends Scaffolds {
     /** (hugefix) counters for the row's acts column. */
     String hugeCounters() { return "futile:" + futileGuards + ",ropeRoofs:" + ropeRoofs + ",ropeRoofSelf:" + ropeRoofSelf + ",fallKept:" + fallKept + ",undoPicks:" + undoPicks + ",undoPickGot:" + undoPickGot + ",starveRuns:" + starveRuns + ",starveTicks:" + starveTicks + ",starveFreed:" + starveFreed + ",quarryRuns:" + quarryRuns + ",quarryDug:" + quarryDug + ",quarryFails:" + quarryFails + ",quarryTicks:" + quarryTicks + ",boundRuns:" + boundRuns + ",boundTicks:" + boundTicks + ",boundFreed:" + boundFreed + ",dwRuns:" + dwRuns + ",dwGot:" + dwGot + ","; }
 
+    // ---- SHULKER (huge round 2; MCB_SHULKER=n, off by default): kind-mixed loads in shulker boxes. A load is counted in
+    // kinds (36 slots), and builds with 25-50 kinds per 16x16 area run out of a kind long before they run out of blocks:
+    // a round trip to the chests for one kind, cells of other kinds left for later. With n empty boxes from the supply,
+    // a visit to the chests packs n loads into boxes (load, place a box, move the build blocks in, break it, pick it up,
+    // load again) and keeps the last load loose; in the field a cell whose kind the bot lacks but a box holds is served by
+    // unpacking that box beside the bot (place, open, swap stacks, break, pick up: ~80-150 ticks measured) instead of a
+    // round trip. Needs block drops on (the box must drop when broken; BuildRun turns them on with MCB_SHULKER).
+    static final int SHULKER_N = Integer.parseInt(System.getenv().getOrDefault("MCB_SHULKER", "0"));
+    static final int BOX_R = Integer.parseInt(System.getenv().getOrDefault("MCB_BOX_R", "10"));
+    public long boxPacks, boxUnpacks, boxFails, boxTicks, boxPackTicks, boxLost;
+    boolean boxBusy;
+    /** (logistics) boxes only pay on big builds with many kinds: MCB_BOX_MIN=blocks,kinds (default 80000,16: the subsets lost passes below 60k and were mixed at 60-80k); smaller
+     *  builds run exactly as without MCB_SHULKER (the packing costs an extra round of the chests per box) */
+    static final int[] BOX_MIN = java.util.Arrays.stream(System.getenv().getOrDefault("MCB_BOX_MIN", "80000,16").split(",")).mapToInt(Integer::parseInt).toArray();
+    int boxGate = -1;
+    boolean shulkerOn() {
+        if (SHULKER_N <= 0 || ItemInfo.SHULKER_BOX < 0) return false;
+        if (boxGate < 0) {
+            long blocks = 0; java.util.Set<Integer> kinds = new java.util.HashSet<>();
+            boolean hasBox = false;   // (logistics) a build with shulker boxes as blocks: they cannot go into the carriers, do not stack, and a plain one would be the bot's own carrier
+            for (int i = 0; i < g.tgt.length; i++) { int t = g.tgt[i]; if (t == 0 || StateInfo.item[t] == ItemInfo.AIR) continue; blocks++; kinds.add(StateInfo.item[t]); if (StateInfo.name(t).contains("shulker_box")) hasBox = true; }
+            boxGate = !hasBox && blocks >= BOX_MIN[0] && kinds.size() >= BOX_MIN[1] ? 1 : 0;
+        }
+        return boxGate == 1;
+    }
+    int[] boxItems(int slot) { Stack st = c.inventorySlot(slot); if (st.isEmpty() || st.getItem() != ItemInfo.SHULKER_BOX) return null; int[] ci = c.containerItems(slot); return ci == null ? new int[0] : ci; }
+    int boxSlotWith(int item) {
+        for (int i = 0; i < 36; i++) { int[] ci = boxItems(i); if (ci == null) continue; for (int k = 0; k + 1 < ci.length; k += 2) if (ci[k] == item) return i; }
+        return -1;
+    }
+    int emptyBoxSlot() { int best = -1, bestN = 27 - 6; for (int i = 0; i < 36; i++) { int[] ci = boxItems(i); if (ci != null && ci.length / 2 <= bestN) { best = i; bestN = ci.length / 2; } } return best; }   // the emptiest box with room for 6+ stacks
+    long boxCount(int item) {
+        if (!shulkerOn()) return 0;
+        long n = 0;
+        for (int i = 0; i < 36; i++) { int[] ci = boxItems(i); if (ci == null) continue; for (int k = 0; k + 1 < ci.length; k += 2) if (ci[k] == item) n += ci[k + 1]; }
+        return n;
+    }
+    /** "boxes=n stacks=s kinds=k (wanted near=w)" for logs */
+    String boxSummary() {
+        int n = 0, st = 0; java.util.Set<Integer> kinds = new java.util.HashSet<>();
+        for (int i = 0; i < 36; i++) { int[] ci = boxItems(i); if (ci == null) continue; n++; st += ci.length / 2; for (int k = 0; k + 1 < ci.length; k += 2) kinds.add(ci[k]); }
+        java.util.Set<Integer> near = kindsNear(); int w = 0; for (int k : kinds) if (near.contains(k)) w++;
+        return "[boxes=" + n + " stacks=" + st + " kinds=" + kinds.size() + " wantedNear=" + w + "/" + near.size() + "]";
+    }
+    void addBoxKinds(java.util.Set<Integer> s) {
+        if (!shulkerOn() || boxBlockedHere()) return;
+        for (int i = 0; i < 36; i++) { int[] ci = boxItems(i); if (ci == null) continue; for (int k = 0; k + 1 < ci.length; k += 2) s.add(ci[k]); }
+    }
+    /** the inventory slot into the hand (a main-inventory slot swapped into the least recently used hotbar slot) */
+    boolean holdSlot(int slot) {
+        if (slot < 9) { c.selectSlot(slot); tick(); return c.inventorySlot(slot).getItem() == ItemInfo.SHULKER_BOX; }
+        int best = 8;
+        for (int h = 0; h < 9; h++) if (c.inventorySlot(h).isEmpty()) { best = h; break; }
+        if (best == 8) for (int h = 8; h >= 0; h--) { int it = c.inventorySlot(h).getItem(); if (it != ItemInfo.SHULKER_BOX && it != pickaxe() && it != scaffoldItem && it != towerItem) { best = h; break; } }
+        c.releaseKeys();
+        inventoryOpenByMe = true;
+        c.openInventory(); tick();
+        c.clickSlot(slot, best, SlotClick.SWAP); tick();
+        c.closeScreen(); tick();
+        inventoryOpenByMe = false;
+        c.selectSlot(best); tick();
+        return c.inventorySlot(best).getItem() == ItemInfo.SHULKER_BOX;
+    }
+    // ---- (logistics worker) box handling that does not lose boxes. Probe facts (/work/LOGISTICS.md, LogiProbe): a box
+    // opens only if the half cell in front of its lid is free of block shapes (facing = the clicked face); a broken box's
+    // drop flies up to ~2 blocks and the bot standing still beside it picks it up only ~2 times in 3 (a box against a
+    // pillar's side: 7 in 40, the drop falls). So the box goes on a floor (lid up, the cell above free) in a cell the bot
+    // can step into, and after the break the bot steps onto the box cell (the drop is picked up there before it lands
+    // anywhere else), then back. A pickaxe breaks the box in 13 ticks (diamond) instead of 61.
+    /** (logistics, test switch MCB_BOX_ALL=1) no load stays loose: every build kind comes out of a box (to exercise unpacking on small builds, e.g. for the live Grim test) */
+    static final boolean BOX_ALL = System.getenv("MCB_BOX_ALL") != null;
+    static final int BOX_RELOAD = Integer.parseInt(System.getenv().getOrDefault("MCB_BOX_RELOAD", "32"));
+    static final int BOX_FAR = Integer.parseInt(System.getenv().getOrDefault("MCB_BOX_FAR", "1"));
+    static final boolean BOX_WALK = !"0".equals(System.getenv("MCB_BOX_WALK"));
+    static final int[] PICK_IDS = new int[6];
+    static boolean pickIdsSet;
+    final java.util.HashMap<Integer, Integer> boxDefers = new java.util.HashMap<>();
+    boolean unpackNoSpot;
+    public long boxUnpackRefused, boxAtDepot, boxStandMoves, boxRoomMoves, boxDeferred, boxNoSpot, boxNoOpen, boxBreakRetries, boxWalkPicks, boxSearchPicks, boxToolBreaks;
+    /** the best pickaxe carried, or NONE */
+    int pickaxe() {
+        if (!pickIdsSet) { String[] n = {"netherite_pickaxe", "diamond_pickaxe", "iron_pickaxe", "stone_pickaxe", "golden_pickaxe", "wooden_pickaxe"}; for (int k = 0; k < 6; k++) PICK_IDS[k] = ItemInfo.byName(n[k]); pickIdsSet = true; }
+        for (int id : PICK_IDS) if (id >= 0 && count(id) > 0) return id;
+        return ItemInfo.NONE;
+    }
+    /** the owner's tool for boxes (MCB_BOXTOOL in the harness; any pickaxe in the supply): kept like the boxes */
+    boolean keepItem(int it) { return it == ItemInfo.SHULKER_BOX || (shulkerOn() && it >= 0 && it == pickaxeIn(it)); }
+    int pickaxeIn(int it) { pickaxe(); for (int id : PICK_IDS) if (id == it) return it; return ItemInfo.NONE - 1; }
+    /** where a box can go: an air cell beside the bot with a floor under it (a block with a sturdy top, or scaffolding),
+     *  the cell above it free (the lid, and head room to step in). Best: the same level, a side neighbour (one step in
+     *  and back). {x, y, z, rank} or null. */
+    /** a cell where a box can stand: air, the cell above free, a floor (sturdy top or scaffolding) that is no container */
+    boolean boxCell(int x, int y, int z) {
+        if (!g.in(x, y, z) || !g.in(x, y - 1, z) || !g.in(x, y + 1, z)) return false;
+        if (g.get(x, y, z) != 0 || g.get(x, y + 1, z) != 0) return false;
+        int fl = g.get(x, y - 1, z);
+        return (StateInfo.sturdyTop[fl] || StateInfo.scaffolding[fl]) && !StateInfo.interactive[fl] && !isSupplyChest(x, y - 1, z);
+    }
+    /** (logistics) no spot for a box where the bot stands: the nearest stand within 6 that has one beside it (a box cell
+     *  the bot stands in, with a box cell next to it at the same level), reached by the route search; true if there */
+    boolean goToBoxStand() {
+        int x0 = cx(), y0 = cy(), z0 = cz();
+        java.util.List<int[]> cand = new java.util.ArrayList<>();
+        for (int dy = -BOX_STAND_DOWN; dy <= 3; dy++) for (int dz = -BOX_STAND_R; dz <= BOX_STAND_R; dz++) for (int dx = -BOX_STAND_R; dx <= BOX_STAND_R; dx++) {
+            int x = x0 + dx, y = y0 + dy, z = z0 + dz;
+            if ((dx == 0 && dz == 0 && dy == 0) || !boxCell(x, y, z)) continue;
+            boolean nb = false;
+            for (int f = 2; f < 6 && !nb; f++) nb = boxCell(x + Hit.DX[f], y, z + Hit.DZ[f]);
+            if (nb) cand.add(new int[] {x, y, z, Math.max(Math.abs(dx), Math.abs(dz)) + 2 * Math.abs(dy)});
+        }
+        cand.sort((p, q) -> p[3] - q[3]);
+        for (int k = 0; k < Math.min(10, cand.size()); k++) {
+            int[] p = cand.get(k);
+            if (search(p[0], p[1], p[2], 6000)) {
+                travel();
+                settle();
+                if (c.onGround() && boxSpot() != null) { boxStandMoves++; return true; }   // (wherever the way ended, if a box fits there)
+            }
+        }
+        return false;
+    }
+    static final int BOX_STAND_R = Integer.parseInt(System.getenv().getOrDefault("MCB_BOX_STAND_R", "10")), BOX_STAND_DOWN = Integer.parseInt(System.getenv().getOrDefault("MCB_BOX_STAND_DOWN", "10"));
+    int noSpotX, noSpotY, noSpotZ; long noSpotTick = -1;
+    /** a box could not be placed near here a moment ago: the boxes' kinds do not count as carried near here for a while */
+    boolean boxBlockedHere() { return noSpotTick >= 0 && ticks - noSpotTick < 2400 && Math.abs(cx() - noSpotX) <= 4 && Math.abs(cz() - noSpotZ) <= 4 && Math.abs(cy() - noSpotY) <= 3; }
+    /** (logistics) the drop of a broken box flies up to ~2 blocks: each side cell of the box at its level has a floor
+     *  under it or is filled, so the drop cannot fall off an edge (6 boxes in 9,278 cycles were lost that way, with
+     *  their contents) */
+    static final boolean BOX_RIM = "1".equals(System.getenv("MCB_BOX_RIM"));   // off by default: it cost more no-spot trips than the lost boxes did (fd0a1cd7 2.1x ticks)
+    boolean boxRim(int x, int y, int z) {
+        for (int f = 2; f < 6; f++) {   // the four sides (outside the grid: the site's flat ground)
+            int nx = x + Hit.DX[f], nz = z + Hit.DZ[f];
+            if (!g.in(nx, y, nz) || !g.in(nx, y - 1, nz)) continue;
+            if (g.get(nx, y, nz) == 0 && g.get(nx, y - 1, nz) == 0) return false;
+        }
+        return true;
+    }
+    int[] boxSpot() {
+        int x0 = cx(), y0 = cy(), z0 = cz();
+        var eye = c.eye();
+        int[] best = null; double bd = 1e9;
+        for (int dy : new int[] {0, -1, 1}) for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+            int x = x0 + dx, y = y0 + dy, z = z0 + dz;
+            if ((dx == 0 && dz == 0) || !g.in(x, y, z) || !g.in(x, y - 1, z) || !g.in(x, y + 1, z)) continue;
+            if (g.get(x, y, z) != 0 || g.get(x, y + 1, z) != 0) continue;
+            int fl = g.get(x, y - 1, z);
+            if (!(StateInfo.sturdyTop[fl] || StateInfo.scaffolding[fl]) || StateInfo.interactive[fl] || isSupplyChest(x, y - 1, z) || bodyIn(x, y, z)) continue;
+            if (BOX_RIM && !boxRim(x, y, z)) continue;
+            double ex = x + 0.5 - eye.x, ey = y - eye.y, ez = z + 0.5 - eye.z, d = Math.sqrt(ex * ex + ey * ey + ez * ez);
+            if (d > 4.0) continue;
+            boolean side = Math.abs(dx) + Math.abs(dz) == 1, near = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
+            int rank = dy == 0 && side ? 0 : dy == 0 && near ? 1 : near ? 2 : 3;
+            if (rank > BOX_FAR) continue;   // (a box one level up or down, or two cells away, could not be stepped onto: 12 of 12 lost boxes in a debug run)
+            double score = rank * 10 + d;
+            if (score < bd) { bd = score; best = new int[] {x, y, z, rank}; }
+        }
+        return best;
+    }
+    boolean isBox(int x, int y, int z) { int w = g.get(x, y, z); return w != 0 && StateInfo.name(w).contains("shulker_box"); }
+    /** the face of block (x,y,z) that looks towards the bot's eye (horizontal) */
+    int faceTowardBot(int x, int y, int z) {
+        double ex = c.x() - (x + 0.5), ez = c.z() - (z + 0.5);
+        return Math.abs(ex) > Math.abs(ez) ? (ex > 0 ? Hit.EAST : Hit.WEST) : (ez > 0 ? Hit.SOUTH : Hit.NORTH);
+    }
+    /** place the box from slot beside the bot, open it: the spot, or null */
+    int[] placeOpenBox(int slot) {
+        int[] sp = boxSpot();
+        if (sp == null && !restocking && boxBlockedHere()) return null;
+        if (sp == null && !restocking && goToBoxStand()) sp = boxSpot();
+        if (sp == null) { boxNoSpot++; if (Trace.sink != null) Trace.sink.event(ticks, "box_no_spot", cx(), cy(), cz(), "no cell for a box here"); noSpotX = cx(); noSpotY = cy(); noSpotZ = cz(); noSpotTick = ticks; if (verbose) log("BOX no spot at " + rel(cx(), cy(), cz())); return null; }
+        int x = sp[0], y = sp[1], z = sp[2];
+        if (!holdSlot(slot)) { if (verbose) log("BOX hold failed slot=" + slot + " held=" + heldItem()); return null; }
+        c.releaseKeys(); settle();
+        lookAt(x + 0.5, y, z + 0.5);
+        c.forceHit(new Hit(x + 0.5, y, z + 0.5, Hit.UP, x, y - 1, z, false));
+        c.clickUse(); tick();
+        for (int w = 0; w < 6 && !isBox(x, y, z); w++) tick();
+        if (!isBox(x, y, z)) { if (verbose) log("BOX not placed at " + rel(x, y, z) + " now " + StateInfo.name(g.get(x, y, z)) + " held=" + heldItem() + " below=" + StateInfo.name(g.get(x, y - 1, z))); return null; }
+        inventoryOpenByMe = true;   // (the stray-screen guard in BuildState.tick would close the box at once)
+        for (int attempt = 0; attempt < 3 && !c.containerOpen(); attempt++) {
+            c.sneak(false); c.releaseKeys(); tick();   // (sneaking with something in hand would not open it)
+            int f = faceTowardBot(x, y, z);
+            double px = x + 0.5 + 0.5 * Hit.DX[f], pz = z + 0.5 + 0.5 * Hit.DZ[f];
+            lookAt(px, y + 0.5, pz);
+            c.forceHit(new Hit(px, y + 0.5, pz, f, x, y, z, false));
+            c.clickUse(); tick();
+            for (int w = 0; w < 12 && !c.containerOpen() && c.waitingForServer(w); w++) tick();
+        }
+        if (!c.containerOpen()) { boxNoOpen++; if (Trace.sink != null) Trace.sink.event(ticks, "box_no_open", x, y, z, ""); inventoryOpenByMe = false; if (verbose) log("BOX did not open at " + rel(x, y, z) + " above=" + StateInfo.name(c.blockAt(x, y + 1, z)) + " " + c.debugBlock(x, y, z)); breakPickBox(sp); return null; }
+        return sp;
+    }
+    /** close, break the box and pick it up again (step onto its cell, then back) */
+    void breakPickBox(int[] sp) {
+        if (c.screenOpen()) { c.closeScreen(); tick(); }
+        inventoryOpenByMe = false;
+        int x = sp[0], y = sp[1], z = sp[2];
+        int sx = cx(), sy = cy(), sz = cz();
+        int had = c.count(ItemInfo.SHULKER_BOX);
+        long tb = ticks;
+        int pk = pickaxe();
+        if (pk != ItemInfo.NONE) { hold(pk); boxToolBreaks++; }
+        else for (int hb = 0; hb < 9; hb++) if (c.inventorySlot(hb).isEmpty()) { c.selectSlot(hb); break; }
+        for (int attempt = 0; attempt < 3 && isBox(x, y, z); attempt++) {
+            if (attempt > 0) boxBreakRetries++;
+            int f = faceTowardBot(x, y, z);
+            Hit h = new Hit(x + 0.5 + 0.5 * Hit.DX[f], y + 0.5, z + 0.5 + 0.5 * Hit.DZ[f], f, x, y, z, false);
+            c.releaseKeys();
+            c.holdAttack(false); tick();   // (a closed screen leaves the attack key blocked until it has been up for a tick: probe E13)
+            lookAt(h.px, h.py, h.pz);
+            c.forceHit(h); c.clickAttack(); c.holdAttack(true);
+            for (int w = 0; w < 100 && isBox(x, y, z); w++) { lookAt(h.px, h.py, h.pz); c.forceHit(h); tick(); }
+            c.holdAttack(false);
+        }
+        boolean br = !isBox(x, y, z);
+        if (verbose) log("BOX break " + rel(x, y, z) + " -> " + br + " in " + (ticks - tb) + " tool=" + ItemInfo.name(pk));
+        if (!br) return;   // (the box stays where it is; what it holds is still counted nowhere: logged as lost below)
+        // the box must have a slot to go back into
+        if (freeSlots() == 0) for (int inv = 35; inv >= 9; inv--) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !tempItem(st.getItem()) && !keepItem(st.getItem())) { c.releaseKeys(); inventoryOpenByMe = true; c.openInventory(); tick(); c.clickSlot(inv, 1, SlotClick.THROW); tick(); c.closeScreen(); tick(); inventoryOpenByMe = false; break; } }
+        // step onto the box's cell: the drop (up to ~1 block of drift, picked up from 10 ticks on) is in reach there
+        boolean walked = false;
+        if (BOX_WALK && sp[3] <= 1) { walked = true; middle(x, z); }
+        for (int w = 0; w < 16 && c.count(ItemInfo.SHULKER_BOX) <= had; w++) tick();
+        if (c.count(ItemInfo.SHULKER_BOX) > had && walked) boxWalkPicks++;
+        for (int round = 0; round < 6 && c.count(ItemInfo.SHULKER_BOX) <= had; round++) {
+            int[] li = c.lyingItems(round < 3 ? 8 : 24);
+            int best = -1;
+            for (int k = 0; k + 4 < li.length; k += 5) if (li[k + 3] == ItemInfo.SHULKER_BOX) { best = k; break; }
+            if (best < 0) { for (int w = 0; w < 5; w++) tick(); continue; }   // (still in the air)
+            if (search(li[best], li[best + 1], li[best + 2], round < 3 ? 4000 : 40000)) travel();
+            else if (round >= 3 && li[best + 1] == cy() && Math.abs(li[best] - cx()) <= 2 && Math.abs(li[best + 2] - cz()) <= 2) middle(li[best], li[best + 2]);
+            for (int w = 0; w < 6; w++) tick();
+            if (c.count(ItemInfo.SHULKER_BOX) > had) boxSearchPicks++;
+        }
+        if (c.count(ItemInfo.SHULKER_BOX) <= had) { boxLost++; if (Trace.sink != null) Trace.sink.event(ticks, "box_lost", x, y, z, "the broken box was not picked up"); if (verbose) log("BOX lost at " + rel(x, y, z) + " rank=" + sp[3] + " bot@" + rel(cx(), cy(), cz()) + " lying24=" + java.util.Arrays.toString(c.lyingItems(24))); }
+        // back to where the bot stood (the cell it came to work from)
+        if (walked && cy() == sy && (cx() != sx || cz() != sz) && Math.abs(cx() - sx) <= 1 && Math.abs(cz() - sz) <= 1) middle(sx, sz);
+    }
+    /** kinds of the cells still to build within BOX_R of the bot */
+    java.util.Set<Integer> kindsNear() {
+        java.util.Set<Integer> s = new java.util.HashSet<>();
+        int bx = cx(), by = cy(), bz = cz();
+        for (int y = Math.max(g.oy, by - 6); y < Math.min(g.oy + g.sy, by + 8); y++)
+            for (int z = Math.max(g.oz, bz - BOX_R); z <= Math.min(g.oz + g.sz - 1, bz + BOX_R); z++)
+                for (int x = Math.max(g.ox, bx - BOX_R); x <= Math.min(g.ox + g.sx - 1, bx + BOX_R); x++) {
+                    int i = g.idx(x, y, z);
+                    if (needs(i)) s.add(StateInfo.item[g.tgt[i]]);
+                }
+        return s;
+    }
+    boolean tempItem(int it) { return isLoose(it) || it == towerItem || it == ItemInfo.SHULKER_BOX || keepItem(it); }
+    /** a cell needs this kind, the bot has none, a box holds it: unpack that box here */
+    boolean unpack(int item) {
+        unpackNoSpot = false;
+        if (!shulkerOn() || boxBusy || restocking) return false;
+        int slot = boxSlotWith(item);
+        if (slot < 0) return false;
+        // (logistics) leaning out over an edge: back onto the stand first (clicks while sneaking are cancelled by Grim
+        // MultiActionsC); in the air: land first. Before, either one meant a trip to the chests.
+        if (holdSneak) endLean();
+        if (!c.onGround()) settle();
+        if (!c.onGround() || holdSneak) { unpackNoSpot = true; boxUnpackRefused++; if (verbose) log("BOX unpack refused: ground=" + c.onGround() + " lean=" + holdSneak); return false; }
+        boxBusy = true;
+        long t0 = ticks;
+        String old = enter("box");
+        try {
+            int[] sp = placeOpenBox(slot);
+            if (sp == null) { boxFails++; unpackNoSpot = true; return false; }
+            java.util.Set<Integer> near = kindsNear();
+            near.add(item);
+            int base = c.menuSize() - 36;   // box slots 0..26
+            // room first: what is not wanted near here goes into the box
+            int boxFree = 0; for (int k = 0; k < base; k++) if (c.menuSlot(k).isEmpty()) boxFree++;
+            for (int inv = 0; inv < 36 && boxFree > 0 && freeSlots() < 4; inv++) {
+                Stack st = c.inventorySlot(inv);
+                if (st.isEmpty() || tempItem(st.getItem()) || near.contains(st.getItem())) continue;
+                c.clickSlot(invSlot(inv), 0, SlotClick.QUICK_MOVE); tick(); boxFree--;
+            }
+            // (logistics) still no room for the kind asked for plus the box itself: kinds wanted near here go in too,
+            // the last ones in the inventory first (with a full inventory the box opened and nothing came out: the same
+            // box was unpacked again and again at one stand)
+            for (int inv = 35; inv >= 0 && boxFree > 0 && freeSlots() < 2; inv--) {
+                Stack st = c.inventorySlot(inv);
+                if (st.isEmpty() || tempItem(st.getItem()) || st.getItem() == item) continue;
+                c.clickSlot(invSlot(inv), 0, SlotClick.QUICK_MOVE); tick(); boxFree--; boxRoomMoves++;
+            }
+            // then what is wanted: the kind asked for first, then the other kinds wanted near here
+            for (int pass = 0; pass < 2; pass++)
+                for (int k = 0; k < base && freeSlots() > (pass == 0 ? 1 : 2); k++) {
+                    Stack st = c.menuSlot(k);
+                    if (st.isEmpty()) continue;
+                    if (pass == 0 ? st.getItem() != item : !near.contains(st.getItem())) continue;
+                    c.clickSlot(k, 0, SlotClick.QUICK_MOVE); tick();
+                }
+            breakPickBox(sp);
+            boxUnpacks++;
+            if (Trace.sink != null) Trace.sink.event(ticks, "box_unpack", sp[0], sp[1], sp[2], "for " + ItemInfo.name(item) + (count(item) > 0 ? "" : " (none came out)"));
+            return count(item) > 0;
+        } finally { activity = old; boxBusy = false; boxTicks += ticks - t0; }
+    }
+    /** at the chests, after a load: the load goes into an empty box, and the next load is fetched; n times */
+    /** (logistics) blocks still to place, by item, over the whole build */
+    java.util.Map<Integer, Integer> remainingDemand() {
+        java.util.Map<Integer, Integer> d = new java.util.HashMap<>();
+        for (int i = 0; i < g.tgt.length; i++) if (g.tgt[i] != 0 && needs(i)) d.merge(StateInfo.item[g.tgt[i]], (int) StateInfo.itemCount[g.tgt[i]], Integer::sum);
+        return d;
+    }
+    public long boxFlushes, boxFlushedStacks;
+    /** (logistics) at the chests: stacks of kinds the build no longer needs come out of the boxes (the next chest visit
+     *  puts them back), so the boxes have room for what is still to come */
+    void flushDeadKinds(java.util.Map<Integer, Integer> d) {
+        for (int slot = 0; slot < 36; slot++) {
+            int[] ci = boxItems(slot);
+            if (ci == null) continue;
+            int dead = 0;
+            for (int k = 0; k + 1 < ci.length; k += 2) if (!d.containsKey(ci[k]) && !tempItem(ci[k])) dead++;
+            if (dead == 0 || freeSlots() < dead + 1) continue;
+            int[] sp = placeOpenBox(slot);
+            if (sp == null) return;
+            int base = c.menuSize() - 36;
+            for (int k = 0; k < base; k++) { Stack st = c.menuSlot(k); if (!st.isEmpty() && !d.containsKey(st.getItem()) && !tempItem(st.getItem()) && freeSlots() > 1) { c.clickSlot(k, 0, SlotClick.QUICK_MOVE); tick(); boxFlushedStacks++; } }
+            breakPickBox(sp);
+            boxFlushes++;
+            if (Trace.sink != null) Trace.sink.event(ticks, "box_flush", sp[0], sp[1], sp[2], "kinds no longer needed taken out");
+        }
+    }
+    void packBoxes(int fromLayer) {
+        if (!shulkerOn() || boxBusy || stranded) return;
+        boxBusy = true;
+        long t0 = ticks;
+        try {
+            java.util.Map<Integer, Integer> demand = remainingDemand();
+            flushDeadKinds(demand);
+            for (int n = 0; n < SHULKER_N; n++) {
+                int slot = emptyBoxSlot();
+                if (slot < 0) break;
+                int build = 0;
+                for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !tempItem(st.getItem()) && demand.containsKey(st.getItem())) build++; }   // (only stacks that would go in: ans-2 saw empty boxes placed and broken)
+                if (build < (BOX_ALL ? 1 : 6)) break;   // too little of a load to be worth a box
+                int[] sp = placeOpenBox(slot);
+                if (sp == null) { boxFails++; break; }
+                int base = c.menuSize() - 36;
+                int moved = 0;
+                for (int inv = 0; inv < 36 && moved < base; inv++) {
+                    Stack st = c.inventorySlot(inv);
+                    if (st.isEmpty() || tempItem(st.getItem()) || !demand.containsKey(st.getItem())) continue;
+                    c.clickSlot(invSlot(inv), 0, SlotClick.QUICK_MOVE); tick(); moved++;
+                }
+                breakPickBox(sp);
+                boxPacks++;
+                if (Trace.sink != null) Trace.sink.event(ticks, "box_pack", sp[0], sp[1], sp[2], moved + " stacks in");
+                if (BOX_ALL && (n == SHULKER_N - 1 || emptyBoxSlot() < 0)) break;   // (test switch: the last load is boxed too)
+                restock0(fromLayer);   // the next load (kinds already boxed are not fetched again)
+            }
+        } finally { boxBusy = false; boxPackTicks += ticks - t0; }
+    }
+
+    static final int RS_LOOSE = Integer.parseInt(System.getenv().getOrDefault("MCB_RS_LOOSE", "-1")), RS_TOWER = Integer.parseInt(System.getenv().getOrDefault("MCB_RS_TOWER", "-1"));
+
+    int workX = Integer.MIN_VALUE, workZ;
     void restock(int fromLayer) {
         restocking = true;
         if (Trace.sink != null) Trace.sink.event(ticks, "restock_start", Trace.NO, 0, 0, "carried temp " + count(scaffoldItem) + "/" + count(towerItem) + (mustFetch != mcb.build.ItemInfo.NONE ? ", for " + mcb.build.ItemInfo.name(mustFetch) : ""));
+        workX = cx(); workZ = cz();
         try {
             restock0(fromLayer);
+            if (shulkerOn()) packBoxes(fromLayer);   // (huge round 2: SHULKER)
         } finally {
             restocking = false;
         }
@@ -699,11 +1061,21 @@ abstract class Supplies extends Scaffolds {
         if (mustFetch != ItemInfo.NONE) { need.put(mustFetch, ItemInfo.maxStack(mustFetch)); slotsUsed++; }
         // scaffolding is used up (broken blocks drop nothing): carry more of it the more the build turns out to need
         int wantLoose = Math.min(64 * 4, 64 + 64 * scaffoldTrips), wantTower = Math.min(64 * 6, 128 + 64 * towerTrips);
+        // (huge round 2) RS_LOOSE / RS_TOWER (MCB_RS_LOOSE=n, MCB_RS_TOWER=n stacks; armed from a checkpoint's tick): at most
+        // n stacks of each kind of temporary block per load - the slots go to build blocks (a load is counted in kinds)
+        if (Ckpt.armed(ticks)) { if (RS_LOOSE >= 0) wantLoose = Math.min(wantLoose, 64 * RS_LOOSE); if (RS_TOWER >= 0) wantTower = Math.min(wantTower, 64 * RS_TOWER); }
         need.merge(scaffoldItem, wantLoose, Integer::sum);
         if (count(scaffoldItem) < 16) scaffoldTrips++;
         need.merge(towerItem, wantTower, Integer::sum);
         if (count(towerItem) < 16) towerTrips++;
         int reserved = (wantLoose + 63) / 64 + (wantTower + 63) / 64;
+        // (huge round 2: SHULKER) the empty boxes come along on the first trip (one slot each)
+        if (shulkerOn() && !boxBusy) { int boxes = count(ItemInfo.SHULKER_BOX); if (boxes < SHULKER_N && inDepot(ItemInfo.SHULKER_BOX) > 0) { need.put(ItemInfo.SHULKER_BOX, SHULKER_N - boxes); reserved += SHULKER_N - boxes; } reserved += boxes; }
+        if (shulkerOn() && !boxBusy && pickaxe() == ItemInfo.NONE) for (int id : PICK_IDS) if (id >= 0 && inDepot(id) > 0) { need.put(id, 1); reserved++; break; }   // (logistics: the box tool comes along on the first trip)
+        if (shulkerOn() && pickaxe() != ItemInfo.NONE) reserved++;
+        java.util.Set<Integer> boxed = new java.util.HashSet<>(); if (shulkerOn()) for (int bi = 0; bi < 36; bi++) { int[] ci = boxItems(bi); if (ci != null) for (int k = 0; k + 1 < ci.length; k += 2) boxed.add(ci[k]); }
+        java.util.Map<Integer, Integer> boxLeft = new java.util.HashMap<>();
+        if (shulkerOn()) for (int bi = 0; bi < 36; bi++) { int[] ci = boxItems(bi); if (ci == null) continue; for (int k = 0; k + 1 < ci.length; k += 2) boxLeft.merge(ci[k], ci[k + 1], Integer::sum); }
         // (client mod sites) the loose block in use is running out in the containers: take the next kind along
         if (looseStates.length > 1 && count(scaffoldItem) + inDepot(scaffoldItem) < wantLoose) {
             // LOOSE_ALL: the other kinds it carries stay with it (not put back to make room) and count; the next kind
@@ -749,13 +1121,16 @@ abstract class Supplies extends Scaffolds {
         int capacity = 35 - reserved;
         // then what the bot will be doing next: the cells that may go in now, nearest first; then what follows them
         // in their columns; then the same for columns that have to wait for a neighbour - until the inventory is full
-        int bx = Math.max(g.ox, Math.min(g.ox + g.sx - 1, cx())), bz = Math.max(g.oz, Math.min(g.oz + g.sz - 1, cz()));
+        // (logistics) the loads packed into boxes are planned around where the work was when the trip began, not around
+        // the depot where the bot now stands
+        int px = boxBusy && workX != Integer.MIN_VALUE ? workX : cx(), pz = boxBusy && workX != Integer.MIN_VALUE ? workZ : cz();
+        int bx = Math.max(g.ox, Math.min(g.ox + g.sx - 1, px)), bz = Math.max(g.oz, Math.min(g.oz + g.sz - 1, pz));
         int maxR = Math.max(g.sx, g.sz);
-        long budget = 36L * 64 * 3;
+        long budget = 36L * 64 * 3 * (boxBusy ? 8 : 1);   // (SHULKER: a load for a box looks further ahead)
         int topY = g.oy + g.sy;
         outer:
-        for (int pass = 0; pass < 4 && colNext != null; pass++) {
-            int from = pass < 2 ? 0 : pass == 2 ? 1 : 4, to = pass < 2 ? 1 : pass == 2 ? 4 : 10;   // cells above the column's next one
+        for (int pass = 0; pass < (boxBusy ? 5 : 4) && colNext != null; pass++) {
+            int from = pass < 2 ? 0 : pass == 2 ? 1 : pass == 3 ? 4 : 10, to = pass < 2 ? 1 : pass == 2 ? 4 : pass == 3 ? 10 : 80;   // cells above the column's next one (pass 4: SHULKER packing only)
             if (slotsUsed >= capacity && pass >= 2) break;
             for (int r = 0; r <= maxR; r++) {
                 for (int dz = -r; dz <= r; dz++) {
@@ -776,6 +1151,10 @@ abstract class Supplies extends Scaffolds {
                             int t = g.tgt[i];
                             int it = StateInfo.item[t];
                             if (it == ItemInfo.AIR || StateInfo.itemCount[t] == 0 || isLate(i) || !spec(t).placeable) continue;
+                            // (SHULKER) a kind the boxes hold is not loaded again until they hold less than BOX_RELOAD of it
+                            // (logistics: reloading whenever the cells ahead needed more filled the boxes with second stacks
+                            // of the big kinds, fewer kinds at hand, and trips went up 60 %)
+                            if (boxed.contains(it) && boxLeft.getOrDefault(it, 0) >= BOX_RELOAD) continue;
                             int max = ItemInfo.maxStack(it);
                             int now = need.getOrDefault(it, 0);
                             int add = StateInfo.itemCount[t];
@@ -921,6 +1300,7 @@ abstract class Supplies extends Scaffolds {
             for (int inv = 0; inv < 36 && !tidied; inv++) {
                 Stack st = c.inventorySlot(inv);
                 if (st.isEmpty()) continue;
+                if (keepItem(st.getItem())) continue;   // (SHULKER: the boxes and the box tool stay with the bot)
                 Integer want = need.get(st.getItem());
                 if (want != null && count(st.getItem()) - st.getCount() < want) continue;
                 // (MCB_CATCH, where falls hurt: the catch's reserve stays carried; put back, the next fall had nothing to
@@ -935,7 +1315,7 @@ abstract class Supplies extends Scaffolds {
             }
             // still crowded (the chest took nothing more)? then the tidying goes on at the next chest
             int unneeded = 0;
-            for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !need.containsKey(st.getItem())) unneeded++; }
+            for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !need.containsKey(st.getItem()) && !keepItem(st.getItem())) unneeded++; }
             tidied = unneeded == 0 || freeSlots() >= 6;
             // everything on the list that this chest holds
             for (int j = k; j < todo.size(); j++) {
@@ -960,7 +1340,7 @@ abstract class Supplies extends Scaffolds {
                     int victim = -1, worst = order.indexOf(s.item);
                     for (int inv = 0; inv < 36; inv++) {
                         Stack st = c.inventorySlot(inv);
-                        if (st.isEmpty() || st.getItem() == scaffoldItem || st.getItem() == towerItem) continue;
+                        if (st.isEmpty() || st.getItem() == scaffoldItem || st.getItem() == towerItem || keepItem(st.getItem())) continue;
                         int pr = order.indexOf(st.getItem());
                         if (pr < 0) pr = Integer.MAX_VALUE;
                         if (pr > worst) { worst = pr; victim = inv; }

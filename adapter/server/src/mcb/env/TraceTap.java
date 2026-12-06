@@ -28,6 +28,8 @@ public interface TraceTap {
     void slot(int slot);
     /** A screen opened (container = a server container, else the own inventory) or closed. */
     void screen(boolean open, boolean container);
+    /** (logistics) the container screen about to open is a shulker box (the server sends the screen before it sets its menu) */
+    default void screenIsBox(boolean box) { }
     /** A click on a slot of the open screen was sent. */
     void slotClick(int slot, int button, int type);
     /** The client tick (client part + server tick) is over. */

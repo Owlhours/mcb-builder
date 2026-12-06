@@ -184,6 +184,17 @@ public final class LocalClient implements mcb.game.Client {
         }
         return out;
     }
+    /** (logistics) a shulker box item's contents as {item, count, ...}, read from its container component (the server
+     *  sends it with the item); null if the slot holds no container item. */
+    @Override public int[] containerItems(int i) {
+        ItemStack st = player.getInventory().getItem(i);
+        var cc = st.get(net.minecraft.core.component.DataComponents.CONTAINER);
+        if (cc == null) return null;
+        java.util.List<ItemStack> l = cc.nonEmptyItemCopyStream().toList();
+        int[] r = new int[l.size() * 2];
+        for (int k = 0; k < l.size(); k++) { r[2 * k] = mcb.mc.BlockFacts.itemId(l.get(k).getItem()); r[2 * k + 1] = l.get(k).getCount(); }
+        return r;
+    }
     @Override public mcb.game.Stack inventorySlot(int i) { return mcb.mc.Convert.stack(player.getInventory().getItem(i)); }
     @Override public int count(int item) { return mcb.mc.Convert.count(player.getInventory(), item); }
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }

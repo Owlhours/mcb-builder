@@ -1043,7 +1043,7 @@ abstract class Placing extends Moves {
                     int i = g.idx(x, y, z);
                     int t = g.tgt[i];
                     Spec sp = spec(t);
-                    if (!sp.placeable || g.cur[i] != 0 || count(sp.item) == 0 || bodyIn(x, y, z)) continue;
+                    if (!sp.placeable || g.cur[i] != 0 || (count(sp.item) == 0 && !cheatGive(sp.item)) || bodyIn(x, y, z)) continue;
                     if (climbSweeping && sweepAvoid.contains(i)) continue;
                     if (ROPE_SEAL && !rope.isEmpty() && onRopeTop(i)) continue;
                     if (scaffoldInColumn[col(x, z)] != 0 && looseBelow(x, y, z)) continue;

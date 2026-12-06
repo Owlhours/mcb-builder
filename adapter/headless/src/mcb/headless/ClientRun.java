@@ -334,6 +334,7 @@ public final class ClientRun {
         addStacks(stacks, mcb.mc.BlockFacts.item(dry.scaffoldItem), scaffoldCount);
         addStacks(stacks, Items.SCAFFOLDING, towerCount);
         for (Map.Entry<Integer, Integer> e : need.entrySet()) { int n = e.getValue(); addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), exactMaterials ? n : (int) Math.round((n + Math.max(4, n / 20)) * materialShare)); }
+        mcb.env.Depot.addBoxSupply(stacks);   // (logistics: MCB_SHULKER boxes, MCB_BOXTOOL tools; after the materials)
         int perChest = 45, perStack = perChest * STACK_HEIGHT;
         int chestStacks = Math.max(1, (stacks.size() + perStack - 1) / perStack);
         int depotCols = Math.max(3, Math.min(24, (target.sx + 1) / 2));

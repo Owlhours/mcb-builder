@@ -50,6 +50,11 @@ public interface Client {
 
     /** Inventory slot i: 0-8 the hotbar, 9-35 the main inventory. */
     Stack inventorySlot(int i);
+    /** (huge round 2: shulker boxes) what the container item in inventory slot i holds: item, count, item, count ...;
+     *  null when the slot holds no container item (or the client cannot tell). */
+    default int[] containerItems(int i) { return null; }
+    /** (debugging) anything the client wants to say about the block at x,y,z */
+    default String debugBlock(int x, int y, int z) { return ""; }
     /** How many of the item (an id, see {@link mcb.build.ItemInfo}) the 36 inventory slots hold in all. An adapter may
      *  answer it from the game's own inventory instead of converting every slot. */
     default int count(int item) {

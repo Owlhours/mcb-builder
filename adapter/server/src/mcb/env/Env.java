@@ -455,9 +455,12 @@ public final class Env {
         int vx = viewBlockX >> 4, vz = viewBlockZ >> 4;
         int radius = Math.max(Math.max(vx - cx0, cx1 - vx), Math.max(vz - cz0, cz1 - vz)) + 1;
         long count = (long) (cx1 - cx0 + 1) * (cz1 - cz0 + 1);
-        if (radius > 32 || count > 2500) { unpinSite(); if (live == null) server.getPlayerList().setViewDistance(3); viewDistance = 3; return false; }
+        // (huge experiment) MCB_PINALL: sites wider than the view distance allows are pinned too (all chunks forced, view
+        // distance 32): otherwise the moving chunk tracking's async loads make such a run differ from run to run
+        boolean all = System.getenv("MCB_PINALL") != null && count <= 12000;
+        if (!all && (radius > 32 || count > 2500)) { unpinSite(); if (live == null) server.getPlayerList().setViewDistance(3); viewDistance = 3; return false; }
         for (int x = cx0; x <= cx1; x++) for (int z = cz0; z <= cz1; z++) { level.setChunkForced(x, z, true); pins.add(new long[] {x, z}); }
-        viewDistance = Math.max(3, radius);
+        viewDistance = Math.max(3, Math.min(32, radius));
         if (live == null) server.getPlayerList().setViewDistance(viewDistance);
         pinned = true;
         forceFull = Math.max(forceFull, 40); hoppersKnown = false;
@@ -519,6 +522,7 @@ public final class Env {
     /** Fall damage on or off (off for the measured runs; the client mod's rules have it on). */
     /** (cheat ladder, client sites) Broken blocks leave item entities, which despawn after 6000 ticks as in the real game. */
     public void setBlockDrops(boolean on) { level.getGameRules().set(GameRules.BLOCK_DROPS, on, server); }
+    public boolean blockDrops() { return level.getGameRules().get(GameRules.BLOCK_DROPS); }
     public void setFallDamage(boolean on) { level.getGameRules().set(GameRules.FALL_DAMAGE, on, server); }
 
     public static Env boot(Path universe) throws Exception {

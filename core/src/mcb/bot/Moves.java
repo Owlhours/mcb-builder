@@ -1081,6 +1081,9 @@ abstract class Moves extends BuildState {
 
     boolean travel() {
         String old = enter("travel");
+        int tx0 = cx(), ty0 = cy(), tz0 = cz(), tsteps = nav.length;   // (huge: Trace2)
+        boolean tok = false;
+        long tt0 = ticks;
         try {
             tStep = -1;
             long t0 = ticks;
@@ -1102,8 +1105,9 @@ abstract class Moves extends BuildState {
                     }
                 }
             }
+            tok = ok;
             return ok;
-        } finally { activity = old; }
+        } finally { activity = old; if (Trace2.ON) Trace2.route((Builder) this, tt0, old, tx0, ty0, tz0, tsteps, tok); }
     }
 
     /** (bridging experiment, instrument) routes with 2+ new tower pieces, by kind: 0 = straight up (no descent first),

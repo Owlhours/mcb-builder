@@ -168,7 +168,10 @@ public final class Ckpt {
 
     static String use(Builder b) {
         StringBuilder u = new StringBuilder();
-        for (String k : new String[] {"travel", "travel_restock", "in_restock", "tower", "pillar", "place", "undo", "unscaffold", "cleanup", "quarry", "bound"}) u.append(k).append('=').append(b.tickUse.getOrDefault(k, 0L)).append(';');
+        for (String k : new String[] {"travel", "travel_restock", "in_restock", "tower", "pillar", "place", "undo", "unscaffold", "cleanup", "quarry", "bound", "box"}) u.append(k).append('=').append(b.tickUse.getOrDefault(k, 0L)).append(';');
+        // (logistics) trips and box counters
+        u.append("trips=").append(b.trips).append(";boxUnpacks=").append(b.boxUnpacks).append(";boxPacks=").append(b.boxPacks).append(";boxPackTicks=").append(b.boxPackTicks).append(";boxTicks=").append(b.boxTicks)
+         .append(";boxLost=").append(b.boxLost).append(";boxNoSpot=").append(b.boxNoSpot).append(";boxStand=").append(b.boxStandMoves).append(";boxRefused=").append(b.boxUnpackRefused).append(";placed=").append(b.placed).append(';');
         return u.toString();
     }
 

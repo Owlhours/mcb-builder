@@ -1,5 +1,8 @@
 package mcb.env;
 
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
+import net.minecraft.core.component.DataComponents;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import java.util.ArrayDeque;
 import net.minecraft.core.BlockPos;
@@ -115,10 +118,12 @@ public final class BotClient implements mcb.game.Client {
             pendingBatchAcks++;
         } else if (p instanceof ClientboundOpenScreenPacket o) {
             openContainerId = o.getContainerId();
-            if (tap != null) tap.screen(true, true);
-        } else if (p instanceof ClientboundContainerClosePacket) {
+            if (tap != null) { tap.screenIsBox(o.getType() == MenuType.SHULKER_BOX); tap.screen(true, true); }
+            screenLog = (screenLog + " open#" + o.getContainerId() + "@" + clientTicks).substring(Math.max(0, screenLog.length() - 200));
+        } else if (p instanceof ClientboundContainerClosePacket cc) {
             openContainerId = -1;
             if (tap != null) tap.screen(false, true);
+            screenLog = (screenLog + " close#" + cc.getContainerId() + "@" + clientTicks).substring(Math.max(0, screenLog.length() - 200));
         }
     }
 
@@ -215,6 +220,31 @@ public final class BotClient implements mcb.game.Client {
         }
         return out;
     }
+    public static String lastUseDebug = "";
+    String screenLog = ""; long clientTicks;
+    @Override public String debugBlock(int x, int y, int z) {
+        if (x == Integer.MIN_VALUE) return lastUseDebug + " screens:" + screenLog + " now=" + clientTicks;
+        BlockPos pos = new BlockPos(x, y, z);
+        var be = env.level.getBlockEntity(pos);
+        String r = "be=" + (be == null ? "none" : be.getClass().getSimpleName());
+        if (be instanceof net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity sb) {
+            var st = env.level.getBlockState(pos);
+            boolean can;
+            try { var m = ShulkerBoxBlock.class.getDeclaredMethod("canOpen", net.minecraft.world.level.block.state.BlockState.class, net.minecraft.world.level.Level.class, BlockPos.class, net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity.class); m.setAccessible(true); can = (boolean) m.invoke(null, st, env.level, pos, sb); }
+            catch (ReflectiveOperationException e) { can = false; r += " err=" + e; }
+            r += " anim=" + sb.getAnimationStatus() + " canOpen=" + can + " facing=" + st.getValue(ShulkerBoxBlock.FACING) + " playerBox=" + player.getBoundingBox() + " menu=" + player.containerMenu.getClass().getSimpleName() + " loaded=" + player.connection.hasClientLoaded();
+        }
+        return r;
+    }
+    @Override public int[] containerItems(int i) {
+        ItemStack st = player.getInventory().getItem(i);
+        var cc = st.get(DataComponents.CONTAINER);
+        if (cc == null) return null;
+        java.util.List<ItemStack> l = cc.nonEmptyItemCopyStream().toList();
+        int[] r = new int[l.size() * 2];
+        for (int k = 0; k < l.size(); k++) { r[2 * k] = mcb.mc.BlockFacts.itemId(l.get(k).getItem()); r[2 * k + 1] = l.get(k).getCount(); }
+        return r;
+    }
     @Override public mcb.game.Stack inventorySlot(int i) { return stack(player.getInventory().getItem(i)); } // 0-8 hotbar, 9-35 main
     @Override public int count(int item) { return mcb.mc.Convert.count(player.getInventory(), item); }
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }
@@ -279,6 +309,7 @@ public final class BotClient implements mcb.game.Client {
     public Runnable afterTick;
 
     @Override public void tick() {
+        clientTicks++;
         tick0();
         if (tap != null) tap.tickEnd();
         if (afterTick != null) afterTick.run();
@@ -378,6 +409,11 @@ public final class BotClient implements mcb.game.Client {
             if (tap != null) tap.beforeClick(TraceTap.USE, b.getBlockPos(), b.getDirection(), b.getLocation().x, b.getLocation().y, b.getLocation().z, hitForced);
             net.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, b, ++sequence));
             if (tap != null) tap.afterClick();
+            if (env.level.getBlockState(b.getBlockPos()).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
+                String aw = "?";
+                try { var f = net.getClass().getDeclaredField("awaitingPositionFromClient"); f.setAccessible(true); aw = String.valueOf(f.get(net)); } catch (ReflectiveOperationException e) { aw = "err " + e; }
+                lastUseDebug = "use on box " + b.getBlockPos() + " face=" + b.getDirection() + " loc=" + b.getLocation() + " -> menu=" + player.containerMenu.getClass().getSimpleName() + " awaiting=" + aw + " inRange=" + player.isWithinBlockInteractionRange(b.getBlockPos(), 1.0) + " main=" + player.getMainHandItem() + " off=" + player.getOffhandItem() + " sec=" + player.isSecondaryUseActive();
+            }
             ClientProtocol.useSwing(net);
             if (tap != null) tap.swing(false);
         }
@@ -411,6 +447,16 @@ public final class BotClient implements mcb.game.Client {
         stopDestroyBlock();
     }
 
+    /** (logistics) MCB_SHULKER in a world with block drops off (the depot): a shulker box the bot breaks drops as it would
+     *  on a real server (drops on for that one break). True if drops were turned on (the caller turns them off again). */
+    static final boolean BOX_DROPS = System.getenv("MCB_SHULKER") != null && !"0".equals(System.getenv("MCB_SHULKER"));
+    private boolean boxDrops(BlockPos pos) {
+        if (!BOX_DROPS || !(env.level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock)) return false;
+        if (env.blockDrops()) return false;
+        env.setBlockDrops(true);
+        return true;
+    }
+
     // ---- MultiPlayerGameMode (survival branch) ----
     private boolean sameDestroyTarget(BlockPos pos) {
         return pos.equals(destroyPos) && ItemStack.isSameItemSameComponents(player.getMainHandItem(), destroyingItem);
@@ -432,7 +478,9 @@ public final class BotClient implements mcb.game.Client {
             }
             // the server destroys the block itself when it computes the same instant-break condition
             if (tap != null) tap.beforeClick(TraceTap.BREAK_START, pos, face, 0, 0, 0, hitForced);
-            net.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face, ++sequence));
+            boolean bd = instant && boxDrops(pos);
+            if (bd) try { net.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face, ++sequence)); } finally { env.setBlockDrops(false); }
+            else net.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face, ++sequence));
             if (tap != null) tap.afterClick();
         }
         return true;
@@ -463,7 +511,9 @@ public final class BotClient implements mcb.game.Client {
                 env.noteAction();
                 isDestroying = false;
                 if (tap != null) tap.beforeClick(TraceTap.BREAK_DONE, pos, face, 0, 0, 0, hitForced);
+                boolean bd = boxDrops(pos);
                 net.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face, ++sequence));
+                if (bd) env.setBlockDrops(false);
                 if (tap != null) tap.afterClick();
                 if (ClientProtocol.REPORTS_BREAK_FACE) destroyFace = null;
                 destroyProgress = 0.0f;

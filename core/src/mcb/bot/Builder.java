@@ -79,7 +79,7 @@ public final class Builder extends Supplies {
 
     /** (scaffold experiment) counters for the run's row. */
     long downAtBuilt = -1, upAtBuilt = -1;
-    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + hugeCounters(); }
+    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + "boxPacks:" + boxPacks + ",boxUnpacks:" + boxUnpacks + ",boxFails:" + boxFails + ",boxLost:" + boxLost + ",boxTicks:" + boxTicks + ",boxPackTicks:" + boxPackTicks + ",boxNoSpot:" + boxNoSpot + ",boxNoOpen:" + boxNoOpen + ",boxRetry:" + boxBreakRetries + ",boxWalkPick:" + boxWalkPicks + ",boxSearchPick:" + boxSearchPicks + ",boxTool:" + boxToolBreaks + ",boxDefer:" + boxDeferred + ",boxRoom:" + boxRoomMoves + ",boxStand:" + boxStandMoves + ",boxAtDepot:" + boxAtDepot + ",boxRefused:" + boxUnpackRefused + ",boxFlush:" + boxFlushes + "/" + boxFlushedStacks + "," + hugeCounters(); }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -933,7 +933,10 @@ public final class Builder extends Supplies {
         undoRope();
     }
 
-    boolean timeShort() { return maxTicks + freed - ticks < 45L * scaffold.size() + 40000; }
+    /** (huge round 2) TS_PER (MCB_TS_PER=n, armed from a checkpoint's tick): ticks reserved per standing temporary piece
+     *  for the clean-up at the end (45 before). */
+    static final long TS_PER = Long.parseLong(System.getenv().getOrDefault("MCB_TS_PER", "45"));
+    boolean timeShort() { return maxTicks + freed - ticks < (Ckpt.armed(ticks) ? TS_PER : 45L) * scaffold.size() + 40000; }
 
     /** Cells the bot broke out of the build itself that are still missing. */
     int brokenToMend() {
@@ -1251,8 +1254,14 @@ public final class Builder extends Supplies {
     }
     int pnAtt, pnUn, pnBlocked;
     /** The allowed cell nearest to the bot, or -1. */
+    /** (huge round 2) PICK_DY (MCB_PICK_DY=w, armed from a checkpoint's tick): the weight of the height difference in the
+     *  choice of the next cell (0.4 before); MCB_PICK_UP=w adds w per block for cells above the bot. */
+    static final double PICK_DY = Double.parseDouble(System.getenv().getOrDefault("MCB_PICK_DY", "0.4"));
+    static final double PICK_UP = Double.parseDouble(System.getenv().getOrDefault("MCB_PICK_UP", "0"));
     int pickNext() {
         pnAtt = pnUn = pnBlocked = 0;
+        boolean armed = Ckpt.armed(ticks);
+        double wdy = armed ? PICK_DY : 0.4, wup = armed ? PICK_UP : 0;
         int bx = Math.max(g.ox, Math.min(g.ox + g.sx - 1, cx())), bz = Math.max(g.oz, Math.min(g.oz + g.sz - 1, cz())), by = cy();
         int btx = (bx - g.ox) >> 3, btz = (bz - g.oz) >> 3;
         int best = -1;
@@ -1260,6 +1269,7 @@ public final class Builder extends Supplies {
         int maxR = Math.max(tilesX, tilesZ);
         carried.clear();
         for (int k = 0; k < 36; k++) { Stack st = c.inventorySlot(k); if (!st.isEmpty()) carried.add(st.getItem()); }
+        addBoxKinds(carried);   // (SHULKER: what the boxes hold counts as carried)
         for (int r = 0; r <= maxR; r++) {
             // every column in tile ring r is at least (r - 1) * 8 + 1 away
             if (best >= 0 && (r - 1) * 8 + 1 > bestCost) break;
@@ -1277,7 +1287,7 @@ public final class Builder extends Supplies {
                         if (y == NONE || !eligible(x, z)) continue;
                         int i = g.idx(x, y, z);
                         if (blocked.containsKey(i) && blocked.get(i) == surroundings(i)) { if (TRACE && verbose) pnBlocked++; continue; }
-                        double cost = Math.max(Math.abs(x - bx), Math.abs(z - bz)) + 0.4 * Math.abs(y - by);
+                        double cost = Math.max(Math.abs(x - bx), Math.abs(z - bz)) + wdy * Math.abs(y - by) + (y > by ? wup * (y - by) : 0);
                         // cells with nothing to attach to yet are left for later: usually a neighbour arrives first
                         boolean attached = false;
                         for (int d = 0; d < 6 && !attached; d++) attached = g.get(x + DX[d], y + DY[d], z + DZ[d]) != 0;
@@ -1286,12 +1296,25 @@ public final class Builder extends Supplies {
                         // below it gets something to attach to once that one stands: it waits for it (only cells with no
                         // such neighbour start a new part of the build, on a temporary support)
                         if (!attached && ATTACH_FIRST && laterAttach(x, y, z)) cost += ATTACH_PER > 0 ? ATTACH_PER * airBelow(x, y, z) : airBelow(x, y, z) >= ATTACH_MINH ? ATTACH_PEN : 0;
-                        if (!carried.contains(StateInfo.item[g.tgt[i]])) cost += 400;
+                        if (!carried.contains(StateInfo.item[g.tgt[i]]) && !(Cheat.ALL_KINDS && armed)) cost += 400;
                         if (TRACE && verbose) { if (attached) { pnAtt++; } else pnUn++; }
                         if (cost < bestCost) { bestCost = cost; best = i; }
                     }
                 }
             }
+        }
+        if (Trace2.ON && best >= 0) {   // (huge: Trace2) why so far: the nearest open column at all, the nearest eligible one (any block)
+            int dAny = 999, dElig = 999;
+            for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+                int y = colNext[col(x, z)];
+                if (y == NONE) continue;
+                int d = Math.max(Math.abs(x - bx), Math.abs(z - bz));
+                if (d < dAny) dAny = d;
+                if (d < dElig && eligible(x, z)) { int i = g.idx(x, y, z); if (!(blocked.containsKey(i) && blocked.get(i) == surroundings(i))) dElig = d; }
+            }
+            int dC = Math.min(999, Math.max(Math.abs(g.xOf(best) - bx), Math.abs(g.zOf(best) - bz)));
+            boolean car = carried.contains(StateInfo.item[g.tgt[best]]);
+            Trace2.cell(this, 'P', best, (car ? 0 : 1) * 1_000_000_000 + dC * 1_000_000 + Math.min(999, dElig) * 1000 + Math.min(999, dAny));
         }
         return best;
     }
@@ -1463,6 +1486,15 @@ public final class Builder extends Supplies {
 
     int doCell(int i) {
         if (Trace.sink != null) Trace.sink.target(ticks, g.xOf(i), g.yOf(i), g.zOf(i));
+        if (!Trace2.ON) return doCellT(i);
+        long t0 = ticks;
+        int r = doCellT(i);
+        Trace2.cell(this, 'A', i, (int) Math.min(Integer.MAX_VALUE, (ticks - t0) * 16 + (r & 15)));   // (huge: Trace2) code = ticks*16 + result
+        if (r != PLACED) Trace2.fail(this, i, (int) Math.min(Integer.MAX_VALUE, ticks - t0), r == SKIP ? "skip" : deferWhy);
+        return r;
+    }
+
+    int doCellT(int i) {
         int r = doCell0(i);
         if (r == PLACED) cellsPlaced++;
         if (Trace.sink != null) Trace.sink.cellResult(ticks, g.xOf(i), g.yOf(i), g.zOf(i), r, r == PLACED ? "" : r == SKIP ? lastSkipWhy : deferWhy);
@@ -1610,13 +1642,21 @@ public final class Builder extends Supplies {
         if (ROPE_SEAL && !rope.isEmpty() && onRopeTop(i)) { ropeSeals++; undoRope(); }
         int looseNow = LOOSE_ALL ? looseCarried() : count(scaffoldItem);
         if (looseNow < 12 && !stranded && !looseInStock()) askLow();
+        if (count(sp.item) == 0 && shulkerOn()) {
+            unpack(sp.item);   // (huge round 2: SHULKER)
+            // (logistics) no spot for a box here even after looking for a stand with one within 6: a trip, as before (a
+            // deferral instead made the picker spin through every nearby cell of a boxed kind without a tick passing)
+        }
+        if (count(sp.item) == 0) cheatGive(sp.item);   // (huge: all-kinds cheat)
         if (count(sp.item) == 0 || (looseNow < 12 && !stranded && looseInStock())) {
             // cut off from the chests a moment ago: this cell waits; the way there is tried again later
             if (stranded && count(sp.item) == 0 && ticks - strandedTick < 1200) { deferWhy = "stranded"; return DEFER; }
             mustFetch = sp.item;
-            if (verbose) log("restock wanted: " + (count(sp.item) == 0 ? "no " + sp.item : "loose blocks low (" + count(scaffoldItem) + "/" + looseNow + ")") + " placed=" + placed + " for " + rel(x, y, z) + " free=" + freeSlots());
+            if (verbose) log("restock wanted: " + (shulkerOn() ? boxSummary() + " " : "") + (count(sp.item) == 0 ? "no " + sp.item : "loose blocks low (" + count(scaffoldItem) + "/" + looseNow + ")") + " placed=" + placed + " for " + rel(x, y, z) + " free=" + freeSlots() + (shulkerOn() && freeSlots() == 0 ? " inv " + inventorySummary() : ""));
             restock(y);
             mustFetch = ItemInfo.NONE;
+            // (logistics) the chests had none left because the boxes hold it all: unpack it here at the chests
+            if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0) { unpack(sp.item); boxAtDepot++; }
             // (the client mod) nothing of it in the containers any more: the owner is asked for more (the build waits), then
             // the containers are read again
             if (count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && shortage != null && shortage.test(sp.item)) {
@@ -1626,6 +1666,9 @@ public final class Builder extends Supplies {
                 mustFetch = ItemInfo.NONE;
             }
             if (count(sp.item) == 0 && !stranded) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(sp.item); }
+            // (logistics) a box holds it but neither a spot for the box nor the chests could be had from here: the cell
+            // waits (once) rather than being given up
+            if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0 && boxDefers.merge(i, 1, Integer::sum) <= 1) { boxDeferred++; deferWhy = "box: no spot, no way to the chests"; return DEFER; }
             if (count(sp.item) == 0) {
                 if (verbose) { int inStock = 0, entries = 0; for (Site.Stock st : stock) if (st.item == sp.item) { inStock += st.count; entries++; } log("OUT OF STOCK " + sp.item + ": depot has " + inStock + " in " + entries + " slots; free inventory slots " + freeSlots() + "; " + inventorySummary()); }
                 skip(i, stranded ? "stranded without material" : "out of stock"); return SKIP;

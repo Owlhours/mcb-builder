@@ -114,6 +114,9 @@ public final class BuildRun {
         // MCB_REPLAY: the trace writer watches the client and the planner from here on (nothing else changes)
         TraceWriter tw = null;
         if (TraceWriter.ON) { tw = new TraceWriter(env, client, site, target, grid); client.tap = tw; mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
+        // (logistics) the depot keeps block drops off, except for shulker boxes the bot breaks: BotClient.boxDrops turns
+        // drops on for that one break (huge round 2 turned them on for everything, so every broken temporary block
+        // dropped too and filled the inventory)
         Builder b = new Builder(client, grid, site, oracle);
         current = b;
         b.maxTicks = tickLimit;

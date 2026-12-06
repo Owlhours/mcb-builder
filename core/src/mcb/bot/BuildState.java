@@ -237,6 +237,15 @@ abstract class BuildState extends Body {
     int col(int x, int z) { return (z - g.z0) * g.nx + (x - g.x0); }
 
     boolean restocking;
+    /** (huge round 2: the all-kinds cheat) hands the bot 64 of a build block it lacks; true if it has it now. */
+    static final int GIVE_COST = Integer.parseInt(System.getenv().getOrDefault("MCB_GIVE_COST", "0"));
+    boolean cheatGive(int item) {
+        if (!Cheat.ALL_KINDS || Cheat.giver == null || !Ckpt.armed(ticks) || item == scaffoldItem || item == towerItem || item == mcb.build.ItemInfo.AIR) return false;
+        Cheat.giver.accept(item); Cheat.given++;
+        // (MCB_GIVE_COST=K) a fetch from storage at hand is not free: K ticks standing still (place, open, take, break)
+        for (int k = 0; k < GIVE_COST; k++) { c.releaseKeys(); tick(); }
+        return count(item) > 0;
+    }
     public long strayScreens;
     /** Ticks spent per kind of activity (the innermost one counts). */
     public final TreeMap<String, Long> tickUse = new TreeMap<>();
@@ -263,9 +272,13 @@ abstract class BuildState extends Body {
         climbTick();
         if (wentDown) downUse.merge(activity, 1L, Long::sum);
         Ckpt.act = activity; Ckpt.botX = cx(); Ckpt.botY = cy(); Ckpt.botZ = cz(); Ckpt.botTick = ticks;
-        if (Ckpt.active()) Ckpt.tick((Builder) this);   // (hugefix) timeline / checkpoint / resume
-        if (restocking) tickUse.merge(activity.equals("travel") ? "travel_restock" : "in_restock", 1L, Long::sum);   // (hugefix: subsets, not extra ticks)
-        if (Cheat.ANY && Cheat.freeActivity(activity)) { freed++; if (Cheat.FREE_UP && (activity.equals("pillar") || activity.equals("bridge") || activity.equals("tower"))) freedUp++; else freedDown++; }
+        if (Ckpt.active()) Ckpt.tick((Builder) this);   // (huge experiment) timeline / checkpoint / resume
+        if (restocking) tickUse.merge(activity.equals("travel") ? "travel_restock" : "in_restock", 1L, Long::sum);   // (huge: subsets, not extra ticks)
+        if (Cheat.ANY && Ckpt.armed(ticks)) {
+            if (Cheat.freeActivity(activity)) { freed++; if (Cheat.FREE_UP && (activity.equals("pillar") || activity.equals("bridge") || activity.equals("tower"))) freedUp++; else freedDown++; }
+            else if (Cheat.FREE_RESTOCK && restocking) { freed++; Cheat.freedRestock++; }
+            else if (Cheat.FREE_TRAVEL && activity.equals("travel")) { freed++; Cheat.freedTravel++; }
+        }
         if (!restocking && c.screenOpen() && !inventoryOpenByMe) {
             // a click opened some block's screen (a chest, a hopper ...): close it again, or the bot stands frozen
             strayScreens++;
@@ -283,8 +296,16 @@ abstract class BuildState extends Body {
     String rel(int x, int y, int z) { return (x - g.ox) + "," + (y - g.oy) + "," + (z - g.oz); }
 
     @Override protected void onBlockChange(int x, int y, int z, int state) {
+        int before = Trace2.ON && g.in(x, y, z) ? g.cur[g.idx(x, y, z)] : 0;
         super.onBlockChange(x, y, z, state);
         if (!g.in(x, y, z)) return;
+        if (Trace2.ON) {   // (huge: Trace2) target cells that came right / went wrong in the bot's picture
+            int ti = g.idx(x, y, z), t = g.tgt[ti];
+            if (t != 0 && !StateInfo.secondary[t]) {
+                boolean was = matches(before, t), now = matches(g.cur[ti], t);
+                if (was != now) Trace2.cell((Builder) this, now ? '+' : '-', ti, state);
+            }
+        }
         if (WATCH != null && x - g.ox == WATCH[0] && y - g.oy == WATCH[1] && z - g.oz == WATCH[2]) {
             log("WATCH " + rel(x, y, z) + " -> " + StateInfo.name(state) + " by " + StackWalker.getInstance().walk(st -> st.skip(3).limit(7).map(f -> f.getMethodName()).toList()) + " lastHit=" + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z)));
         }

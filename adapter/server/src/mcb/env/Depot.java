@@ -46,6 +46,7 @@ public final class Depot {
             int n = e.getValue();
             addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(Integer.getInteger("resMin", 4), (int) (n * Double.parseDouble(System.getProperty("resFrac", "0.05"))))); // (multibot round 2: -DresMin/-DresFrac; default = max(4, n/20))
         }
+        addBoxSupply(stacks);   // (logistics: after the materials, so the materials' chests are where they are without boxes)
         // (the last row of every chest stays empty: room to put things back)
         int perChest = 45;
         int perStack = perChest * Site.STACK_HEIGHT;
@@ -70,6 +71,17 @@ public final class Depot {
                 }
             }
         }
+    }
+
+    /** (huge round 2 / logistics) MCB_SHULKER=n empty shulker boxes, MCB_BOXTOOL=item[*n] tools for breaking them */
+    public static void addBoxSupply(List<ItemStack> stacks) {
+        // (huge round 2: MCB_SHULKER=n) n empty shulker boxes for the bot to pack loads into
+        for (int k = 0; k < Integer.parseInt(System.getenv().getOrDefault("MCB_SHULKER", "0")); k++) stacks.add(new ItemStack(net.minecraft.world.item.Items.SHULKER_BOX));
+        // (logistics: MCB_BOXTOOL=diamond_pickaxe etc.) one tool from the owner for breaking the boxes (a box breaks in 61
+        // ticks by hand, 13 with a diamond pickaxe)
+        String tool = System.getenv("MCB_BOXTOOL");
+        // (MCB_BOXTOOL=diamond_pickaxe*4: four of them; a diamond pickaxe lasts 1561 breaks)
+        if (tool != null && !tool.isEmpty()) { String[] tn = tool.split("\\*"); int nt = tn.length > 1 ? Integer.parseInt(tn[1]) : 1; for (int k = 0; k < nt; k++) stacks.add(new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(tn[0])))); }
     }
 
     private static void addStacks(List<ItemStack> out, Item item, int count) {

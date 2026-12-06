@@ -29,6 +29,14 @@ public final class Cheat {
     public static final boolean AIR_TARGET = ON.contains("air-target-only") || ON.contains("air");
     public static final boolean AIR = AIR_SCAF || AIR_TARGET;
     public static final boolean SIGHT = ON.contains("sight");
+    public static final boolean FREE_TRAVEL = ON.contains("free-travel"), FREE_RESTOCK = ON.contains("free-restock");
+    /** (huge round 2) all-kinds: from the checkpoint tick, a build block the bot needs and does not carry is handed to it
+     *  (64 of it, by the runner's giver): no restock trips for build blocks, and no cell waits for its kind. */
+    public static final boolean ALL_KINDS = ON.contains("all-kinds");
+    public static java.util.function.IntConsumer giver;
+    public static long given;
+    /** (huge) Ticks not billed by free-travel / free-restock. */
+    public static long freedTravel, freedRestock;
     public static final boolean REACH = ON.contains("reach");
     public static final boolean ANY = !ON.isEmpty();
 
