@@ -384,6 +384,11 @@ abstract class Scaffolds extends Stances {
      *  (fall damage), and the same stance was chosen again on every try: the block was left behind. */
     static final boolean TOP_BAD = Sw.env("MCB_TOPBAD") != null;
     public long topBad;
+    /** TOP_BAD v3 (MCB_TOPBAD_PLAIN, on with TOP_BAD): the way to the other stance places nothing (see
+     *  removeScaffoldImpl). (Tried and dropped: TOP_BAD in the clean-up only. Rope take-downs while building then fell
+     *  more: client dev130 x3, runs hurt 91 -> 120, 31 hurts in undo against 3; no build won by it.) */
+    static final boolean TOP_BAD_PLAIN = Sw.env("MCB_TOPBAD_PLAIN") != null;
+    boolean topMarked;
     final it.unimi.dsi.fastutil.ints.IntOpenHashSet topRefused = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     boolean removeScaffoldImpl(int i) {
         checkScaffold();
@@ -413,6 +418,8 @@ abstract class Scaffolds extends Stances {
         int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
         boolean careful = CAREFUL && cleaning && !forceMine && !acceptTraps && c.onGround() && plainWayOut(cx(), cy(), cz());
         if (careful) goingAway = new int[] {i};
+        boolean topWas = topMarked;   // (a nested take-down has its own)
+        topMarked = false;
         try {
         for (int attempt = 0; attempt < 3; attempt++) {
             if (!scaffold.contains(i)) return true;
@@ -431,7 +438,7 @@ abstract class Scaffolds extends Stances {
                 // stand is no good for it, so the next stance is another (beside it), not the same one three times
                 // (only from the second refusal of the same block on: a first refusal mostly sorts itself out more cheaply,
                 // spire in tools/client-check.sh took 9,750 -> 15,666 ticks when every first refusal moved the stance)
-                if (TOP_BAD && c.onGround() && cx() == x && cy() == y + 1 && cz() == z && dangerousBreak(x, y, z) && !topRefused.add(i)) { badStand.add(g.idx(cx(), cy(), cz())); topBad++; }
+                if (TOP_BAD && c.onGround() && cx() == x && cy() == y + 1 && cz() == z && dangerousBreak(x, y, z) && !topRefused.add(i)) { badStand.add(g.idx(cx(), cy(), cz())); topBad++; topMarked = true; }
             }
             Stance st = planStance(x, y, z, null, true);
             if (st == null) {
@@ -445,10 +452,17 @@ abstract class Scaffolds extends Stances {
                 if (!forceMine || !tunnelTo(x, y, z)) return false;
                 continue;
             }
-            if (!goTo(st)) { if (TRACE && verbose && cleaning) log("could not go to " + rel(st.x, st.y, st.z) + " to break " + rel(x, y, z)); badStand.add(g.idx(st.x, st.y, st.z)); replans++; }
+            // TOP_BAD v3: the way to the other stance places nothing. A bridge step there put a new loose block under the
+            // bot over the same drop, refused in turn: d5b7fc0a (client) bridged 22 blocks out into the air that way and
+            // was stranded (424 cells never placed); without a plain way the block stays for later, as without TOP_BAD
+            boolean nsnWas = noScaffoldNav;
+            if (topMarked && TOP_BAD_PLAIN) noScaffoldNav = true;
+            boolean went;
+            try { went = goTo(st); } finally { noScaffoldNav = nsnWas; }
+            if (!went) { if (TRACE && verbose && cleaning) log("could not go to " + rel(st.x, st.y, st.z) + " to break " + rel(x, y, z)); badStand.add(g.idx(st.x, st.y, st.z)); replans++; }
         }
         return !scaffold.contains(i);
-        } finally { if (careful) goingAway = null; }
+        } finally { if (careful) goingAway = null; topMarked = topWas; }
     }
 
     /**

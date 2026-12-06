@@ -46,9 +46,10 @@ public final class Sw {
         Map.entry("MCB_BOUND", "1"), Map.entry("MCB_BOUND_IDLE", "1"), Map.entry("MCB_DROPWATCH", "1"),
         Map.entry("MCB_QUARRY", "1"), Map.entry("MCB_UNDOPICK", "1"),
         Map.entry("MCB_CLIMBH", "12"), Map.entry("MCB_CLIMBH_SCOPE", "1"),
-        // int2 2026-12-06 (client only): a clean-up break refused for fall damage marks that stand bad; the quarry walks
+        // int2 2026-12-06 (client only): a clean-up break refused for fall damage marks that stand bad (TOPBAD_PLAIN: the way
+        // to the next stance places nothing); the quarry walks
         // its planned way instead of heading straight for the cell (a fall to death)
-        Map.entry("MCB_TOPBAD", "1"),
+        Map.entry("MCB_TOPBAD", "1"), Map.entry("MCB_TOPBAD_PLAIN", "1"),
         Map.entry("MCB_QUARRYWALK", "1"));
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
