@@ -148,13 +148,16 @@ public final class SurvivalRun {
         var level = env.level;
         // ---- the site
         long salt = wseed * 1000003L + build.hashCode();
+        if (DetProbe.DIR != null) System.err.println("detidh R0 " + System.identityHashCode(new Object()));
         int[] pick = SurvivalSite.pick(env, salt, target.sx, target.sz, RELIEF);
+        if (DetProbe.DIR != null) System.err.println("detidh R1 " + System.identityHashCode(new Object()));
         int ox = pick[0], oz = pick[1];
         // generate and keep loaded the whole neighbourhood (hut candidates included)
         int reach = Math.max(Math.max(target.sx, target.sz) + 40, 72);
         env.pinSite(ox - reach, oz - reach, ox + target.sx + reach, oz + target.sz + reach, ox + target.sx / 2, oz + target.sz / 2);
         // every chunk of the neighbourhood generated and loaded before anything is read (else unloaded columns read as
         // stone, and runs differ by how far the async loading got)
+        if (DetProbe.DIR != null) System.err.println("detidh R2 " + System.identityHashCode(new Object()));
         DetProbe.build = build;
         loadAll(env, ox - reach, oz - reach, ox + target.sx + reach, oz + target.sz + reach);
         // MCB_SURV_TERRAIN=<dir>: the generated terrain of the neighbourhood is saved on the first run of a site and put back
@@ -460,8 +463,11 @@ public final class SurvivalRun {
 
     /** Loads (generating as needed) every chunk over the area, synchronously, then lets the server settle (light). */
     static void loadAll(Env env, int x0, int z0, int x1, int z1) {
-        for (int cx = (x0 >> 4) - 1; cx <= (x1 >> 4) + 1; cx++) for (int cz = (z0 >> 4) - 1; cz <= (z1 >> 4) + 1; cz++)
+        int li = 0;
+        for (int cx = (x0 >> 4) - 1; cx <= (x1 >> 4) + 1; cx++) for (int cz = (z0 >> 4) - 1; cz <= (z1 >> 4) + 1; cz++) {
             env.level.getChunk(cx, cz);
+            if (DetProbe.DIR != null) System.err.println("detidh L" + (li++) + " " + System.identityHashCode(new Object()));
+        }
         DetProbe.gen(env, "gen0", x0, z0, x1, z1);
         for (int i = 0; i < 40; i++) { DetProbe.settleLine(env, i); env.tickServer(); }
         DetProbe.settleLine(env, 40);

@@ -50,3 +50,26 @@ rows; mobs off first, then mobs on. Baseline: j0b vs j0c exact rows 1/43 (MCB_DE
    thread (noise fill, surface, biomes dominate samples during loadAll).
 7. 43-build repeat (sv43, mobs off) with A+B+C (det2 jar, before D): 13/13 exact before it was stopped for D; rerun
    with D (det3) as det-q43{a,b}{0,1}.
+8. sv43 repeat with A+B+C+D (det3 jar, svd5 classes; rungs det-q43{a,b}{0,1}): **41/43 exact rows**, mobs off.
+   Per tick x1.85 vs j0b/j0c (wall 6369 s vs 3457 s over 43 builds). The two misses (32cf56, 95ff4e) both: generation
+   identical (gen0), divergence during loadAll's 40 settle ticks: a worldgen villager's own random drew differently at
+   settle tick 5 (entity AI), then the level random.
+9. Root of the misses: identity hash codes. `System.identityHashCode(new Object())` on the server thread, logged at
+   probe points: equal in runs that repeat, different in runs that do not, already at the first line of bootSurvival.
+   HotSpot hands identity hashes out of a per-thread xorshift generator; its start state is fixed, but the number of
+   hashes the server thread asks for during library init varies (SharedConstants.<clinit>: netty / logging; then
+   PackRepository.reload), about every other run under the Ladder (1 in 10 in a bare harness). Every identity-hash
+   ordered collection (Brain, POI sections, gossip, enum-keyed maps ...) then iterates differently. Moving the init to
+   a helper thread fixed stage 1 but the pack discovery still varied (objects first hashed on the helper).
+   Fix E (DetHash, server module): the server thread's generator state (_hashStateW..Z in the native thread, found at
+   run time by diffing the thread's memory around one identity hash: int offset 270 on this JDK) is re-seeded from
+   fixed values after SharedConstants init, after pack discovery, after boot, and at the start of every server tick.
+   Boot idh stages then identical 8/8 (before: 2-3 variants in 8).
+10. With E (det4 + svd12) small5 mobs ON: **5/5 exact rows, probes identical tick for tick** (det-m2). But the
+    32cf56 settle check still varied: the identity hash sequence also shifted inside world generation (pinSite's
+    getChunk of the 19th chunk, in about half the runs). Hash-step tracer (agent, MCB_DET_HTRACE=owner#method,...:
+    counts the xorshift steps each traced call consumed): ChunkStatusTasks.generateFeatures asked for 2 more identity
+    hashes in some runs, outside the feature placements. Cause: GC-dependent caches of objects without their own
+    hashCode: ResourceKey interns keys in a weak-valued map (a collected key comes back as a new object = a new identity
+    hash); likewise TagKey's weak interner, EncoderCache (soft values), Block's weak-keyed shape cache. Fix F (agent):
+    made strong (all bounded). (Note: the order of agent log lines in merged stdout/stderr is not meaningful.)

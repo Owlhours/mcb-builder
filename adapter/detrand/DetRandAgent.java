@@ -17,7 +17,7 @@ public class DetRandAgent {
             @Override public byte[] transform(ClassLoader l, String name, Class<?> c, ProtectionDomain pd, byte[] in) {
                 try {
                     if ("net/minecraft/world/level/levelgen/RandomSupport".equals(name)) return patch(in, "generateUniqueSeed", name);
-                    if ("net/minecraft/world/level/block/Block".equals(name)) return patch(in, "popResource", name);
+                    if ("net/minecraft/world/level/block/Block".equals(name)) return SYNC ? strongCaches(in, name) : patch(in, "popResource", name);
                     if ("net/minecraft/world/entity/item/ItemEntity".equals(name)) return patch(in, "<init>", name);
                     if ("net/minecraft/world/entity/Entity".equals(name)) return patch(in, "<init>", name);
                     // (simsurv, MCB_SURV_DET) every background / IO task runs on the thread that submits it (DetRandHook.exec)
@@ -27,6 +27,10 @@ public class DetRandAgent {
                     // (simsurv, MCB_SURV_DET) region files without DSYNC: chunk saving now runs on the server thread, and every
                     // synchronous write cost a disk flush there (durability only; nothing in the game reads it)
                     if (SYNC && "net/minecraft/server/MinecraftServer".equals(name)) return noSyncWrites(in);
+                    // (simsurv, MCB_SURV_DET) interners / caches with weak or soft references -> strong (see strongCaches)
+                    if (SYNC && STRONG.contains(name) && !ORDERED.contains(name)) return strongCaches(in, name);
+                    // (simsurv DET diagnostics) MCB_DET_HTRACE=owner#method,...: identity hashes each traced call asked for
+                    if (!HTRACE.isEmpty() && htraceSet(name) != null) return htrace(in, name);
                     // (simsurv, MCB_SURV_DET) thread-local randoms: the world spawn search's start offset, Level.randValue
                     if (SYNC && ("net/minecraft/server/level/PlayerSpawnFinder".equals(name) || "net/minecraft/world/level/Level".equals(name))) return patch(in, "<init>", name);
                 } catch (Throwable t) { t.printStackTrace(); }
@@ -53,7 +57,7 @@ public class DetRandAgent {
      *  chunksToUpdateFutures (the order chunk futures, hence world generation steps, are scheduled), ServerLevel's
      *  navigatingMobs, ServerChunkCache's chunkHoldersToBroadcast; mob AI: Brain's memories / activities, GateBehavior. */
     static final java.util.Set<String> ORDERED = new java.util.HashSet<>(java.util.Arrays.asList(
-        (System.getenv().getOrDefault("MCB_SURV_DET_ORDERED", "") + ",net/minecraft/server/level/DistanceManager,net/minecraft/server/level/ServerLevel,net/minecraft/server/level/ServerChunkCache,net/minecraft/world/entity/ai/Brain,net/minecraft/world/entity/ai/behavior/GateBehavior").split(",")));
+        (System.getenv().getOrDefault("MCB_SURV_DET_ORDERED", "") + ",net/minecraft/server/level/DistanceManager,net/minecraft/server/level/ServerLevel,net/minecraft/server/level/ServerChunkCache,net/minecraft/world/entity/ai/Brain,net/minecraft/world/entity/ai/behavior/GateBehavior,net/minecraft/world/entity/ai/village/poi/PoiSection").split(",")));
     static final java.util.Map<String, String> SWAP = java.util.Map.of(
         "java/util/HashMap", "java/util/LinkedHashMap", "java/util/HashSet", "java/util/LinkedHashSet",
         "it/unimi/dsi/fastutil/objects/ReferenceOpenHashSet", "it/unimi/dsi/fastutil/objects/ReferenceLinkedOpenHashSet",
@@ -74,6 +78,56 @@ public class DetRandAgent {
                 else cb.with(e);
             }));
         System.err.println("detrand: " + cls + " hash collections insertion-ordered (" + n[0] + ")");
+        return out;
+    }
+    /** ResourceKey interns its keys in a weak-valued map and has no hashCode of its own: a key the GC collected comes back
+     *  as a new object with a new identity hash, so how many identity hashes the server thread asks for (and every
+     *  hash-ordered collection after that) depended on when the GC ran. The same for TagKey's weak interner, the soft
+     *  EncoderCache and Block's weak-keyed shape cache. Made strong (all bounded: registry keys, tags, maximumSize). */
+    static final java.util.Set<String> STRONG = java.util.Set.of("net/minecraft/resources/ResourceKey", "net/minecraft/tags/TagKey",
+        "net/minecraft/util/EncoderCache", "net/minecraft/world/level/block/Block");
+    static byte[] strongCaches(byte[] in, String cls) {
+        if (cls.endsWith("/Block")) in = patch(in, "popResource", cls);  // Block also has the DETRAND drop patch
+        ClassFile cf = ClassFile.of();
+        int[] n = {0};
+        byte[] out = cf.transformClass(cf.parse(in), ClassTransform.transformingMethodBodies(m -> true, (cb, e) -> {
+            if (e instanceof InvokeInstruction ii && (ii.owner().asInternalName().endsWith("/MapMaker") || ii.owner().asInternalName().endsWith("/CacheBuilder"))
+                && (ii.name().equalsString("weakValues") || ii.name().equalsString("weakKeys") || ii.name().equalsString("softValues"))) n[0]++;  // receiver stays on the stack as the result
+            else if (e instanceof InvokeInstruction ii && ii.owner().asInternalName().endsWith("/Interners") && ii.name().equalsString("newWeakInterner")) { cb.invokestatic(ii.owner().asSymbol(), "newStrongInterner", ii.typeSymbol()); n[0]++; }
+            else cb.with(e);
+        }));
+        System.err.println("detrand: " + cls + " weak/soft caches made strong (" + n[0] + ")");
+        return out;
+    }
+    static final java.util.Map<String, java.util.Set<String>> HTRACE = new java.util.HashMap<>();
+    static {
+        String v = System.getenv("MCB_DET_HTRACE");
+        if (v != null) for (String e : v.split(",")) { String[] p = e.trim().split("#"); if (p.length == 2) HTRACE.computeIfAbsent(p[0].replace('.', '/'), k -> new java.util.HashSet<>()).add(p[1]); }
+    }
+    static java.util.Set<String> htraceSet(String cls) {
+        java.util.Set<String> s = HTRACE.get(cls);
+        if (s != null) return s;
+        for (var e : HTRACE.entrySet()) if (e.getKey().endsWith("*") && cls.startsWith(e.getKey().substring(0, e.getKey().length() - 1))) return e.getValue();
+        return null;
+    }
+    static byte[] htrace(byte[] in, String cls) {
+        ClassFile cf = ClassFile.of();
+        java.util.Set<String> ms = htraceSet(cls);
+        int[] n = {0};
+        byte[] out = cf.transformClass(cf.parse(in), (clb, ce) -> {
+            if (ce instanceof MethodModel mm && (ms.contains(mm.methodName().stringValue()) || ms.contains("*")) && mm.code().isPresent() && !mm.methodName().stringValue().startsWith("<")) {
+                String label = cls.substring(cls.lastIndexOf('/') + 1) + "." + mm.methodName().stringValue();
+                n[0]++;
+                clb.transformMethod(mm, MethodTransform.transformingCode(new CodeTransform() {
+                    @Override public void atStart(CodeBuilder cb) { cb.invokestatic(HOOK, "hEnter", MethodTypeDesc.of(ConstantDescs.CD_void)); }
+                    @Override public void accept(CodeBuilder cb, CodeElement e) {
+                        if (e instanceof ReturnInstruction) { cb.ldc(label); cb.invokestatic(HOOK, "hExit", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String)); }
+                        cb.with(e);
+                    }
+                }));
+            } else clb.with(ce);
+        });
+        System.err.println("detrand: htrace " + cls + " (" + n[0] + " methods)");
         return out;
     }
     static byte[] noSyncWrites(byte[] in) {

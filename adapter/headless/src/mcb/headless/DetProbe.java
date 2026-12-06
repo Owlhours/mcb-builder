@@ -102,7 +102,8 @@ public final class DetProbe {
                 h = h * 31 + Double.hashCode(e.getX()) * 7 + Double.hashCode(e.getY()) * 13 + Double.hashCode(e.getZ()) + seed(e.getRandom());
                 if (i == 0) types.append(' ').append(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath());
             }
-            settle.println(i + " " + seed(lv.getRandom()) + " " + randValueF.getInt(lv) + " " + n + " " + Long.toHexString(h) + " idhash " + System.identityHashCode(new Object()) + types);
+            java.lang.reflect.Field uq = Class.forName("net.minecraft.world.level.levelgen.RandomSupport").getDeclaredField("SEED_UNIQUIFIER"); uq.setAccessible(true);
+            settle.println(i + " " + seed(lv.getRandom()) + " " + randValueF.getInt(lv) + " " + n + " " + Long.toHexString(h) + " idhash " + System.identityHashCode(new Object()) + " uniq " + ((AtomicLong) uq.get(null)).get() + types);
             if (i <= 12) for (var e : lv.getAllEntities())
                 settle.println("  e " + i + " " + e.getId() + " " + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath()
                     + String.format(" %.5f %.5f %.5f ", e.getX(), e.getY(), e.getZ()) + seed(e.getRandom()) + " " + e.getUUID());

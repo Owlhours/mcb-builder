@@ -36,5 +36,44 @@ public final class DetRandHook {
      *  a random seeded from a counter, the same in every run. */
     static long fixedSeed = 0x6A09E667F3BCC908L;
     public static RandomSource fixedRandom() { fixedSeed = fixedSeed * 6364136223846793005L + 1442695040888963407L; return RandomSource.create(fixedSeed); }
+    // ---- (simsurv DET diagnostics) identity hashes asked for per traced call (MCB_DET_HTRACE), from the native
+    // xorshift state of the thread (found as in mcb.env.DetHash)
+    static sun.misc.Unsafe U; static long hbase = -1; static Thread howner;
+    static final int[][] hstack = new int[4096][]; static int hdepth;
+    static int[] hstate() {
+        if (hbase == -1) {
+            try {
+                java.lang.reflect.Field uf = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); uf.setAccessible(true); U = (sun.misc.Unsafe) uf.get(null);
+                long eetop = U.getLong(Thread.currentThread(), U.objectFieldOffset(Thread.class.getDeclaredField("eetop")));
+                int n = 4096; int[] b = new int[n], a = new int[n];
+                for (int i = 0; i < n; i++) b[i] = U.getInt(eetop + 4L * i);
+                int h = System.identityHashCode(new Object());
+                for (int i = 0; i < n; i++) a[i] = U.getInt(eetop + 4L * i);
+                for (int k = 0; k + 3 < n; k++) if (a[k + 1] == b[k + 2] && a[k + 2] == b[k + 3] && a[k + 3] == b[k] && a[k] != b[k] && (a[k] & 0x7FFFFFFF) == h) hbase = eetop + 4L * k;
+                howner = Thread.currentThread();
+            } catch (Throwable t) { hbase = -2; }
+        }
+        if (hbase < 0 || Thread.currentThread() != howner) return null;
+        return new int[] { U.getInt(hbase), U.getInt(hbase + 4), U.getInt(hbase + 8), U.getInt(hbase + 12) };
+    }
+    /** xorshift steps from state a (W,X,Y,Z) to state b; -1 if not within 1e6. */
+    static int hsteps(int[] a, int[] b) {
+        int w = a[0], x = a[1], y = a[2], z = a[3];
+        for (int i = 0; i <= 1000000; i++) {
+            if (w == b[0] && x == b[1] && y == b[2] && z == b[3]) return i;
+            int t = x; t ^= (t << 11); x = y; y = z; z = w; int v = w; v = (v ^ (v >>> 19)) ^ (t ^ (t >>> 8)); w = v;
+        }
+        return -1;
+    }
+    static java.io.PrintStream HOUT;
+    public static void hEnter() { int[] s = hstate(); if (s != null && hdepth < hstack.length) hstack[hdepth] = s; hdepth++; }
+    public static void hExit(String label) {
+        hdepth--;
+        int[] s = hstate();
+        if (s == null || hdepth < 0 || hdepth >= hstack.length || hstack[hdepth] == null) return;
+        int st = hsteps(hstack[hdepth], s);
+        if (HOUT == null) HOUT = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true);
+        HOUT.println("htrace " + hdepth + " " + label + " " + st);
+    }
     public static void reset(long seed) { R.setSeed(seed); draws = 0; entitySeed = seed; }
 }
