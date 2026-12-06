@@ -498,7 +498,7 @@ abstract class Supplies extends Scaffolds {
     long boundRuns, boundTicks, boundFreed, lastBound = -1000000, boundTotal = -1;
     /** MCB_BOUND_IDLE (with BOUND): only pieces that serve no cell still to be built (none within BOUND_IDLE_D across and
      *  8 below to 2 above) are taken down - the others are the ones the next cells need. */
-    static final boolean BOUND_IDLE = System.getenv("MCB_BOUND_IDLE") != null;
+    static final boolean BOUND_IDLE = Sw.env("MCB_BOUND_IDLE") != null;
     static final int BOUND_IDLE_D = Integer.parseInt(System.getenv().getOrDefault("MCB_BOUND_IDLE_D", "4"));
     boolean idlePiece(int x, int y, int z) {
         for (int yy = Math.max(g.oy, y - 8); yy <= Math.min(g.oy + g.sy - 1, y + 2); yy++)

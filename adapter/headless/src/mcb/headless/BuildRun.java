@@ -76,7 +76,11 @@ public final class BuildRun {
         // every build uses the same site; it is wiped clean after each run
         int[] sxz = siteXZ(); int ox = sxz[0], oz = sxz[1];
         long ta = System.currentTimeMillis();
-        Site site = new Site(target, ox, Depot.groundTop(env, ox, oz), oz);
+        // (hugefix: MCB_QUARRY) a capped depot (finite supply) digs ground for loose blocks: dirt first, wider ground margin
+        int qm = mcb.bot.Sw.env("MCB_QUARRY") != null && looseSupply >= 0 ? Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MARGIN", "20")) : 0;
+        Site.QUARRY_DIRT = qm > 0;
+        Site site;
+        try { site = new Site(target, ox, Depot.groundTop(env, ox, oz), oz); } finally { Site.QUARRY_DIRT = false; }
         long tb = System.currentTimeMillis();
         if (!Depot.fitsWorld(env, site)) { out.status = "too tall for the world"; out.judge = Judge.judge(target, new char[target.ids.length]); return out; }
         int scaffoldCount = (int) Math.min(64L * 54 * 20, 64 * 27 + target.blocks * 3 + 64L * target.sy * 2);
@@ -85,8 +89,8 @@ public final class BuildRun {
         if (scaffoldingSupply >= 0) towerCount = scaffoldingSupply;
         Depot.setUp(env, site, scaffoldCount, towerCount);
         int depotDepth0 = Site.ROW_GAP + site.depotRows * Site.ROW_PITCH + 2;
-        int marginX0 = Math.max(Math.max(6, site.depotCols * 2 - target.sx + 4), System.getenv("MCB_QUARRY") == null ? 0 : Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MARGIN", "20")));
-        env.pinSite(ox - marginX0, oz - depotDepth0, ox + target.sx + marginX0, oz + target.sz + Math.max(6, marginX0), ox, oz - 2);
+        int marginX0 = Math.max(Math.max(6, site.depotCols * 2 - target.sx + 4), qm);
+        env.pinSite(ox - marginX0, oz - depotDepth0, ox + target.sx + marginX0, oz + target.sz + Math.max(6, qm), ox, oz - 2);
         long tc = System.currentTimeMillis();
         // MCB_SEED=k: the bot starts k blocks further along the front of the build. Nothing else changes, but the
         // whole run takes another course: the way to measure how much of a verdict is the build and how much is chance.
@@ -101,8 +105,7 @@ public final class BuildRun {
         client.clearChanges();
         int depotDepth = Site.ROW_GAP + site.depotRows * Site.ROW_PITCH + 2;
         int marginX = Math.max(6, site.depotCols * 2 - target.sx + 4);
-        // (hugefix: MCB_QUARRY) a wider margin of ground round the build to dig loose blocks from
-        int qm = System.getenv("MCB_QUARRY") == null ? 0 : Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MARGIN", "20"));
+        // (hugefix: MCB_QUARRY) a wider margin of ground round the build to dig loose blocks from (qm above)
         marginX = Math.max(marginX, qm);
         int ground = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
         int top = Math.min(8, env.level.getMaxY() - (site.oy + target.sy));

@@ -9,6 +9,7 @@ import java.util.Map;
  * passes on large builds. The scaffold experiment (2026-12-03) adds ANYFACE, ANYNEAR, FASTTOWER, WINGS and STILT;
  * ANYLAST and RECYCLE stay off.
  * The climb experiment (2026-12-03) adds ROPESTAY, SAFEUNDO, CLIMBSWEEP and MINEFIX; ROPESEAL and COLREUSE stay off.
+ * int2 (2026-12-06) adds the deaths fixes (client only) and the hugefix supply upkeep (finite supply only).
  */
 public final class Sw {
     private Sw() { }
@@ -30,7 +31,18 @@ public final class Sw {
         // microint 2026-12-04 (/work/REPORT.md): client-only fall guard for hanging walkway pieces
         Map.entry("MCB_HANGGUARD", "1"),
         // owner 2026-12-04: gap jumps on by default (gaps worker: client env x0.958 ticks, fewer deaths; depot neutral)
-        Map.entry("MCB_GAP", "1"));
+        Map.entry("MCB_GAP", "1"),
+        // deaths experiment 2026-12-05 (int2 /work/REPORT.md): client-only fall fixes, the worker's fl2 arm. They act only
+        // where falls hurt (client sites); MCB_CATCH (scaffolding fall catch) stays off: its fall pattern is what
+        // anticheats look for
+        Map.entry("MCB_SAFEPUSH", "1"), Map.entry("MCB_EDGEGUARD", "1"), Map.entry("MCB_NARROWGUARD", "1"),
+        Map.entry("MCB_HANGBREAK", "1"), Map.entry("MCB_STEPSAFE", "1"), Map.entry("MCB_FOOTFIX", "1"),
+        Map.entry("MCB_LEANFIX", "1"),
+        // hugefix experiment 2026-12-05 (int2 /work/REPORT.md): supply upkeep. Each acts only with a finite supply
+        // (Supplies.finiteSupply: client sites, the capped depot), so the singleplayer depot is unchanged. ROPEROOF,
+        // FALLGUARD, FUTILE, STARVE and the pillar worker's MCB_CLIMBH stay off (CLIMBH: the owner's call)
+        Map.entry("MCB_BOUND", "1"), Map.entry("MCB_BOUND_IDLE", "1"), Map.entry("MCB_DROPWATCH", "1"),
+        Map.entry("MCB_QUARRY", "1"), Map.entry("MCB_UNDOPICK", "1"));
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
