@@ -435,11 +435,18 @@ abstract class Moves extends BuildState {
     static final String NAVPROBE = System.getenv("MCB_NAVPROBE");
     long probeTick = -1;
 
+    /** CLIMBH_SCOPE (MCB_CLIMBH_SCOPE, on; int2): the CLIMBH estimate (Nav.CLIMB_H) only with a finite supply and where
+     *  falls do not hurt - the capped depot, where it was measured to help (int2 REPORT.md: capped realbench5/shap20
+     *  x0.72-0.82 ticks, huge set less missing). On client sites it lost builds (runs that stopped early, one death) and
+     *  on the plentiful depot it was neutral, so there the search is as before. MCB_CLIMBH_SCOPE=off: everywhere. */
+    static final boolean CLIMB_H_SCOPE = Sw.env("MCB_CLIMBH_SCOPE") != null;
+    int climbHNow() { return CLIMB_H_SCOPE && (rules.fallDamage || !finiteSupply()) ? 0 : Nav.CLIMB_H; }
+
     boolean search(int x, int y, int z, int maxExpand) {
         if (!c.onGround()) settle();   // (in the air, or sliding down a ladder: wait until standing)
         nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
         nav.towersOn = haveTower && !towersOff && !noScaffoldNav;
-        nav.climbH = cleaning && !Nav.CLIMB_H_CLEAN ? 0 : Nav.CLIMB_H;
+        nav.climbH = cleaning && !Nav.CLIMB_H_CLEAN ? 0 : climbHNow();
         // in the last rounds of the clean-up (what is left then is what kept coming back) a new tall column is the
         // last thing wanted - it has to be taken down again, and from the far side of a wall that starts the whole
         // thing over: rather break through and mend that later
@@ -772,7 +779,7 @@ abstract class Moves extends BuildState {
         if (!c.onGround()) settle();
         nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
         nav.towersOn = haveTower && !towersOff && !noScaffoldNav;
-        nav.climbH = cleaning && !Nav.CLIMB_H_CLEAN ? 0 : Nav.CLIMB_H;
+        nav.climbH = cleaning && !Nav.CLIMB_H_CLEAN ? 0 : climbHNow();
         // The key: the plan, the start cell and the rules. The world must be the same too, and there is no cheap
         // test of that here; it holds because a plan only changes the world in thought and puts every block back
         // before it asks for a route, a new plan is a new key (plans), and the one thing that really changes the

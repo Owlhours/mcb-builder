@@ -39,9 +39,11 @@ public final class Sw {
         Map.entry("MCB_LEANFIX", "1"),
         // hugefix experiment 2026-12-05 (int2 /work/REPORT.md): supply upkeep. Each acts only with a finite supply
         // (Supplies.finiteSupply: client sites, the capped depot), so the singleplayer depot is unchanged. ROPEROOF,
-        // FALLGUARD, FUTILE, STARVE and the pillar worker's MCB_CLIMBH stay off (CLIMBH: the owner's call)
+        // FALLGUARD, FUTILE and STARVE stay off. The pillar worker's MCB_CLIMBH=12 is on, scoped by MCB_CLIMBH_SCOPE to a
+        // finite supply without fall damage (the capped depot: helped there; lost builds on client sites)
         Map.entry("MCB_BOUND", "1"), Map.entry("MCB_BOUND_IDLE", "1"), Map.entry("MCB_DROPWATCH", "1"),
         Map.entry("MCB_QUARRY", "1"), Map.entry("MCB_UNDOPICK", "1"),
+        Map.entry("MCB_CLIMBH", "12"), Map.entry("MCB_CLIMBH_SCOPE", "1"),
         // int2 2026-12-06 (client only): a clean-up break refused for fall damage marks that stand bad; the quarry walks
         // its planned way instead of heading straight for the cell (a fall to death)
         Map.entry("MCB_TOPBAD", "1"),
