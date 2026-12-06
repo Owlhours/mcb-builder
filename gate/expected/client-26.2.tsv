@@ -9,9 +9,9 @@ furniture	PASS	done	63	262	62	0	0	0	0	0	0	0	1	0	0	0	false	916475f4404e4a78
 gable	PASS	done	208	1117	216	2	0	0	0	0	8	0	1	0	0	0	false	a3f1ca9813634c69
 garden	PASS	done	160	340	160	0	0	0	0	0	0	0	1	0	0	0	false	7afe423dc00fa1f7
 gravity	PASS	done	77	203	77	0	0	0	0	0	0	0	1	0	0	0	false	6ac85c33c1e68862
-hill	PASS	done	2591	6658	2598	2	0	0	0	0	7	0	2	0	0	0	false	f4070f32440cb9f6
+hill	PASS	done	2591	6659	2598	2	0	0	0	0	7	0	2	0	0	0	false	30f3e92640564660
 hut	PASS	done	171	455	170	0	0	0	0	0	0	0	1	0	0	0	false	3a3848dc79874839
-irondoor	PASS	done	29	315	27	0	0	0	0	0	0	0	3	0	0	0	false	96e111f53207508
+irondoor	PASS	done	29	316	27	0	0	0	0	0	0	0	3	0	0	0	false	911856f4cb09c620
 keep	PASS	done	1981	6656	2010	14	0	0	0	0	30	0	2	0	0	0	false	b2f131f313a18065
 logs	PASS	done	49	624	63	12	0	0	0	0	14	0	1	0	0	0	false	79a42df5be8486f5
 longwall	PASS	done	66	247	66	0	0	0	0	0	0	0	1	0	0	0	false	5980a5b913a1b38c
@@ -23,10 +23,10 @@ platform	PASS	done	56	388	63	1	0	0	0	0	7	0	1	0	0	0	false	6d40a176c9257218
 pyramid	PASS	done	286	713	286	0	0	0	0	0	0	0	1	0	0	0	false	ccbac6d1a72e1c57
 rubble	PASS	done	174	972	180	4	0	0	0	0	6	0	1	0	0	0	false	38c35c839286dafb
 slabs	PASS	done	140	2115	222	44	0	0	0	0	55	0	1	0	0	0	false	4672330785e62fb4
-spire	PASS	done	560	6710	680	72	0	0	0	0	118	0	3	0	6	0	false	cabaa413eac6ed8a
+spire	PASS	done	560	7497	711	99	0	0	0	0	150	0	3	0	7	0	false	a7c753f30e616ba7
 stairs	PASS	done	168	1273	182	10	0	0	0	0	14	0	1	0	0	0	false	6254c542d90c106
 tower	PASS	done	235	1401	263	16	0	0	0	0	28	0	2	0	2	0	false	de4bf7ad1da206e2
 trapdoors	PASS	done	52	1241	77	20	0	0	0	0	25	0	1	0	0	0	false	7d9ce37766edbd3b
 village	PASS	done	1172	8947	1274	64	0	0	0	0	106	0	2	0	4	0	false	dff1c60466482f9
-webs	PASS	done	94	373	94	0	0	0	0	0	0	0	2	0	0	0	false	73250d02f93d29c6
+webs	PASS	done	94	374	94	0	0	0	0	0	0	0	2	0	0	0	false	73ac0f40e77bb08a
 wet	PASS	done	28	98	28	0	0	0	0	0	0	0	1	0	0	0	false	e6c1dad139976454
