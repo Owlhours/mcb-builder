@@ -111,6 +111,9 @@ public final class BuildRun {
         int top = Math.min(8, env.level.getMaxY() - (site.oy + target.sy));
         Grid grid = new Grid(ox, site.oy, oz, target.sx, target.sy, target.sz, target.ids, marginX, depotDepth, Math.max(6, qm), top, ground);
         long tSetup = System.currentTimeMillis() - t0;
+        // MCB_REPLAY: the trace writer watches the client and the planner from here on (nothing else changes)
+        TraceWriter tw = null;
+        if (TraceWriter.ON) { tw = new TraceWriter(env, client, site, target, grid); client.tap = tw; mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
         Builder b = new Builder(client, grid, site, oracle);
         current = b;
         b.maxTicks = tickLimit;
@@ -136,10 +139,16 @@ public final class BuildRun {
         // (scaffold experiment) ticks per activity and the new behaviours' counters, for the row's last column
         { StringBuilder sb = new StringBuilder(); for (var e : b.tickUse.entrySet()) sb.append(e.getKey().replace(' ', '_').replace(':', '_')).append(':').append(e.getValue()).append(','); sb.append(b.scafCounters()); lastActs = sb.toString(); }
         out.navStats += " busy[" + env.busyReport() + "] ticks full/idle=" + env.fullTicks + "/" + env.idleTicks + " hopperSkip/scans=" + env.hopperSkipTicks + "/" + env.hopperScans + " loadedChunks=" + env.level.getChunkSource().getLoadedChunksCount() + " entities=" + com.google.common.collect.Iterables.size(env.level.getAllEntities());
-        for (int i = 0; i < 5; i++) env.tickServer();
+        if (tw != null) try { tw.botDone(b, out); } catch (Throwable e) { tw = tw.drop("botDone", e); }
+        for (int i = 0; i < 5; i++) { env.tickServer(); if (tw != null) try { tw.settleTick(); } catch (Throwable e) { tw = tw.drop("settleTick", e); } }
         char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(env.level);
         out.judge = Judge.judge(target, snap, surv);
+        if (tw != null) try { tw.judged(out.judge, snap, surv); } catch (Throwable e) { tw = tw.drop("judged", e); }
+        if (tw != null) {
+            if (TraceWriter.deferWrite) TraceWriter.pending = tw;
+            else try { tw.write(null, null, new java.util.HashMap<>(java.util.Map.of("runner", "BuildRun"))); } catch (Throwable e) { TraceWriter.failed("trace not written", e); }
+        }
         out.decoration = Judge.decoration(target, snap, surv);
         if (verbose) System.out.println("PACKETS " + client.packetStats + " tracked=" + env.level.getChunkSource().chunkMap.isChunkTracked(client.player, (ox + 4) >> 4, 0));
         if (verbose) {

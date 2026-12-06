@@ -184,6 +184,9 @@ public final class ClientRun {
             client.player.kill(env.level);
         };
         mcb.bot.Body.hurtWhy = () -> { var ds = client.player.getLastDamageSource(); return ds == null ? "?" : ds.getMsgId(); };
+        // MCB_REPLAY: traced from the main planner's start (after the survey); not with a scripted death (killAtPlaced)
+        TraceWriter tw = null;
+        if (TraceWriter.ON && killAtPlaced < 0) { tw = new TraceWriter(env, client, site, target, grid); client.tap = tw; mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
         Builder b = build(client, grid, site, client, out, cur);
         long ticks0 = 0, placed0 = 0, broken0 = 0, trips0 = 0;
         client.afterTick = null;
@@ -269,8 +272,16 @@ public final class ClientRun {
         { StringBuilder sb = new StringBuilder(); for (var e : b.tickUse.entrySet()) sb.append(e.getKey().replace(' ', '_').replace(':', '_')).append(':').append(e.getValue()).append(','); sb.append(b.scafCounters()); if (b.hurtLog.length() > 0) sb.append("hurtlog:").append(b.hurtLog); if (b.pauseLog.length() > 0) sb.append(" pauselog:").append(b.pauseLog); BuildRun.lastActs = sb.toString(); }
         out.refusedBreaks = b.refusedBreaks; out.fallBreaksRefused = b.fallBreaksRefused; out.died = b.died;
         out.trace = client.trace;
-        for (int i = 0; i < 5; i++) env.tickServer();
-        out.judge = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(env.level)), new mcb.mc.GameSurvival(env.level));
+        if (tw != null) try { tw.botDone(b, null); } catch (Throwable e) { tw = tw.drop("botDone", e); }
+        for (int i = 0; i < 5; i++) { env.tickServer(); if (tw != null) try { tw.settleTick(); } catch (Throwable e) { tw = tw.drop("settleTick", e); } }
+        char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));
+        mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(env.level);
+        out.judge = Judge.judge(target, snap, surv);
+        if (tw != null) try { tw.judged(out.judge, snap, surv); } catch (Throwable e) { tw = tw.drop("judged", e); }
+        if (tw != null) {
+            if (TraceWriter.deferWrite) TraceWriter.pending = tw;
+            else try { tw.write(null, null, new java.util.HashMap<>(java.util.Map.of("runner", "ClientRun"))); } catch (Throwable e) { TraceWriter.failed("trace not written", e); }
+        }
         env.server.getPlayerList().remove(client.player);
         env.wipe(grid.x0, oy, grid.z0, grid.x0 + grid.nx - 1, oy + grid.ny, grid.z0 + grid.nz - 1);
         for (int i = 0; i < 3; i++) env.tickServer();

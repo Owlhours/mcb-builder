@@ -654,11 +654,14 @@ abstract class Supplies extends Scaffolds {
 
     void restock(int fromLayer) {
         restocking = true;
+        if (Trace.sink != null) Trace.sink.event(ticks, "restock_start", Trace.NO, 0, 0, "carried temp " + count(scaffoldItem) + "/" + count(towerItem) + (mustFetch != mcb.build.ItemInfo.NONE ? ", for " + mcb.build.ItemInfo.name(mustFetch) : ""));
         try {
             restock0(fromLayer);
         } finally {
             restocking = false;
         }
+        if (Trace.sink != null) Trace.sink.event(ticks, "restock_end", Trace.NO, 0, 0, "carried temp " + count(scaffoldItem) + "/" + count(towerItem) + (stranded ? ", stranded" : ""));
+        if (Trace.sink != null && count(scaffoldItem) == 0) Trace.sink.event(ticks, "out_of_temp", Trace.NO, 0, 0, "no loose blocks after restock");
         starveCheck();
         quarryCheck();
         dropWatch();

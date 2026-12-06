@@ -52,6 +52,7 @@ public class Body {
         if (hp < lastHealth && lastHealth >= 0) { hurts++; Gap.hpLost += lastHealth - hp; if (hurtAt == null) hurtAt = String.format("%.1f,%.1f,%.1f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz); }
         if (hp < lastHealth && lastHealth >= 0) hpLost += lastHealth - hp;
         float hpBefore = lastHealth;
+        if (hp < hpBefore && hpBefore >= 0 && Trace.sink != null) Trace.sink.event(ticks, "hurt", Trace.NO, 0, 0, String.format(java.util.Locale.ROOT, "%.1f -> %.1f", hpBefore, hp));
         lastHealth = hp;
         descentStats();
         trackFall();
@@ -62,7 +63,7 @@ public class Body {
             System.out.println(String.format(java.util.Locale.ROOT, "TICK t%d %.2f,%.2f,%.2f v=%.2f,%.2f,%.2f gr=%s sn=%s hp=%.0f %s in=%s under=%s note=%s", ticks, c.x() - g.ox, c.y() - g.oy, c.z() - g.oz,
                 c.velocity().x, c.velocity().y, c.velocity().z, c.onGround(), c.sneaking(), hp, fallTag() + "/" + moveTag(), StateInfo.name(g.get(fx, fy + 1, fz)).replaceAll("\\[.*", ""), StateInfo.name(g.get(fx, fy, fz)), lastNote));
         }
-        if (c.dead()) { died = true; Gap.deaths++; throw new OutOfTime(); }
+        if (c.dead()) { died = true; Gap.deaths++; if (Trace.sink != null) Trace.sink.event(ticks, "death", cx(), cy(), cz(), "health " + hp); throw new OutOfTime(); }
         sync();
     }
 
@@ -102,6 +103,7 @@ public class Body {
         else if (!Double.isNaN(airPeak)) {
             double f = airPeak - y;
             if (FALLLOG && f >= 3) System.out.println(String.format("FALL t%d %.2f from %.2f to %.2f at %d,%d hp=%.1f landOn=%s", ticks, f, airPeak - g.oy, y - g.oy, fx - g.ox, fz - g.oz, c.health(), StateInfo.name(g.get(fx, fy - 1, fz))));
+            if (f >= 2 && Trace.sink != null) Trace.sink.event(ticks, "fall", fx, fy, fz, String.format(java.util.Locale.ROOT, "%.2f blocks", f));
             if (f >= 2) { falls2++; fall2Dist += f; if (f > fallMax) fallMax = f; bouncePeak = airPeak; bounceAt = ticks; bounceTag = fallTag(); fallsBy.merge(bounceTag, 1L, Long::sum); } else if (f >= 1) fallsSmall++;
             airPeak = Double.NaN;
         }

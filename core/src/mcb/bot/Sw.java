@@ -44,6 +44,9 @@ public final class Sw {
         Map.entry("MCB_BOUND", "1"), Map.entry("MCB_BOUND_IDLE", "1"), Map.entry("MCB_DROPWATCH", "1"),
         Map.entry("MCB_QUARRY", "1"), Map.entry("MCB_UNDOPICK", "1"));
 
+    /** (MCB_REPLAY) The names of the switches with a baked-in default. */
+    public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }
+
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
         String v = System.getenv(name);

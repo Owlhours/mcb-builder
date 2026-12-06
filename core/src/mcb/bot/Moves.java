@@ -1080,7 +1080,7 @@ abstract class Moves extends BuildState {
             noteMove(16);
             boolean ok;
             int[] rk = routeKind();
-            try { ok = travelImpl(); } finally { noteMove(-1); travelTicks += ticks - t0; travels++; if (rk != null) { routeK[rk[0]]++; routeKT[rk[0]] += ticks - t0; routeKP[rk[0]] += rk[1]; } }
+            try { ok = travelImpl(); if (Trace.sink != null) Trace.sink.pathEnd(ticks, ok); } finally { noteMove(-1); travelTicks += ticks - t0; travels++; if (rk != null) { routeK[rk[0]]++; routeKT[rk[0]] += ticks - t0; routeKP[rk[0]] += rk[1]; } }
             if (!ok && tStep >= 1 && tPath != null && tStep * 3 + 2 < tPath.length) {
                 // a step with a loose block (or through one, or breaking something) that did not work from here: not
                 // offered again, or the same route comes up for ever (walking steps see to that themselves)
@@ -1162,6 +1162,7 @@ abstract class Moves extends BuildState {
         for (int k = 1; k < n; k++) if (move[k] == Nav.GAP) { Gap.planned++; }
         if (GAP_PROBE && !nav.gapOn) gapProbe(path, move, n);
         tPath = path; tMove = move;
+        if (Trace.sink != null) Trace.sink.path(ticks, path, move, n);
         while (i < n) {
             byte m = move[i];
             tStep = i;
