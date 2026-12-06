@@ -32,5 +32,9 @@ public final class DetRandHook {
             } while (again[0] != 0);
         } finally { act.remove(r); }
     }
+    /** (simsurv, MCB_SURV_DET) In place of RandomSource.createThreadLocalInstance() (PlayerSpawnFinder, Level.<init>):
+     *  a random seeded from a counter, the same in every run. */
+    static long fixedSeed = 0x6A09E667F3BCC908L;
+    public static RandomSource fixedRandom() { fixedSeed = fixedSeed * 6364136223846793005L + 1442695040888963407L; return RandomSource.create(fixedSeed); }
     public static void reset(long seed) { R.setSeed(seed); draws = 0; entitySeed = seed; }
 }

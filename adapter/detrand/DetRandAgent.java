@@ -21,6 +21,10 @@ public class DetRandAgent {
                     if ("net/minecraft/world/entity/Entity".equals(name)) return patch(in, "<init>", name);
                     // (simsurv, MCB_SURV_DET) every background / IO task runs on the thread that submits it (DetRandHook.exec)
                     if (SYNC && "net/minecraft/TracingExecutor".equals(name)) return forNameSelf(patch(in, "", name));
+                    // (simsurv, MCB_SURV_DET) hash sets / maps iterated in identity-hash order -> insertion order
+                    if (SYNC && ORDERED.contains(name)) return ordered(in, name);
+                    // (simsurv, MCB_SURV_DET) thread-local randoms: the world spawn search's start offset, Level.randValue
+                    if (SYNC && ("net/minecraft/server/level/PlayerSpawnFinder".equals(name) || "net/minecraft/world/level/Level".equals(name))) return patch(in, "<init>", name);
                 } catch (Throwable t) { t.printStackTrace(); }
                 return null;
             }
@@ -35,9 +39,37 @@ public class DetRandAgent {
             m -> m.methodName().equalsString("forName"),
             (cb, e) -> {
                 if (e instanceof FieldInstruction fi && fi.opcode() == Opcode.GETFIELD && fi.name().equalsString("service")) n[0]++;
+                else if (SYNC && e instanceof InvokeInstruction ii && ii.name().equalsString("createThreadLocalInstance") && ii.typeSymbol().parameterCount() == 0) { cb.invokestatic(HOOK, "fixedRandom", MethodTypeDesc.of(RS)); n[0]++; }
                 else cb.with(e);
             }));
         System.err.println("detrand: net/minecraft/TracingExecutor.forName returns itself (" + n[0] + ")");
+        return out;
+    }
+    /** Classes whose identity-hashed collections are made insertion-ordered (MCB_SURV_DET): DistanceManager's
+     *  chunksToUpdateFutures (the order chunk futures, hence world generation steps, are scheduled), ServerLevel's
+     *  navigatingMobs, ServerChunkCache's chunkHoldersToBroadcast; mob AI: Brain's memories / activities, GateBehavior. */
+    static final java.util.Set<String> ORDERED = new java.util.HashSet<>(java.util.Arrays.asList(
+        (System.getenv().getOrDefault("MCB_SURV_DET_ORDERED", "") + ",net/minecraft/server/level/DistanceManager,net/minecraft/server/level/ServerLevel,net/minecraft/server/level/ServerChunkCache,net/minecraft/world/entity/ai/Brain,net/minecraft/world/entity/ai/behavior/GateBehavior").split(",")));
+    static final java.util.Map<String, String> SWAP = java.util.Map.of(
+        "java/util/HashMap", "java/util/LinkedHashMap", "java/util/HashSet", "java/util/LinkedHashSet",
+        "it/unimi/dsi/fastutil/objects/ReferenceOpenHashSet", "it/unimi/dsi/fastutil/objects/ReferenceLinkedOpenHashSet",
+        "it/unimi/dsi/fastutil/objects/ObjectOpenHashSet", "it/unimi/dsi/fastutil/objects/ObjectLinkedOpenHashSet");
+    static byte[] ordered(byte[] in, String cls) {
+        ClassFile cf = ClassFile.of();
+        int[] n = {0};
+        byte[] out = cf.transformClass(cf.parse(in), ClassTransform.transformingMethodBodies(
+            m -> true,
+            (cb, e) -> {
+                if (e instanceof NewObjectInstruction no && SWAP.containsKey(no.className().asInternalName())) { cb.new_(ClassDesc.ofInternalName(SWAP.get(no.className().asInternalName()))); n[0]++; }
+                else if (e instanceof InvokeInstruction ii && ii.opcode() == Opcode.INVOKESPECIAL && ii.name().equalsString("<init>") && SWAP.containsKey(ii.owner().asInternalName()))
+                    cb.invokespecial(ClassDesc.ofInternalName(SWAP.get(ii.owner().asInternalName())), "<init>", ii.typeSymbol());
+                else if (e instanceof InvokeInstruction ii && ii.opcode() == Opcode.INVOKESTATIC && ii.owner().asInternalName().equals("com/google/common/collect/Maps") && ii.name().equalsString("newHashMap") && ii.typeSymbol().parameterCount() == 0) {
+                    cb.invokestatic(ii.owner().asSymbol(), "newLinkedHashMap", MethodTypeDesc.of(ClassDesc.of("java.util.LinkedHashMap"))); n[0]++; }
+                else if (e instanceof InvokeInstruction ii && ii.opcode() == Opcode.INVOKESTATIC && ii.owner().asInternalName().equals("com/google/common/collect/Sets") && ii.name().equalsString("newHashSet") && ii.typeSymbol().parameterCount() == 0) {
+                    cb.invokestatic(ii.owner().asSymbol(), "newLinkedHashSet", MethodTypeDesc.of(ClassDesc.of("java.util.LinkedHashSet"))); n[0]++; }
+                else cb.with(e);
+            }));
+        System.err.println("detrand: " + cls + " hash collections insertion-ordered (" + n[0] + ")");
         return out;
     }
     static byte[] patch(byte[] in, String method, String cls) {
@@ -51,6 +83,7 @@ public class DetRandAgent {
                 else if (e instanceof FieldInstruction fi && fi.opcode() == Opcode.GETFIELD && fi.name().equalsString("random") && cls.endsWith("ItemEntity")) { cb.pop(); cb.invokestatic(HOOK, "rng", MethodTypeDesc.of(RS)); n[0]++; }
                 else if (e instanceof InvokeInstruction ii && cls.endsWith("/Entity") && ii.name().equalsString("create") && ii.owner().asInternalName().equals("net/minecraft/util/RandomSource") && ii.typeSymbol().parameterCount() == 0) { cb.invokestatic(HOOK, "entityRandom", MethodTypeDesc.of(RS)); n[0]++; }
                 else if (e instanceof InvokeInstruction ii && cls.endsWith("TracingExecutor") && ii.owner().asInternalName().equals("java/util/concurrent/ExecutorService") && ii.name().equalsString("execute")) { cb.invokestatic(HOOK, "exec", MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("java.util.concurrent.ExecutorService"), ClassDesc.of("java.lang.Runnable"))); n[0]++; }
+                else if (SYNC && e instanceof InvokeInstruction ii && ii.name().equalsString("createThreadLocalInstance") && ii.typeSymbol().parameterCount() == 0) { cb.invokestatic(HOOK, "fixedRandom", MethodTypeDesc.of(RS)); n[0]++; }
                 else cb.with(e);
             }));
         System.err.println("detrand: " + cls + "." + method + " patched (" + n[0] + ")");
