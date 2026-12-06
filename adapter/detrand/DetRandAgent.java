@@ -22,7 +22,10 @@ public class DetRandAgent {
                     // (simsurv, MCB_SURV_DET) every background / IO task runs on the thread that submits it (DetRandHook.exec)
                     if (SYNC && "net/minecraft/TracingExecutor".equals(name)) return forNameSelf(patch(in, "", name));
                     // (simsurv, MCB_SURV_DET) hash sets / maps iterated in identity-hash order -> insertion order
-                    if (SYNC && ORDERED.contains(name)) return ordered(in, name);
+                    if (SYNC && ORDERED.contains(name) && System.getenv("MCB_SURV_DET_NOORDER") == null) return ordered(in, name);
+                    // (simsurv, MCB_SURV_DET) region files without DSYNC: chunk saving now runs on the server thread, and every
+                    // synchronous write cost a disk flush there (durability only; nothing in the game reads it)
+                    if (SYNC && "net/minecraft/server/MinecraftServer".equals(name)) return noSyncWrites(in);
                     // (simsurv, MCB_SURV_DET) thread-local randoms: the world spawn search's start offset, Level.randValue
                     if (SYNC && ("net/minecraft/server/level/PlayerSpawnFinder".equals(name) || "net/minecraft/world/level/Level".equals(name))) return patch(in, "<init>", name);
                 } catch (Throwable t) { t.printStackTrace(); }
@@ -70,6 +73,18 @@ public class DetRandAgent {
                 else cb.with(e);
             }));
         System.err.println("detrand: " + cls + " hash collections insertion-ordered (" + n[0] + ")");
+        return out;
+    }
+    static byte[] noSyncWrites(byte[] in) {
+        ClassFile cf = ClassFile.of();
+        int[] n = {0};
+        byte[] out = cf.transformClass(cf.parse(in), ClassTransform.transformingMethodBodies(
+            m -> m.methodName().equalsString("forceSynchronousWrites"),
+            (cb, e) -> {
+                if (e instanceof ConstantInstruction ci && ci.opcode() == Opcode.ICONST_1) { cb.iconst_0(); n[0]++; }
+                else cb.with(e);
+            }));
+        System.err.println("detrand: net/minecraft/server/MinecraftServer.forceSynchronousWrites false (" + n[0] + ")");
         return out;
     }
     static byte[] patch(byte[] in, String method, String cls) {
