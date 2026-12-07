@@ -668,7 +668,7 @@ abstract class Supplies extends Scaffolds {
     // load again) and keeps the last load loose; in the field a cell whose kind the bot lacks but a box holds is served by
     // unpacking that box beside the bot (place, open, swap stacks, break, pick up: ~80-150 ticks measured) instead of a
     // round trip. Needs block drops on (the box must drop when broken; BuildRun turns them on with MCB_SHULKER).
-    static final int SHULKER_N = Integer.parseInt(System.getenv().getOrDefault("MCB_SHULKER", "0"));
+    static final int SHULKER_N = Sw.env("MCB_SHULKER") == null ? 0 : Integer.parseInt(Sw.env("MCB_SHULKER"));
     static final int BOX_R = Integer.parseInt(System.getenv().getOrDefault("MCB_BOX_R", "10"));
     public long boxPacks, boxUnpacks, boxFails, boxTicks, boxPackTicks, boxLost;
     boolean boxBusy;

@@ -76,7 +76,7 @@ public final class Depot {
     /** (huge round 2 / logistics) MCB_SHULKER=n empty shulker boxes, MCB_BOXTOOL=item[*n] tools for breaking them */
     public static void addBoxSupply(List<ItemStack> stacks) {
         // (huge round 2: MCB_SHULKER=n) n empty shulker boxes for the bot to pack loads into
-        for (int k = 0; k < Integer.parseInt(System.getenv().getOrDefault("MCB_SHULKER", "0")); k++) stacks.add(new ItemStack(net.minecraft.world.item.Items.SHULKER_BOX));
+        for (int k = 0; k < (mcb.bot.Sw.env("MCB_SHULKER") == null ? 0 : Integer.parseInt(mcb.bot.Sw.env("MCB_SHULKER"))); k++) stacks.add(new ItemStack(net.minecraft.world.item.Items.SHULKER_BOX));
         // (logistics: MCB_BOXTOOL=diamond_pickaxe etc.) one tool from the owner for breaking the boxes (a box breaks in 61
         // ticks by hand, 13 with a diamond pickaxe)
         String tool = System.getenv("MCB_BOXTOOL");
