@@ -277,7 +277,7 @@ public final class Builder extends Supplies {
         String old = enter("level");
         if (Trace.sink != null) Trace.sink.event(ticks, "level", Trace.NO, 0, 0, cells.size() + " dip cells, " + levelDeep + " columns too deep");
         try {
-            int done = 0;
+            int done = 0, trips = 0;
             for (int y = g.y0; y < g.oy && done < LEVEL_MAX && !c.dead(); y++) {
                 it.unimi.dsi.fastutil.ints.IntArrayList layer = new it.unimi.dsi.fastutil.ints.IntArrayList();
                 for (int k = 0; k < cells.size(); k++) if (g.yOf(cells.getInt(k)) == y) layer.add(cells.getInt(k));
@@ -301,7 +301,10 @@ public final class Builder extends Supplies {
                         if (it == scaffoldItem) continue;
                         if (count(it) - need.get(it) > 0) { state = f; break; }
                     }
-                    if (state < 0 && count(scaffoldItem) > LEVEL_KEEP && StateInfo.fullCube[scaffoldState] && !StateInfo.gravity[scaffoldState]) { state = scaffoldState; loose = true; }
+                    // (the reserve counts the containers too: a restock fetches loose blocks 64 and more at a time)
+                    boolean looseOk = StateInfo.fullCube[scaffoldState] && !StateInfo.gravity[scaffoldState] && count(scaffoldItem) + inDepot(scaffoldItem) > LEVEL_KEEP;
+                    if (state < 0 && looseOk && count(scaffoldItem) == 0 && trips < 3 && !stranded) { trips++; restock(g.oy); }
+                    if (state < 0 && looseOk && count(scaffoldItem) > 0) { state = scaffoldState; loose = true; }
                     if (state < 0) { if (Trace.sink != null) Trace.sink.event(ticks, "level_end", x, y, z, "no filler"); return; }
                     int r = attempt(x, y, z, state, spec(state), false);
                     if (r == PLACED) { done++; levelFilled++; if (loose) levelLoose++; else levelOwn++; }
