@@ -42,6 +42,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class BlockFacts {
     /** (survival) MCB_LAVAGUARD: lava is an obstacle with a one-cell margin (see Grid.stand16). */
     public static final boolean LAVA_GUARD = mcb.bot.Sw.env("MCB_LAVAGUARD") != null;
+    /** (survival3) MCB_TILL: see Builder.TILL. */
+    public static final boolean TILL = mcb.bot.Sw.env("MCB_TILL") != null;
     /** (survival) MCB_SNOWGUARD: powder snow is an obstacle (not walked into, not stood in). */
     public static final boolean SNOW_GUARD = mcb.bot.Sw.env("MCB_SNOWGUARD") != null;
     private BlockFacts() { }
@@ -187,6 +189,8 @@ public final class BlockFacts {
             Item it = b.asItem();
             if (b instanceof FlowerPotBlock) it = Items.FLOWER_POT;
             if (b == Blocks.WATER_CAULDRON || b == Blocks.LAVA_CAULDRON || b == Blocks.POWDER_SNOW_CAULDRON) it = Items.CAULDRON;
+            // (survival3) MCB_TILL: farmland is made from dirt with a hoe (its own item is not obtainable in survival)
+            if (TILL && b == Blocks.FARMLAND) it = Items.DIRT;
             StateInfo.item[i] = itemId(it);
             int cnt = 1;
             if (s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE) cnt = 2;

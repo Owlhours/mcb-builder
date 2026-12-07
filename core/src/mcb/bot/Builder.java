@@ -1869,6 +1869,11 @@ public final class Builder extends Supplies {
             a[i] = nm.equals("farmland"); b[i] = nm.equals("dirt") || nm.equals("grass_block") || nm.equals("dirt_path"); }
         tillT = a; tillW = b;
     }
+    static int tillDirtState = -1;
+    static int tillDirt() {
+        if (tillDirtState < 0) { tillDirtState = 0; for (int i = 1; i < StateInfo.block.length; i++) if (StateInfo.name(i).equals("minecraft:dirt") || StateInfo.name(i).equals("dirt")) { tillDirtState = i; break; } }
+        return tillDirtState;
+    }
     static boolean tillTarget(int t) { if (tillT == null) tillTables(); return tillT[t]; }
     static boolean tillable(int w) { if (tillT == null) tillTables(); return tillW[w]; }
     int hoeItem() { return tools != null && tools.length >= 4 && count(tools[3]) > 0 ? tools[3] : -1; }
@@ -2215,6 +2220,14 @@ public final class Builder extends Supplies {
         }
         // GATE_PLACE: an open fence gate goes in already facing the target's way (see the switch)
         boolean gateCell = GATE_PLACE && StateInfo.fenceGate[t] && !StateInfo.closedGate[t] && gateDir(t) >= 0 && !gateLoose.contains(i);
+        if (TILL && tillTarget(t) && hoeItem() >= 0) {
+            // (survival3) MCB_TILL: dirt first, then the hoe makes it farmland
+            int dirt = tillDirt();
+            if (dirt > 0 && g.cur[i] == 0) { int rd = attempt(x, y, z, dirt, spec(dirt), true); if (rd != PLACED) return rd; }
+            if (tillable(g.get(x, y, z)) && till(x, y, z)) return PLACED;
+            if (StateInfo.block[g.get(x, y, z)] == StateInfo.block[t]) return PLACED;
+            deferWhy = "till failed"; return DEFER;
+        }
         int r = attempt(x, y, z, t, sp, true);
         if (gateCell && r == DEFER) {
             // (from beside a gate against a wall only a spot off the middle of a block will do)
