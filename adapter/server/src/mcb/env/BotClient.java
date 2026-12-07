@@ -219,7 +219,7 @@ public final class BotClient implements mcb.game.Client {
     @Override public boolean attackEntity(int id) { pendingAttack = id; return true; }
     @Override public float attackStrength() { return player.getAttackStrengthScale(0.5f); }
     @Override public int[] durability(int slot) {
-        ItemStack st = slot < 36 ? player.getInventory().getItem(slot) : player.getItemBySlot(new EquipmentSlot[] {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD}[slot - 36]);
+        ItemStack st = slot == 40 ? player.getOffhandItem() : slot < 36 ? player.getInventory().getItem(slot) : player.getItemBySlot(new EquipmentSlot[] {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD}[slot - 36]);
         if (st.isEmpty() || !st.isDamageableItem()) return new int[] {0, 0};
         return new int[] {st.getDamageValue(), st.getMaxDamage()};
     }

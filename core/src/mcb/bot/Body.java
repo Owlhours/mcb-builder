@@ -157,13 +157,15 @@ public class Body {
     public long safetyPauses;
     private boolean safetyPaused;
     static final boolean SLIDE_SW = Sw.env("MCB_SLIDE") != null;
+    /** (survival3) MCB_SAFETY40: the client mod's fall pause at 4.0 (mcbc.Safety.FALL_PAUSE); default 3.9. */
+    static final double SAFETY_FALL = Sw.env("MCB_SAFETY40") != null ? 4.0 - 1e-6 - 1e-9 : 3.9;
     private boolean safetyWouldPause(double y) {
         if (CATCH && c.count(ItemInfo.SCAFFOLDING) > 0) return false;
         double fd = Double.isNaN(fallTop) ? 0 : Math.max(0, fallTop - y);   // (fallTop: the spell's highest point, reset in climbables/fluids)
         double[] land = catchLanding(c.x(), y, c.z(), (SLIDE_SW || CATCH) && c.sneaking());
         double drop = land == null || !Double.isNaN(land[4]) ? 0 : Math.max(0, y - land[0]);   // (null: a fluid below)
         pausePred = fd + drop;
-        return fd + drop > 3.9;
+        return fd + drop > SAFETY_FALL;
     }
 
     // ------------------------------------------------------------------ CATCH (deaths experiment, client only)

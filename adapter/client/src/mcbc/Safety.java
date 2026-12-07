@@ -16,6 +16,10 @@ import net.minecraft.world.phys.AABB;
 
 /** The checks made at the start of every tick of a run, before the bot gets its turn. Any hit stops the bot. */
 public final class Safety {
+    /** (survival3) MCB_SAFETY40: pause only for a predicted fall of 4.0+ blocks (26.2 fall damage is
+     *  floor(fall + 1e-6 - 3): 3.9-4.0 does no harm); default 3.9 as before. */
+    static final double FALL_PAUSE = mcb.bot.Sw.env("MCB_SAFETY40") != null ? 4.0 - 1e-6 - 1e-9 : 3.9;
+
     private Safety() { }
 
     public static final String CHAT = "chat open";
@@ -43,7 +47,7 @@ public final class Safety {
             // CATCH (MCB_CATCH; deaths experiment): with scaffolding on it, the bot's own catch (Body.catchBefore) places a
             // piece under itself and lands in it; stopping here would hand over a player in mid-fall. A catch that fails
             // still ends in damage, which stops the job above.
-            if (total > 3.9 && !(CATCH && p.getInventory().countItem(net.minecraft.world.item.Items.SCAFFOLDING) > 0)) return "falling (" + fmt((float) total) + " blocks: it would hurt; feet at " + fmt((float) p.getY()) + ", fell " + fmt((float) p.fallDistance) + ", vy " + String.format(java.util.Locale.ROOT, "%.3f", p.getDeltaMovement().y) + ")";
+            if (total > FALL_PAUSE && !(CATCH && p.getInventory().countItem(net.minecraft.world.item.Items.SCAFFOLDING) > 0)) return "falling (" + fmt((float) total) + " blocks: it would hurt; feet at " + fmt((float) p.getY()) + ", fell " + fmt((float) p.fallDistance) + ", vy " + String.format(java.util.Locale.ROOT, "%.3f", p.getDeltaMovement().y) + ")";
         }
         // other players and hostile mobs
         if (Config.playerRadius > 0) for (Player o : level.players()) {

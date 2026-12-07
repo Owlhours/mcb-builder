@@ -138,7 +138,7 @@ public interface Client {
     default boolean attackEntity(int id) { return false; }
     /** (survival3, MCB_FIGHT) The attack strength (cooldown) 0..1 as the vanilla client shows it (1 = fully charged). */
     default float attackStrength() { return 1f; }
-    /** (survival3, MCB_REPAIR) Damage taken / max damage of the item in inventory slot i (0..35, 36..39 armour); {0, 0}
+    /** (survival3, MCB_REPAIR) Damage taken / max damage of the item in inventory slot i (0..35, 36..39 armour, 40 off hand); {0, 0}
      *  for unbreakable or empty. */
     default int[] durability(int slot) { return new int[] {0, 0}; }
     /** What the bot is doing, for a status display. */

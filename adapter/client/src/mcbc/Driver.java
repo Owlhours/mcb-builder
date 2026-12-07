@@ -71,6 +71,15 @@ public final class Driver {
         // ANYFACE: the click goes at the given face, seen or not (the vanilla server checks reach only)
         if (f.forced != null) mc.hitResult = f.forced;
         boolean instant = false;
+        if (f.attackEntity >= 0 && mc.level != null && mc.gameMode != null) {
+            // (survival3, MCB_FIGHT) the vanilla client's attack on an entity within the interaction range
+            net.minecraft.world.entity.Entity e = mc.level.getEntity(f.attackEntity);
+            double rr = mc.player.entityInteractionRange();
+            if (e != null && e.isAlive() && e.getBoundingBox().distanceToSqr(mc.player.getEyePosition()) <= rr * rr) {
+                mc.gameMode.attack(mc.player, e);
+                mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+            }
+        }
         if (f.attackClick) {
             // (too soon after the last break: the held attack begins it once the gap has passed)
             if (System.currentTimeMillis() - lastBreakEndMs < BREAK_GAP_MS) j.client.breakHolds++;

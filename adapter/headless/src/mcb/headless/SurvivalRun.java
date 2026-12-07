@@ -440,6 +440,7 @@ public final class SurvivalRun {
         c.put("breakable", BREAKABLE ? "1" : "0");
         c.put("terrain", terrainNote);
         c.put("hut_nights", "" + st.hutNights);
+        c.put("repairs", "" + Builder.repairs); c.put("bottles", "" + Builder.bottlesThrown);
         c.put("fights", "" + Builder.fights); c.put("fight_ticks", "" + Builder.fightTicks); c.put("attacks", "" + Builder.attacksMade);
         c.put("torches", "" + st.torches);
         c.put("flees", "" + st.flees); c.put("flee_ticks", "" + st.fleeTicks);
@@ -493,6 +494,7 @@ public final class SurvivalRun {
         b.tools = new int[] { Item.getId(Items.NETHERITE_PICKAXE), Item.getId(Items.NETHERITE_AXE), Item.getId(Items.NETHERITE_SHOVEL), Item.getId(Items.NETHERITE_HOE), Item.getId(Items.SHEARS) };
         b.torchItem = TORCH_KIT > 0 ? Item.getId(Items.TORCH) : -1;
         b.swordItem = Item.getId(Items.NETHERITE_SWORD);
+        b.bottleItem = Item.getId(Items.EXPERIENCE_BOTTLE);
         b.bed = new int[] { hut.bedFoot.getX(), hut.bedFoot.getY(), hut.bedFoot.getZ(), hut.standX, hut.floorY, hut.standZ,
             hut.wx(2, 0), hut.floorY, hut.wz(2, 0), hut.wx(2, 1), hut.floorY, hut.wz(2, 1) };
     }
@@ -605,6 +607,8 @@ public final class SurvivalRun {
         for (ItemStack t : tools(env)) inv.setItem(slot--, t);
         inv.setItem(slot--, new ItemStack(Items.GOLDEN_CARROT, 64));
         inv.setItem(slot--, new ItemStack(Items.COOKED_BEEF, 32));
+        // (survival3) MCB_SURV_BOTTLES=n: final mode, the kit carries n experience bottles (for MCB_REPAIR)
+        if (BREAKABLE) for (int n = envInt("MCB_SURV_BOTTLES", 0); n > 0; n -= 64) inv.setItem(slot--, new ItemStack(Items.EXPERIENCE_BOTTLE, Math.min(64, n)));
         for (int n = TORCH_KIT; n > 0; n -= 64) inv.setItem(slot--, new ItemStack(Items.TORCH, Math.min(64, n)));
     }
 

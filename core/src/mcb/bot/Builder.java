@@ -1,5 +1,7 @@
 package mcb.bot;
 
+import mcb.game.SlotClick;
+
 import mcb.build.ItemInfo;
 import mcb.game.Stack;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -1614,6 +1616,7 @@ public final class Builder extends Supplies {
     void survivalCare0() {
         if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < 14))) eat();
         if (TORCHES && torchItem >= 0) torchHere();
+        if (TOOL_REPAIR) repairIfWorn();
         if (FLEE && bed != null && bed.length >= 12 && fleeDue()) hideInHut(false);
         if (SLEEP && bed != null && night() && !nightDone) { nightDone = true; sleepTrip(); }
         else if (HUTNIGHT && bed != null && bed.length >= 12 && night() && !nightDone) { nightDone = true; hutNight(); }
@@ -1794,6 +1797,62 @@ public final class Builder extends Supplies {
         }
     }
 
+    // ------------------------------------------------------------------ (survival3) MCB_REPAIR: mending by bottles
+    /** MCB_REPAIR (final mode: breakable mending tools): at the safe points of survivalCare, a carried tool worn past
+     *  MCB_REPAIR_AT (0.75 of its durability) goes into the off hand (an inventory swap), the bot throws experience
+     *  bottles at its feet until it is mended below 0.1 (or bottles run out), and the tool goes back. Mending gives the
+     *  orbs' experience to a damaged mending item among the equipped ones: the worn tool in the off hand. */
+    static final boolean TOOL_REPAIR = Sw.env("MCB_REPAIR") != null;
+    static final double REPAIR_AT = Sw.envDouble("MCB_REPAIR_AT", 0.75);
+    /** (survival) the experience bottle item id (set by the runner); -1 none. */
+    public int bottleItem = -1;
+    public static long repairs, bottlesThrown;
+
+    void repairIfWorn() {
+        if (bottleItem < 0 || count(bottleItem) == 0 || !c.onGround() || c.sneaking() || c.dead()) return;
+        for (int i = 0; i < 36; i++) {
+            int[] d = c.durability(i);
+            if (d[1] <= 0 || d[0] < d[1] * REPAIR_AT) continue;
+            if (c.inventorySlot(i).getItem() == bottleItem) continue;
+            repair(i);
+            return;
+        }
+    }
+
+    void repair(int slot) {
+        int item = c.inventorySlot(slot).getItem();
+        int menu = slot < 9 ? 36 + slot : slot;   // the inventory screen: main 9..35, hotbar 36..44
+        if (Trace.sink != null) Trace.sink.event(ticks, "repair", cx(), cy(), cz(), mcb.build.ItemInfo.name(item) + " " + c.durability(slot)[0] + "/" + c.durability(slot)[1]);
+        c.releaseKeys();
+        inventoryOpenByMe = true;
+        c.openInventory(); tick();
+        c.clickSlot(menu, 40, SlotClick.SWAP); tick();   // -> off hand
+        c.closeScreen(); tick();
+        inventoryOpenByMe = false;
+        repairs++;
+        try {
+            if (!hold(bottleItem)) return;
+            c.allowItemUse(true);
+            c.look(c.yaw(), 90f);
+            for (int n = 0; n < 200 && count(bottleItem) > 0 && !c.dead(); n++) {
+                // (the tool is in the off hand: its durability is not in the 36 slots; stop after enough throws for it)
+                c.clickUse(); bottlesThrown++;
+                for (int w = 0; w < 4; w++) tick();
+                if (offhandMended()) break;
+            }
+            for (int w = 0; w < 20; w++) tick();   // the last orbs
+        } finally {
+            c.allowItemUse(false);
+            // back from the off hand into the slot it came from (empty now, or holding what took its place)
+            inventoryOpenByMe = true;
+            c.openInventory(); tick();
+            c.clickSlot(menu, 40, SlotClick.SWAP); tick();
+            c.closeScreen(); tick();
+            inventoryOpenByMe = false;
+        }
+    }
+    boolean offhandMended() { int[] d = c.durability(40); return d[1] <= 0 || d[0] <= d[1] * 0.1; }
+
     void torchHere() {
         if (!c.onGround() || count(torchItem) == 0) return;
         int x = cx(), y = cy(), z = cz();
@@ -1825,7 +1884,7 @@ public final class Builder extends Supplies {
 
     @Override void guardHealth() {
         if (FIGHT && c.onGround()) fightHook();
-        if (EAT || SLEEP || HUTNIGHT || TORCHES) survivalCare();
+        if (EAT || SLEEP || HUTNIGHT || TORCHES || TOOL_REPAIR) survivalCare();
         if (Nav.SNOW_DIG && !c.dead()) snowEscape();
         if (c.health() >= 10 || c.dead()) return;
         retreats++;
