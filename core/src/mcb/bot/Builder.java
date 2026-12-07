@@ -1871,7 +1871,7 @@ public final class Builder extends Supplies {
     }
     static int tillDirtState = -1;
     static int tillDirt() {
-        if (tillDirtState < 0) { tillDirtState = 0; for (int i = 1; i < StateInfo.block.length; i++) if (StateInfo.name(i).equals("minecraft:dirt") || StateInfo.name(i).equals("dirt")) { tillDirtState = i; break; } }
+        if (tillDirtState < 0) tillDirtState = Math.max(0, StateInfo.defaultState("dirt"));
         return tillDirtState;
     }
     static boolean tillTarget(int t) { if (tillT == null) tillTables(); return tillT[t]; }
@@ -1898,6 +1898,65 @@ public final class Builder extends Supplies {
             if (tillTarget(g.get(x, y, z))) { tills++; return true; }
         }
         return false;
+    }
+
+    // ------------------------------------------------------------------ (survival3) MCB_HARVEST
+    /** MCB_HARVEST: when a build block that the ground round the site is made of (grass, dirt, sand, red sand, gravel,
+     *  stone and its kinds, clay, podzol, mycelium, moss, snow, terracotta, sandstone ...) is out of stock in the
+     *  inventory and the containers, the bot digs up to n of it from ground cells of the grid outside the box (two
+     *  clear of it and of the containers), standing on each and breaking it underfoot with the silk-touch tool (the
+     *  block drops itself; dirt from grass with the sword: no silk). As QUARRY, only those cells become breakable. */
+    static final boolean HARVEST = Sw.env("MCB_HARVEST") != null;
+    public static long harvests, harvested, harvestFails;
+    static final String[] HARVEST_NAMES = {"grass_block", "dirt", "coarse_dirt", "podzol", "mycelium", "sand", "red_sand", "gravel", "stone", "granite", "diorite", "andesite",
+        "deepslate", "tuff", "calcite", "clay", "moss_block", "snow_block", "terracotta", "white_terracotta", "orange_terracotta", "yellow_terracotta", "brown_terracotta",
+        "red_terracotta", "light_gray_terracotta", "sandstone", "red_sandstone", "mud", "packed_ice", "ice", "rooted_dirt", "netherrack", "cobblestone", "mossy_cobblestone"};
+    boolean harvestable(int item) {
+        for (String n : HARVEST_NAMES) { int st = StateInfo.defaultState(n); if (st > 0 && StateInfo.item[st] == item) return true; }
+        return false;
+    }
+    void harvest(int item, int n) {
+        int grass = StateInfo.block[StateInfo.defaultState("grass_block")], dirtSt = StateInfo.defaultState("dirt");
+        boolean dirtFromGrass = dirtSt > 0 && StateInfo.item[dirtSt] == item && swordItem >= 0;
+        long t0 = ticks, h0 = harvested;
+        harvests++;
+        if (Trace.sink != null) Trace.sink.event(ticks, "harvest", cx(), cy(), cz(), mcb.build.ItemInfo.name(item));
+        String old = enter("harvest");
+        int bx = cx(), bz = cz();
+        try {
+            for (int round = 0; round < n + 8 && harvested - h0 < n && freeSlots() > 1 && !c.dead(); round++) {
+                int best = -1; long bestD = Long.MAX_VALUE;
+                for (int z = g.z0 + 1; z < g.z0 + g.nz - 1; z++) for (int x = g.x0 + 1; x < g.x0 + g.nx - 1; x++) {
+                    if (x >= g.ox - 2 && x < g.ox + g.sx + 2 && z >= g.oz - 2 && z < g.oz + g.sz + 2) continue;
+                    // the top solid cell of the column
+                    for (int y = g.y0 + g.ny - 3; y > g.y0; y--) {
+                        int w = g.cur[g.idx(x, y, z)];
+                        if (w == 0 || StateInfo.walkThrough[w]) continue;
+                        int i = g.idx(x, y, z);
+                        boolean kind = StateInfo.item[w] == item || (dirtFromGrass && StateInfo.block[w] == grass);
+                        if (kind && !quarryBad.contains(i) && !scaffold.contains(i) && g.cur[g.idx(x, y + 1, z)] == 0 && g.cur[g.idx(x, y + 2, z)] == 0 && !StateInfo.gravity[g.cur[g.idx(x, y + 1, z)]]) {
+                            boolean nearChest = false;
+                            for (int dz = -2; dz <= 2 && !nearChest; dz++) for (int dx = -2; dx <= 2 && !nearChest; dx++) for (int dy = -1; dy <= 3 && !nearChest; dy++) nearChest = isSupplyChest(x + dx, y + dy, z + dz);
+                            if (nearChest) quarryBad.add(i);
+                            else { long d = (long) Math.abs(x - bx) + Math.abs(z - bz) + 2L * Math.abs(y - cy()); if (d < bestD) { bestD = d; best = i; } }
+                        }
+                        break;
+                    }
+                }
+                if (best < 0) break;
+                int x = g.xOf(best), y = g.yOf(best), z = g.zOf(best);
+                boolean ok = false;
+                int before = count(item);
+                if (route(x, y + 1, z, 6000) && travel()) {
+                    quarryAllow = best;
+                    forceTool = StateInfo.item[g.cur[best]] == item ? -1 : swordItem;
+                    try { ok = breakUnderfoot(x, y + 1, z, x, y, z); } finally { quarryAllow = -1; forceTool = -1; }
+                    if (ok) { for (int t = 0; t < 10; t++) tick(); collectDrops(item); }
+                }
+                if (ok && count(item) > before) { harvested += count(item) - before; bx = x; bz = z; } else { harvestFails++; quarryBad.add(best); }
+            }
+        } finally { activity = old; }
+        if (verbose) log("HARVEST " + mcb.build.ItemInfo.name(item) + ": " + (harvested - h0) + " in " + (ticks - t0) + " ticks");
     }
 
     void torchHere() {
@@ -2188,6 +2247,8 @@ public final class Builder extends Supplies {
                 mustFetch = ItemInfo.NONE;
             }
             if (count(sp.item) == 0 && !stranded) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(sp.item); }
+            // (survival3) MCB_HARVEST: a natural block the build needs, out of stock everywhere: dug from the ground round the site
+            if (HARVEST && count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && harvestable(sp.item)) harvest(sp.item, 24);
             // (logistics) a box holds it but neither a spot for the box nor the chests could be had from here: the cell
             // waits (once) rather than being given up
             if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0 && boxDefers.merge(i, 1, Integer::sum) <= 1) { boxDeferred++; deferWhy = "box: no spot, no way to the chests"; return DEFER; }

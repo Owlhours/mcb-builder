@@ -441,7 +441,7 @@ public final class SurvivalRun {
         c.put("terrain", terrainNote);
         c.put("hut_nights", "" + st.hutNights);
         c.put("repairs", "" + Builder.repairs); c.put("bottles", "" + Builder.bottlesThrown);
-        c.put("tills", "" + Builder.tills);
+        c.put("tills", "" + Builder.tills); c.put("harvested", "" + Builder.harvested); c.put("harvest_fails", "" + Builder.harvestFails);
         c.put("fights", "" + Builder.fights); c.put("fight_ticks", "" + Builder.fightTicks); c.put("attacks", "" + Builder.attacksMade);
         c.put("torches", "" + st.torches);
         c.put("flees", "" + st.flees); c.put("flee_ticks", "" + st.fleeTicks);

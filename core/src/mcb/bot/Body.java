@@ -1148,7 +1148,11 @@ public class Body {
     /** (int3) breaks of silk-only blocks (StateInfo.silk) begun with a kit tool in hand (the kit's tools carry silk touch). */
     public long silkBreaks;
     boolean isKitTool(int item) { if (tools == null || item < 0) return false; for (int t : tools) if (t == item) return true; return false; }
+    /** (survival3, MCB_HARVEST) when set (>= 0), breaking holds this item instead of the fitting tool (dirt from grass
+     *  wants no silk touch: the sword). */
+    protected int forceTool = -1;
     void holdTool(int state) {
+        if (forceTool >= 0) { if (heldItem() != forceTool && count(forceTool) > 0) hold(forceTool, !c.sneaking() && c.onGround()); return; }
         int k = mcb.build.StateInfo.tool[state];
         // (FLOOD_SEAL) ice with the silk-touch axe: it drops itself and leaves no water behind
         if (FLOOD_SEAL && mcb.build.StateInfo.ice[state] && tools.length > 1) k = 2;
