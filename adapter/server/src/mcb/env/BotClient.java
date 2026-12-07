@@ -5,6 +5,9 @@ import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.core.component.DataComponents;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import java.util.ArrayDeque;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -199,6 +202,31 @@ public final class BotClient implements mcb.game.Client {
         return env.level.getEntities((net.minecraft.world.entity.Entity) null, player.getBoundingBox().inflate(r), e -> e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r).size();
     }
     @Override public int blockLight(int x, int y, int z) { return env.level.getBrightness(LightLayer.BLOCK, new BlockPos(x, y, z)); }
+    // (survival3, MCB_FIGHT) what the client sees of hostile mobs; attacks as Minecraft.startAttack's entity branch
+    @Override public double[] hostiles(double r) {
+        var es = env.level.getEntities((net.minecraft.world.entity.Entity) null, player.getBoundingBox().inflate(r), e -> e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r);
+        double[] out = new double[es.size() * 8];
+        int k = 0;
+        for (var e : es) {
+            int kind = mcb.game.MobKind.of(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath());
+            int flags = (e instanceof net.minecraft.world.entity.monster.Creeper cr && cr.getSwellDir() > 0 ? 1 : 0) | (e.isOnFire() ? 2 : 0);
+            out[k++] = e.getId(); out[k++] = kind; out[k++] = e.getX(); out[k++] = e.getY(); out[k++] = e.getZ(); out[k++] = e.getBbWidth(); out[k++] = e.getBbHeight(); out[k++] = flags;
+        }
+        return out;
+    }
+    private int pendingAttack = -1;
+    public long attacks;
+    @Override public boolean attackEntity(int id) { pendingAttack = id; return true; }
+    @Override public float attackStrength() { return player.getAttackStrengthScale(0.5f); }
+    @Override public int[] durability(int slot) {
+        ItemStack st = slot < 36 ? player.getInventory().getItem(slot) : player.getItemBySlot(new EquipmentSlot[] {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD}[slot - 36]);
+        if (st.isEmpty() || !st.isDamageableItem()) return new int[] {0, 0};
+        return new int[] {st.getDamageValue(), st.getMaxDamage()};
+    }
+    /** The vanilla client's entity attack range check: the eye within entityInteractionRange of the box. */
+    private boolean attackInRange(net.minecraft.world.entity.Entity e) {
+        return e.getBoundingBox().distanceToSqr(player.getEyePosition()) <= player.entityInteractionRange() * player.entityInteractionRange();
+    }
     @Override public void allowItemUse(boolean on) { itemUse = on; }
     /** (survival) A use click that hits no block uses the held item (Minecraft.startUseItem's item branch). */
     boolean itemUse;
@@ -387,6 +415,18 @@ public final class BotClient implements mcb.game.Client {
         }
         wantCloseScreen = false;
         boolean attackedInstantly = false;
+        if (pendingAttack >= 0) {
+            net.minecraft.world.entity.Entity e = env.level.getEntity(pendingAttack);
+            pendingAttack = -1;
+            if (e != null && e.isAlive() && attackInRange(e) && !isDestroying) {
+                env.noteAction();
+                net.handleAttack(new ServerboundAttackPacket(e.getId()));
+                ClientProtocol.attackSwing(net);
+                if (tap != null) tap.swing(true);
+                attacks++;
+                attackClick = false;
+            }
+        }
         if (attackClick) attackedInstantly = startAttack();
         if (useClick) startUseItem();
         if (useHeld && rightClickDelay == 0 && !player.isUsingItem()) startUseItem();

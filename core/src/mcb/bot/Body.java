@@ -569,6 +569,8 @@ public class Body {
         for (int k = Math.max(from, 1); k < n; k++) budget += 9 * Math.max(0, path[k * 3 - 2] - path[k * 3 + 1]); // falling takes time (more so past ladders or vines)
         c.holdAttack(false);
         while (i < n) {
+            // (survival3, MCB_FIGHT) a hostile mob in reach on the way: fight it off where the bot stands, then walk on
+            if (FIGHT_HOOK && fightHook()) { long ft = lastFightTicks; budget += (int) ft + 20; stuck = 0; lastX = c.x(); lastZ = c.z(); lastY = c.y(); continue; }
             int wx = path[i * 3], wy = path[i * 3 + 1], wz = path[i * 3 + 2];
             boolean last = i == n - 1 && !runThrough;   // (GAP_RUN: the end of the stretch is a take-off: no stop)
             double tx = wx + 0.5, tz = wz + 0.5;
@@ -641,6 +643,12 @@ public class Body {
         c.releaseKeys();
         return true;
     }
+
+    /** (survival3) MCB_FIGHT: set by Builder; fightHook() fights off hostile mobs in reach at safe points (each tick of a
+     *  walk, before a block is broken, before each cell, at route searches) and returns true if it did (lastFightTicks). */
+    public static final boolean FIGHT_HOOK = Sw.env("MCB_FIGHT") != null;
+    protected boolean fightHook() { return false; }
+    protected long lastFightTicks;
 
     /** ONMOVE (Placing.walkTick): one tick of a walk along a route, with the view turned elsewhere (a click on the way).
      *  True when the hook ran the tick itself; false: follow0 looks along the way and ticks as before. */
@@ -1094,6 +1102,7 @@ public class Body {
         if (NO_STAND && noFootingUnder(x, y, z)) return false;
         // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
+        if (FIGHT_HOOK && c.onGround() && fightHook()) { var e = c.eye(); Click cl = new Click(); if (findBreak(x, y, z, e.x, e.y, e.z, cl)) { ax = cl.ax; ay = cl.ay; az = cl.az; } else return false; }
         if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }

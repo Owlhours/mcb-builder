@@ -130,6 +130,17 @@ public interface Client {
     default int hostilesNear(double r) { return 0; }
     /** (survival) A use click that hits no block uses the held item (eating, drinking, throwing); off by default. */
     default void allowItemUse(boolean on) { }
+    /** (survival3, MCB_FIGHT) Hostile mobs within r blocks of the player, 8 doubles each: entity id, kind (see MobKind),
+     *  feet x, y, z, bounding-box width, height, flags (1 = swelling creeper / charging, 2 = on fire). Empty where unknown. */
+    default double[] hostiles(double r) { return new double[0]; }
+    /** (survival3, MCB_FIGHT) Attack the entity with this id on the next tick (the vanilla client's attack: one attack
+     *  packet + swing), if it is within the client's entity interaction range then; false if not queued. */
+    default boolean attackEntity(int id) { return false; }
+    /** (survival3, MCB_FIGHT) The attack strength (cooldown) 0..1 as the vanilla client shows it (1 = fully charged). */
+    default float attackStrength() { return 1f; }
+    /** (survival3, MCB_REPAIR) Damage taken / max damage of the item in inventory slot i (0..35, 36..39 armour); {0, 0}
+     *  for unbreakable or empty. */
+    default int[] durability(int slot) { return new int[] {0, 0}; }
     /** What the bot is doing, for a status display. */
     default void note(String what) { }
 }

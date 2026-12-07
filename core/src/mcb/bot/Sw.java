@@ -71,4 +71,8 @@ public final class Sw {
         if (set != null) return "off".equals(set) ? null : set;
         return stock ? null : DEFAULTS.get(name);
     }
+
+    /** (survival3) A numeric switch value; d when unset or empty. */
+    public static int envInt(String name, int d) { String v = env(name); try { return v == null || v.isBlank() ? d : Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return d; } }
+    public static double envDouble(String name, double d) { String v = env(name); try { return v == null || v.isBlank() ? d : Double.parseDouble(v.trim()); } catch (NumberFormatException e) { return d; } }
 }

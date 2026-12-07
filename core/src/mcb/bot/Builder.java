@@ -1556,6 +1556,10 @@ public final class Builder extends Supplies {
     /** MCB_HUTNIGHT (no beds, 9b9t): at nightfall into the supply hut, the doorway walled off from inside with two
      *  temporary blocks, the night waited out there; in the morning the blocks come down and work goes on. */
     static final boolean HUTNIGHT = Sw.env("MCB_HUTNIGHT") != null;
+    /** (survival3) MCB_ROPENIGHT: the nightfall check at route searches also runs while the bot stands on its own rope of
+     *  temporary blocks (round 2 skipped it there and some nights the bot stayed out): the hut trip takes the rope down
+     *  first (undoRope), as the bed trip always did. */
+    static final boolean ROPE_NIGHT = Sw.env("MCB_ROPENIGHT") != null;
     public long hutNights, hutTicks;
     /** MCB_TORCHES: where the bot stands outside the box (not a target cell, on a full floor that is not its own) and the
      *  block light is under 8, it puts a torch at its feet (Builder.torchItem, from the kit): the paths and stands round
@@ -1587,16 +1591,17 @@ public final class Builder extends Supplies {
     /** (MCB_RECOVER) Stands still for n ticks (eats if due). */
     public void idle(int n) {
         c.releaseKeys();
-        for (int i = 0; i < n && !c.dead(); i++) tick();
+        for (int i = 0; i < n && !c.dead(); i++) { if (FIGHT && c.onGround() && fightHook()) c.releaseKeys(); tick(); }
         if (EAT && !foods.isEmpty() && c.food() <= 14) eat();
     }
     /** (SLEEP) From every route search (BuildState.careHook): at nightfall, once a night, when standing on the ground
      *  and not on a rope of temporary blocks, the trip to the bed. */
     @Override void careHook() {
+        if (FIGHT && c.onGround()) fightHook();
         if (FLEE && !inCare && bed != null && bed.length >= 12 && fleeDue()) { inCare = true; try { hideInHut(false); } finally { inCare = false; } return; }
         if (!(SLEEP || HUTNIGHT) || inCare || bed == null) return;
         if (!night()) { nightDone = false; return; }
-        if (nightDone || !c.onGround() || !rope.isEmpty()) return;
+        if (nightDone || !c.onGround() || (!rope.isEmpty() && !(ROPE_NIGHT && !undoingRope && !restocking))) return;
         survivalCare();
     }
 
@@ -1694,6 +1699,101 @@ public final class Builder extends Supplies {
         if (Trace.sink != null) Trace.sink.event(ticks, "morning", Trace.NO, 0, 0, (ticks - t0) + " ticks");
     }
 
+    // ------------------------------------------------------------------ (survival3) MCB_FIGHT: fighting off mobs
+    /** MCB_FIGHT: at safe points (each tick of a walk, before a block is broken, before each cell, at route searches,
+     *  while idling) a hostile mob that can hurt the bot now (a melee mob within reach of the bot's level, a creeper close
+     *  by, an archer within sword reach) is fought where the bot stands: keys let go, the sword in hand, the view on the
+     *  mob, an attack each time the attack strength is full (the vanilla client's attack: one attack packet + swing,
+     *  within the 3-block entity range). Ends when no such mob is left, or after MCB_FIGHT_MAX ticks (300). */
+    static final boolean FIGHT = Body.FIGHT_HOOK;
+    static final int FIGHT_MAX = Sw.envInt("MCB_FIGHT_MAX", 300);
+    /** MCB_FIGHT_R: how close (blocks, eye to the mob's box) a melee mob must be to start a fight (default 3.5). */
+    static final double FIGHT_R = Sw.envDouble("MCB_FIGHT_R", 3.5);
+    /** (survival) the sword item id (set by the runner); -1 none. */
+    public int swordItem = -1;
+    /** (per JVM: the survival runner runs one build per JVM; recovery planners count too) */
+    public static long fights, fightTicks, attacksMade;
+    private boolean inFight;
+    private long lastFightCheck = -1;
+
+    /** Distance from the eye to the box of hostile k in hs (8 doubles per mob). */
+    double mobDist(double[] hs, int k, mcb.game.Vec3 e) {
+        double hw = hs[k + 5] / 2, x0 = hs[k + 2] - hw, x1 = hs[k + 2] + hw, y0 = hs[k + 3], y1 = hs[k + 3] + hs[k + 6], z0 = hs[k + 4] - hw, z1 = hs[k + 4] + hw;
+        double dx = Math.max(0, Math.max(x0 - e.x, e.x - x1)), dy = Math.max(0, Math.max(y0 - e.y, e.y - y1)), dz = Math.max(0, Math.max(z0 - e.z, e.z - z1));
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    /** Is hostile k (8 doubles per mob) a threat worth a fight now? */
+    boolean fightThreat(double[] hs, int k, mcb.game.Vec3 e) {
+        int kind = (int) hs[k + 1];
+        double d = mobDist(hs, k, e), dy = hs[k + 3] - c.y();
+        if (kind == mcb.game.MobKind.CREEPER) return d <= 4.0;
+        if (kind == mcb.game.MobKind.ENDERMAN || kind == mcb.game.MobKind.PHANTOM) return d <= 3.0;
+        if (mcb.game.MobKind.ranged(kind)) return d <= 3.0;
+        // melee: only a mob on (about) the bot's level can strike it
+        return d <= FIGHT_R && dy > -2.2 && dy < 1.6;
+    }
+    /** Line of sight from the eye to (x, y, z) through the grid. */
+    boolean clearTo(mcb.game.Vec3 e, double x, double y, double z) {
+        double dx = x - e.x, dy = y - e.y, dz = z - e.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return !ray.cast(g, e.x, e.y, e.z, x, y, z, d);
+    }
+
+    @Override protected boolean fightHook() {
+        if (!FIGHT || inFight || c.dead() || c.screenOpen() || swordItem < 0 || ticks == lastFightCheck) return false;
+        lastFightCheck = ticks;
+        double[] hs = c.hostiles(6);
+        if (hs.length == 0) return false;
+        var e = c.eye();
+        boolean any = false;
+        for (int k = 0; k < hs.length && !any; k += 8) any = fightThreat(hs, k, e) && clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4]);
+        if (!any) return false;
+        fight();
+        return true;
+    }
+
+    void fight() {
+        inFight = true;
+        fights++;
+        long t0 = ticks;
+        int idle = 0;
+        boolean sneakWas = c.sneaking();
+        if (Trace.sink != null) Trace.sink.event(ticks, "fight", cx(), cy(), cz(), "health " + c.health());
+        try {
+            c.releaseKeys();
+            if (sneakWas) c.sneak(true);   // (keep a crouch held at an edge)
+            hold(swordItem, c.onGround() && !sneakWas);
+            while (ticks - t0 < FIGHT_MAX && !c.dead()) {
+                double[] hs = c.hostiles(6);
+                var e = c.eye();
+                int best = -1; double bd = 1e9;
+                for (int k = 0; k < hs.length; k += 8) {
+                    if (!fightThreat(hs, k, e)) continue;
+                    double d = mobDist(hs, k, e);
+                    if (!clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4])) continue;
+                    if (hs[k + 1] == mcb.game.MobKind.CREEPER) d -= 2;   // creepers first
+                    if (d < bd) { bd = d; best = k; }
+                }
+                if (best < 0) break;
+                double tx = hs[best + 2], ty = hs[best + 3] + hs[best + 6] * 0.6, tz = hs[best + 4];
+                lookAt(tx, ty, tz);
+                double d = mobDist(hs, best, e);
+                if (d <= 2.95 && c.attackStrength() >= 0.95) {
+                    if (heldItem() != swordItem) hold(swordItem, false);
+                    c.attackEntity((int) hs[best]);
+                    attacksMade++;
+                    idle = 0;
+                } else if (++idle > 60) break;   // (it does not come closer)
+                tick();
+            }
+        } finally {
+            c.releaseKeys();
+            inFight = false;
+            lastFightTicks = ticks - t0;
+            fightTicks += ticks - t0;
+            if (Trace.sink != null) Trace.sink.event(ticks, "fight_end", cx(), cy(), cz(), (ticks - t0) + " ticks, health " + c.health());
+        }
+    }
+
     void torchHere() {
         if (!c.onGround() || count(torchItem) == 0) return;
         int x = cx(), y = cy(), z = cz();
@@ -1724,6 +1824,7 @@ public final class Builder extends Supplies {
     }
 
     @Override void guardHealth() {
+        if (FIGHT && c.onGround()) fightHook();
         if (EAT || SLEEP || HUTNIGHT || TORCHES) survivalCare();
         if (Nav.SNOW_DIG && !c.dead()) snowEscape();
         if (c.health() >= 10 || c.dead()) return;
