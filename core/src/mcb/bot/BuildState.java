@@ -262,7 +262,7 @@ abstract class BuildState extends Body {
     public String scafCounters() { StringBuilder d = new StringBuilder(); downUse.forEach((k, v) -> d.append("dn_").append(k.replace(' ', '_')).append(':').append(v).append(','));
         fallsBy.forEach((k, v) -> d.append("fall_").append(k.replace(' ', '_')).append(':').append(v).append(','));
         bouncesBy.forEach((k, v) -> d.append("bnc_").append(k.replace(' ', '_')).append(':').append(v).append(',')); return descentCounters() + d + "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra() + climbStats() + (CATCH ? catchCounters() : "") + deathCounters(); }
-    String deathCounters() { return rules.fallDamage ? "safetyPauses:" + safetyPauses + ",pauses40:" + pauses40 + ",pauses39only:" + pauses39only + ",pauses39onlyHurt:" + pauses39onlyHurt + "," : ""; }   // (deaths experiment: overridden in Moves)
+    String deathCounters() { return rules.fallDamage ? "hotSneaks:" + hotSneaks + ",safetyPauses:" + safetyPauses + ",pauses40:" + pauses40 + ",pauses39only:" + pauses39only + ",pauses39onlyHurt:" + pauses39onlyHurt + "," : ""; }   // (deaths experiment: overridden in Moves)
     String scafExtra() { return ""; }   // (overridden in Builder)
 
     /** (MCB_REPLAY) the activity last reported to Trace.sink */

@@ -622,6 +622,8 @@ public class Body {
                     else if (dist < 0.45 && !onTower()) sneak = true; // fine approach (sneaking on scaffolding means sinking into it)
                 }
             }
+            // (survival3) MCB_HOTFLOOR: over magma the walk sneaks (a sneaking player takes no harm from magma)
+            if (HOT_WALK && c.onGround() && !jump && (StateInfo.hot[g.get(cx(), cy() - 1, cz())] || StateInfo.hot[g.get(wx, wy - 1, wz)]) && !onTower()) { sneak = true; hotSneaks++; }
             // SLIDE: sneak held in the air, so that the column's top lets the player in; let go just above the level wanted
             if (slideSneak && !c.onGround()) sneak = c.y() > feet + 0.155;
             // sprint along straight, level stretches (and stop sprinting well before the end or a turn)
@@ -665,6 +667,8 @@ public class Body {
      *  walk, before a block is broken, before each cell, at route searches) and returns true if it did (lastFightTicks). */
     public static final boolean FIGHT_HOOK = Sw.env("MCB_FIGHT") != null;
     protected boolean fightHook() { return false; }
+    static final boolean HOT_WALK = Sw.env("MCB_HOTFLOOR") != null;
+    public long hotSneaks;
     protected long lastFightTicks;
 
     /** ONMOVE (Placing.walkTick): one tick of a walk along a route, with the view turned elsewhere (a click on the way).
