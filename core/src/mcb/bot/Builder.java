@@ -243,10 +243,10 @@ public final class Builder extends Supplies {
      *  ground that are air, replaceable or water, when the ground is at most <depth> cells down (deeper dips keep the
      *  old way: the bottom layer is supported as the bot goes). Lowest cells first, the nearest first; full blocks of
      *  natural kinds the bot carries beyond what the build still needs first (the dirt and stone the cut gave), then
-     *  the loose block while more than MCB_LEVEL_KEEP (64) stay for climbing; at most MCB_LEVEL_MAX (160) blocks per
-     *  run. The fill sits outside the box: the judge does not count it, the clean-up leaves it. Off by default. */
+     *  the loose block while more than MCB_LEVEL_KEEP (64) stay for climbing (carried and in the containers); at most 512 blocks per
+     *  run (MCB_LEVEL_MAX, 512). The fill sits outside the box: the judge does not count it, the clean-up leaves it. Off by default. */
     static final int LEVEL = Sw.envInt("MCB_LEVEL", 0);
-    static final int LEVEL_MAX = Sw.envInt("MCB_LEVEL_MAX", 160), LEVEL_KEEP = Sw.envInt("MCB_LEVEL_KEEP", 64);
+    static final int LEVEL_MAX = Sw.envInt("MCB_LEVEL_MAX", 512), LEVEL_KEEP = Sw.envInt("MCB_LEVEL_KEEP", 64);
     static final String[] LEVEL_FILLERS = {"dirt", "coarse_dirt", "rooted_dirt", "cobblestone", "cobbled_deepslate", "stone", "andesite", "diorite",
         "granite", "tuff", "deepslate", "netherrack", "blackstone", "calcite", "mud", "packed_mud", "moss_block"};
     public static long levelCells, levelFilled, levelFails, levelDeep, levelLoose, levelOwn;
