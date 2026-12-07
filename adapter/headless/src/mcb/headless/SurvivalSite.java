@@ -35,7 +35,7 @@ public final class SurvivalSite {
             for (int i = 0; i < 3 && ok; i++) for (int k = 0; k < 3 && ok; k++) {
                 int px = x - 24 + i * (sx + 48) / 2, pz = z - 24 + k * (sz + 48) / 2;
                 int h = gen.getBaseHeight(px, pz, Heightmap.Types.OCEAN_FLOOR_WG, env.level, rs);
-                Holder<Biome> b = gen.getBiomeSource().getNoiseBiome(px >> 2, Math.max(h, sea) >> 2, pz >> 2, rs.sampler());
+                Holder<Biome> b = mcb.env.VersionGen.noiseBiome(gen, rs, px >> 2, Math.max(h, sea) >> 2, pz >> 2);
                 if (b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_RIVER) || b.is(BiomeTags.IS_BEACH) || h <= sea) ok = false;
             }
             if (WATER) {
