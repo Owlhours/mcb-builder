@@ -1563,7 +1563,8 @@ public final class Builder extends Supplies {
     static final boolean HUTNIGHT = Sw.env("MCB_HUTNIGHT") != null;
     /** (survival3) MCB_ROPENIGHT: the nightfall check at route searches also runs while the bot stands on its own rope of
      *  temporary blocks (round 2 skipped it there and some nights the bot stayed out): the hut trip takes the rope down
-     *  first (undoRope), as the bed trip always did. */
+     *  first (undoRope), as the bed trip always did; and a hut trip whose way failed is tried again 100 ticks later
+     *  (round 2 set the night as done and worked through it). */
     static final boolean ROPE_NIGHT = Sw.env("MCB_ROPENIGHT") != null;
     public long hutNights, hutTicks;
     /** MCB_TORCHES: where the bot stands outside the box (not a target cell, on a full floor that is not its own) and the
@@ -1584,6 +1585,8 @@ public final class Builder extends Supplies {
     public long meals, sleeps, nightWaits, nightTicks;
 
     private boolean inCare, nightDone;
+    private long nightRetryAt;
+    public static long nightRetries;
     /** (survival) What the runner calls after a respawn: eat / sleep if due. */
     public void careNow() { if (EAT || SLEEP) survivalCare(); }
     /** (MCB_RECOVER, the survival runner after a death) Walks to (x, y, z) without temporary blocks; true if there. */
@@ -1622,7 +1625,13 @@ public final class Builder extends Supplies {
         if (TOOL_REPAIR) repairIfWorn();
         if (FLEE && bed != null && bed.length >= 12 && fleeDue()) hideInHut(false);
         if (SLEEP && bed != null && night() && !nightDone) { nightDone = true; sleepTrip(); }
-        else if (HUTNIGHT && bed != null && bed.length >= 12 && night() && !nightDone) { nightDone = true; hutNight(); }
+        else if (HUTNIGHT && bed != null && bed.length >= 12 && night() && !nightDone && ticks >= nightRetryAt) {
+            nightDone = true;
+            long h0 = hutNights;
+            hutNight();
+            // (survival3, ROPENIGHT) the way into the hut failed: try again in a while instead of working through the night
+            if (ROPE_NIGHT && hutNights == h0 && night() && !c.dead()) { nightDone = false; nightRetryAt = ticks + 100; nightRetries++; }
+        }
         if ((SLEEP || HUTNIGHT) && !night()) nightDone = false;
     }
 
