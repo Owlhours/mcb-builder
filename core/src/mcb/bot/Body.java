@@ -905,6 +905,12 @@ public class Body {
      *  it: Placing.insideClick / placeFromInside / closeAim) - no ray, no facing test, a forced hit. */
     public static final boolean ANYLAST = ANYFACE && Sw.env("MCB_ANYLAST") != null;
     public boolean debugClick;
+    /** AIMX (reach experiment, MCB_AIMX): for blocks that take their state from the click (a placement table), findClick
+     *  also tries the four edges of each face at the point nearest the eye. The fixed aim points sit in the middle
+     *  of the face's quadrants; a dropper that must face down needs a look steeper than 45 degrees up, which from
+     *  beside and below is had only at the top edge of a neighbour's side. */
+    public static final boolean AIMX = Sw.env("MCB_AIMX") != null;
+    public boolean aimX = AIMX;
 
     /** GATE_PLACE (MCB_NO_GATEPLACE turns it off; see Builder.doCell0): an open fence gate goes in with the facing of
      *  its target, not merely along the right axis - in every placing path (doCell, sweeps, close, inside). */
@@ -949,11 +955,18 @@ public class Body {
                     default: plane = nx + boxes[b + 3]; if (!ANYFACE && ex <= plane + 0.02) continue; u0 = boxes[b + 2]; u1 = boxes[b + 5]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
                 }
                 if (u1 - u0 < 0.05 || v1 - v0 < 0.05) continue;
-                for (int oi = ANYNEAR ? -1 : 0; oi < offs.length; oi++) {
+                for (int oi = ANYNEAR ? -1 : 0; oi < offs.length + (aimX && table != null ? 4 : 0); oi++) {
                     // offsets are given for a unit face; keep the aim point inside this (possibly smaller) rectangle
                     // (ANYFACE: first the point of the face nearest the eye - the most reach for the click)
                     double ou, ov;
                     if (oi < 0) { ou = face < 2 ? ex - nx : face < 4 ? ex - nx : ez - nz; ov = face < 2 ? ez - nz : ey - ny; }
+                    else if (oi >= offs.length) {
+                        // AIMX: the four edges of the face, each at the point nearest the eye (the steepest and the
+                        // flattest looks the face allows, and its outermost yaws)
+                        int k = oi - offs.length;
+                        ou = face < 2 ? ex - nx : face < 4 ? ex - nx : ez - nz; ov = face < 2 ? ez - nz : ey - ny;
+                        if (k == 0) ov = 2; else if (k == 1) ov = -1; else if (k == 2) ou = 2; else ou = -1;
+                    }
                     else { ou = 0.5 + offs[oi][0]; ov = 0.5 + offs[oi][1]; }
                     double u = Math.max(u0 + 0.02, Math.min(u1 - 0.02, ou)), v = Math.max(v0 + 0.02, Math.min(v1 - 0.02, ov));
                     double ax, ay, az;

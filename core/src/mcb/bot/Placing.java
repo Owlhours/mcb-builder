@@ -39,6 +39,11 @@ abstract class Placing extends Moves {
      * Puts a scaffold block into an empty neighbouring cell of (x,y,z) whose face would let the wanted block be
      * placed. Returns that cell's index, or -1. Blocks that must rest on something real are not given a helper.
      */
+    /** HELP_EARLY (reach experiment, MCB_HELPEARLY=<mask>): bit 1 = in a build with pistons too, a cell with nothing to
+     *  click on gets its chained helper (a helper resting on a second one) when the main pass has nothing else left
+     *  to do, not only once everything else stands. (Temporary blocks never go into a cell a piston pushes into:
+     *  scaffoldOk.) */
+    static final int HELP_EARLY = Sw.env("MCB_HELPEARLY") == null ? 0 : Integer.parseInt(Sw.env("MCB_HELPEARLY"));
     int placeHelper(int x, int y, int z, Spec sp) {
         if (!haveScaffold || count(scaffoldItem) == 0 || !oracle.floats(sp.first)) return -1;
         Spec ss = spec(scaffoldState);
@@ -68,7 +73,7 @@ abstract class Placing extends Moves {
         // (Only once everything else stands: before that, most such cells get a neighbour in time, and trying this
         // for each of them changed the course of three builds in four.)
         helperDir = -1;
-        if (direct || !(mainDone || helperChainNow) || count(scaffoldItem) < 2 || (!mainDone && hasPistons())) return -1;   // (in machines only once everything else stands: before that a block too many sets them off)
+        if (direct || !(mainDone || helperChainNow) || count(scaffoldItem) < 2 || (!mainDone && hasPistons() && (HELP_EARLY & 1) == 0)) return -1;   // (in machines only once everything else stands: before that a block too many sets them off)
         // Nothing beside the cell that a helper could be put against (a log that must stand upright, out on a
         // branch with nothing under or over it): a second helper, one step further, to carry the first.
         int tries = 0;

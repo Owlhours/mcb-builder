@@ -81,7 +81,7 @@ public final class Builder extends Supplies {
     long downAtBuilt = -1, upAtBuilt = -1;
     @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + "boxPacks:" + boxPacks + ",boxUnpacks:" + boxUnpacks + ",boxFails:" + boxFails + ",boxLost:" + boxLost + ",boxTicks:" + boxTicks + ",boxPackTicks:" + boxPackTicks + ",boxNoSpot:" + boxNoSpot + ",boxNoOpen:" + boxNoOpen + ",boxRetry:" + boxBreakRetries + ",boxWalkPick:" + boxWalkPicks + ",boxSearchPick:" + boxSearchPicks + ",boxTool:" + boxToolBreaks + ",boxDefer:" + boxDeferred + ",boxRoom:" + boxRoomMoves + ",boxStand:" + boxStandMoves + ",boxAtDepot:" + boxAtDepot + ",boxRefused:" + boxUnpackRefused + ",boxFlush:" + boxFlushes + "/" + boxFlushedStacks + "," + hugeCounters() + reachCounters(); }
     /** (reach experiment) counters of the reach switches for the run's row. */
-    String reachCounters() { return ",sweepBacks:" + sweepBacks; }
+    String reachCounters() { return ",sweepBacks:" + sweepBacks + ",lowCols:" + lowCols; }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -349,6 +349,20 @@ public final class Builder extends Supplies {
                 undoRope();
             }
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "finish");
+            if (REACH_DIAG) {
+                java.util.TreeMap<String, Integer> cls = new java.util.TreeMap<>();
+                for (int cell : deferred) if (needs(cell)) {
+                    int t = g.tgt[cell];
+                    Spec sp = spec(t);
+                    if (!sp.placeable || g.cur[cell] != 0) continue;
+                    String r = reachDiag(g.xOf(cell), g.yOf(cell), g.zOf(cell), sp);
+                    String k = r.replaceAll("@.*", "").replaceAll("[0-9]$", "");
+                    cls.merge(k, 1, Integer::sum);
+                    cls.merge(k + " " + StateInfo.blockName[t], 1, Integer::sum);
+                    System.out.println("REACHDIAG " + rel(g.xOf(cell), g.yOf(cell), g.zOf(cell)) + " " + StateInfo.name(t) + " " + r + " table=" + (sp.table != null));
+                }
+                System.out.println("REACHDIAGSUM " + cls);
+            }
             for (int cell : deferred) if (needs(cell)) skip(cell, "no way to place");
             if (verbose && !scaffold.isEmpty()) {
                 // what is the bot's situation, with scaffolding still standing?
@@ -467,7 +481,7 @@ public final class Builder extends Supplies {
                         // that may rest on a second helper (placeHelper). By the time the passes after the main one
                         // get to it, an upright log that hangs in the air is walled in by its leaves, and every log
                         // of the trunk above it has waited in vain for the face of the one below. (Not in machines.)
-                        if (!hasPistons()) {
+                        if (!hasPistons() || (HELP_EARLY & 1) != 0) {
                             int r;
                             helperChainNow = true;
                             try { r = doCell(cell); } finally { helperChainNow = false; }
