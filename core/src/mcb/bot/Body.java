@@ -133,7 +133,8 @@ public class Body {
             if (Double.isNaN(fallTop) || y > fallTop || StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) fallTop = y;
             if (rules.fallDamage && !safetyPaused && c.velocity().y < 0 && !StateInfo.climbable[s] && !StateInfo.scaffolding[s] && safetyWouldPause(y)) { safetyPaused = true; safetyPauses++; notePause(); }
             // (survival3) the Safety threshold study: the episode's highest predicted fall, and health before landing
-            if (rules.fallDamage && c.velocity().y < 0 && !StateInfo.climbable[s] && !StateInfo.scaffolding[s]) { boolean was = safetyPaused; double pp = pausePred; safetyWouldPause(y); maxPred = Math.max(maxPred, pausePred); pausePred = pp; safetyPaused = was; }
+            // (the same exemption as Safety's: with the catch armed (scaffolding carried) Safety does not pause at all)
+            if (rules.fallDamage && c.velocity().y < 0 && !StateInfo.climbable[s] && !StateInfo.scaffolding[s] && !(CATCH && c.count(ItemInfo.SCAFFOLDING) > 0)) { boolean was = safetyPaused; double pp = pausePred; pausePred = 0; safetyWouldPause(y); maxPred = Math.max(maxPred, pausePred); pausePred = pp; safetyPaused = was; }
             if (StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) maxPred = 0;
             hpAir = c.health();
             return;
