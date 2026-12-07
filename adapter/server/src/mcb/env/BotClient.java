@@ -464,6 +464,8 @@ public final class BotClient implements mcb.game.Client {
         if (hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK) {
             env.noteAction();
             if (tap != null) tap.beforeClick(TraceTap.USE, b.getBlockPos(), b.getDirection(), b.getLocation().x, b.getLocation().y, b.getLocation().z, hitForced);
+            var held = player.getMainHandItem(); var heldItem = held.getItem(); int heldCount = held.getCount();
+            var menuBefore = player.containerMenu;
             net.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, b, ++sequence));
             if (tap != null) tap.afterClick();
             if (env.level.getBlockState(b.getBlockPos()).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
@@ -471,8 +473,17 @@ public final class BotClient implements mcb.game.Client {
                 try { var f = net.getClass().getDeclaredField("awaitingPositionFromClient"); f.setAccessible(true); aw = String.valueOf(f.get(net)); } catch (ReflectiveOperationException e) { aw = "err " + e; }
                 lastUseDebug = "use on box " + b.getBlockPos() + " face=" + b.getDirection() + " loc=" + b.getLocation() + " -> menu=" + player.containerMenu.getClass().getSimpleName() + " awaiting=" + aw + " inRange=" + player.isWithinBlockInteractionRange(b.getBlockPos(), 1.0) + " main=" + player.getMainHandItem() + " off=" + player.getOffhandItem() + " sec=" + player.isSecondaryUseActive();
             }
-            ClientProtocol.useSwing(net);
-            if (tap != null) tap.swing(false);
+            // (survival3) Minecraft.startUseItem: when the block use does not consume the click (InteractionResult PASS:
+            // nothing placed, no screen opened, nothing started), the vanilla client goes on to useItem for the same hand.
+            // Without this an eat or a bottle throw with a block in the eye ray did nothing.
+            boolean passed = itemUse && !held.isEmpty() && player.getMainHandItem().getItem() == heldItem && player.getMainHandItem().getCount() == heldCount
+                && player.containerMenu == menuBefore && !player.isUsingItem() && !(heldItem instanceof net.minecraft.world.item.BlockItem);
+            if (passed) {
+                net.handleUseItem(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(InteractionHand.MAIN_HAND, ++sequence, yaw, pitch));
+            } else {
+                ClientProtocol.useSwing(net);
+                if (tap != null) tap.swing(false);
+            }
         } else if (itemUse && !player.getMainHandItem().isEmpty()) {
             env.noteAction();
             net.handleUseItem(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(InteractionHand.MAIN_HAND, ++sequence, yaw, pitch));

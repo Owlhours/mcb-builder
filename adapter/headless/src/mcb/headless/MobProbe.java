@@ -54,6 +54,7 @@ public final class MobProbe {
                 case "cover" -> cover(a[1], Integer.parseInt(a[2]), rnd);
                 case "creeper" -> creeper(a[1].equals("1"), a[2].equals("1"), rnd);
                 case "hit" -> hit(a[1]);
+                case "use" -> use();
                 default -> throw new IllegalArgumentException(p);
             }
             for (var e : lvl.getEntities((net.minecraft.world.entity.Entity) null, c.player.getBoundingBox().inflate(48), e -> e instanceof Mob)) e.discard();
@@ -109,6 +110,23 @@ public final class MobProbe {
         double[] minD = {99};
         float dmg = stand(600, t -> { for (Mob m : ms) minD[0] = Math.min(minD[0], Math.sqrt(m.distanceToSqr(c.player))); return true; });
         System.out.printf("PROBE pillar %s h=%d dmg=%.1f minDist=%.2f playerY=%.2f%n", mob, h, dmg, minD[0], c.y() - Y);
+    }
+
+    /** (harness check) eat with a block above the head (eye ray hits it), and throw bottles looking at the floor. */
+    static void use() {
+        var lvl = env.level; var inv = c.player.getInventory();
+        lvl.setBlock(new BlockPos(X, Y + 2, Z), Blocks.STONE.defaultBlockState(), 2);
+        c.player.getFoodData().setFoodLevel(10);
+        inv.setItem(0, new ItemStack(Items.BREAD, 16)); c.selectSlot(0);
+        c.allowItemUse(true); c.look(0f, -90f); c.holdUse(true);
+        for (int t = 0; t < 45; t++) c.tick();
+        c.holdUse(false); c.tick();
+        int food = c.player.getFoodData().getFoodLevel();
+        inv.setItem(1, new ItemStack(Items.EXPERIENCE_BOTTLE, 64)); c.selectSlot(1);
+        c.look(0f, 90f);
+        for (int n = 0; n < 10; n++) { c.clickUse(); for (int w = 0; w < 5; w++) c.tick(); }
+        c.allowItemUse(false);
+        System.out.printf("PROBE use food 10 -> %d (ceiling), bottles 64 -> %d after 10 clicks at the floor, xp %d%n", food, inv.getItem(1).getCount(), c.player.totalExperience);
     }
 
     static void hit(String mob) {
