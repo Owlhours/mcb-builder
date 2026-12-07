@@ -1856,6 +1856,45 @@ public final class Builder extends Supplies {
     }
     boolean offhandMended() { int[] d = c.durability(40); return d[1] <= 0 || d[0] <= d[1] * 0.1; }
 
+    // ------------------------------------------------------------------ (survival3) MCB_TILL
+    /** MCB_TILL: a farmland cell of the target that holds dirt, grass or a dirt path (dry farmland turns back to dirt by
+     *  random ticks, and the bill has only so much farmland) is tilled with the kit hoe (a use click on its top face, air
+     *  above) instead of being broken and replaced from stock. */
+    static final boolean TILL = Sw.env("MCB_TILL") != null;
+    public static long tills;
+    static boolean[] tillT, tillW;
+    static void tillTables() {
+        int n = StateInfo.block.length; boolean[] a = new boolean[n], b = new boolean[n];
+        for (int i = 0; i < n; i++) { String nm = StateInfo.name(i).replaceAll("\\[.*", ""); nm = nm.substring(nm.indexOf(':') + 1);
+            a[i] = nm.equals("farmland"); b[i] = nm.equals("dirt") || nm.equals("grass_block") || nm.equals("dirt_path"); }
+        tillT = a; tillW = b;
+    }
+    static boolean tillTarget(int t) { if (tillT == null) tillTables(); return tillT[t]; }
+    static boolean tillable(int w) { if (tillT == null) tillTables(); return tillW[w]; }
+    int hoeItem() { return tools != null && tools.length >= 4 && count(tools[3]) > 0 ? tools[3] : -1; }
+    boolean till(int x, int y, int z) {
+        if (g.get(x, y + 1, z) != 0) return false;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var e = c.eye();
+            double dx = x + 0.5 - e.x, dy = y + 1 - e.y, dz = z + 0.5 - e.z;
+            if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.3 || dy > -0.2) {
+                Stance st = planStance(x, y + 1, z, null, true);
+                if (st == null || !goTo(st)) return false;
+                if (!c.onGround()) settle();
+                e = c.eye();
+                dx = x + 0.5 - e.x; dy = y + 1 - e.y; dz = z + 0.5 - e.z;
+                if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.1) continue;
+            }
+            if (!hold(tools[3])) return false;
+            lookAt(x + 0.5, y + 1, z + 0.5);
+            c.forceHit(new mcb.game.Hit(x + 0.5, y + 1, z + 0.5, 1, x, y, z, false));
+            c.clickUse();
+            tick(); tick();
+            if (tillTarget(g.get(x, y, z))) { tills++; return true; }
+        }
+        return false;
+    }
+
     void torchHere() {
         if (!c.onGround() || count(torchItem) == 0) return;
         int x = cx(), y = cy(), z = cz();
@@ -2102,6 +2141,13 @@ public final class Builder extends Supplies {
                 }
                 if (matches(g.get(x, y, z), t)) return PLACED;
                 skip(i, "could not be set right"); return SKIP;
+            }
+            else if (TILL && tillTarget(t) && tillable(w) && hoeItem() >= 0) {
+                // (survival3) MCB_TILL: farmland that dried back to dirt (or grass in a farmland cell): the hoe on its top
+                if (till(x, y, z) && matches(g.get(x, y, z), t)) return PLACED;
+                if (StateInfo.block[g.get(x, y, z)] == StateInfo.block[t]) return PLACED;   // (moisture differs only)
+                if (CELL_CLEAR && cellClearable(w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }
+                else { skip(i, "could not till"); return SKIP; }
             }
             else if (CELL_CLEAR && cellClearable(w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }   // (cleared: placed below)
             else { skip(i, "occupied by another block"); return SKIP; }
