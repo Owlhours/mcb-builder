@@ -1620,7 +1620,9 @@ public final class Builder extends Supplies {
     void eat() {
         int food = -1;
         for (int i = 0; i < 36 && food < 0; i++) { Stack s = c.inventorySlot(i); if (!s.isEmpty() && foods.contains(s.getItem())) food = s.getItem(); }
-        if (food < 0 || !c.onGround() || !hold(food)) return;
+        // (int3) never mid-air, never while sneaking (letting go of sneak at an edge drops the bot), never with a screen
+        // open; the client mod uses the item straight away (no block under the crosshair is used)
+        if (food < 0 || !c.onGround() || c.sneaking() || c.containerOpen() || !hold(food)) return;
         meals++;
         if (Trace.sink != null) Trace.sink.event(ticks, "eat", Trace.NO, 0, 0, "food " + c.food());
         int before = c.food();

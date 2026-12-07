@@ -59,6 +59,9 @@ public final class LocalClient implements mcb.game.Client {
         public float yaw, pitch;
         public boolean forward, back, left, right, jump, sneak, sprint;
         public boolean attackClick, useClick, attackHeld;
+        /** (MCB_EAT) the item in hand is being used (eaten): Driver starts it with MultiPlayerGameMode.useItem and keeps
+         *  the vanilla client from releasing it while this is set. */
+        public boolean eatHeld;
         public BlockPos expectPos; public int expectFace = -1;
         /** ANYFACE: the hit the click is made with, whatever the crosshair rests on (null: the crosshair's). */
         public BlockHitResult forced;
@@ -264,6 +267,9 @@ public final class LocalClient implements mcb.game.Client {
     @Override public void clickAttack() { attackClick = true; }
     @Override public void holdAttack(boolean held) { attackHeld = held; }
     @Override public void holdUse(boolean held) { useHeld = held; }
+    /** (MCB_EAT) holdUse uses the item in hand (eating) only while this is on; never a block. */
+    private boolean itemUse;
+    @Override public void allowItemUse(boolean on) { itemUse = on; }
     @Override public void openInventory() { wantOpenInventory = true; }
     @Override public void closeScreen() { wantCloseScreen = true; }
     @Override public void clickSlot(int slot, int button, mcb.game.SlotClick type) { screenClicks.add(new int[] {slot, button, ContainerInput.valueOf(type.name()).ordinal()}); }
@@ -293,6 +299,7 @@ public final class LocalClient implements mcb.game.Client {
         f.forward = moveKeys && kForward; f.back = moveKeys && kBack; f.left = moveKeys && kLeft; f.right = moveKeys && kRight;
         f.jump = moveKeys && kJump; f.sprint = moveKeys && kSprint; f.sneak = kSneak;
         f.attackClick = clicks && attackClick; f.useClick = clicks && useClick; f.attackHeld = clicks && attackHeld;
+        f.eatHeld = clicks && useHeld && itemUse;
         f.expectPos = null; f.expectFace = -1; f.forced = null;
         f.slot = -1; f.closeScreen = false; f.openInventory = false; f.slotClick = null; f.waitFrame = !clicks;
     }

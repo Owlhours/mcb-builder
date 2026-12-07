@@ -50,7 +50,12 @@ public final class Sw {
         // to the next stance places nothing); the quarry walks
         // its planned way instead of heading straight for the cell (a fall to death)
         Map.entry("MCB_TOPBAD", "1"), Map.entry("MCB_TOPBAD_PLAIN", "1"),
-        Map.entry("MCB_QUARRYWALK", "1"));
+        Map.entry("MCB_QUARRYWALK", "1"),
+        // int3 2026-12-07 (/work/REPORT.md): survival behaviours that need what only a survival run or the client mod
+        // hands the planner (food items, kit tools, the hut, a death to recover from); without it they do nothing, so the
+        // depot and client lists are unchanged. MCB_EAT on in the client mod by the owner's decision (12-06).
+        Map.entry("MCB_EAT", "1"), Map.entry("MCB_TOOLS", "1"), Map.entry("MCB_HUTNIGHT", "1"),
+        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"));
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }

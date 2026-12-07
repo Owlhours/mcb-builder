@@ -42,7 +42,24 @@ public final class Driver {
 
     /** Called by the job after the frame is applied: the clicks to make at the keybinds point of this tick. */
     static void setClicks(LocalClient.Frame f) { clicks = f; attackHeld = f.attackHeld; }
-    static void clearClicks() { clicks = null; attackHeld = false; }
+    static void clearClicks() { clicks = null; attackHeld = false; stopEating(Minecraft.getInstance()); }
+
+    // ---- (MCB_EAT) built-in eating: the bot holds use with food in hand, standing still with its keys released. The
+    // item is used straight through MultiPlayerGameMode.useItem (what Minecraft.startUseItem does when the crosshair is on
+    // no block), so no block under the crosshair is ever used; while it eats, the vanilla handleKeybinds' release (use key
+    // not down) is held back by GameModeMixin.
+    static volatile boolean eating;
+    static boolean releasing;
+    /** GameModeMixin: hold back releaseUsingItem while the bot eats (it is let through when the bot itself stops). */
+    public static boolean keepUsing() { return eating && !releasing; }
+    static void stopEating(Minecraft mc) {
+        if (!eating) return;
+        eating = false;
+        if (mc != null && mc.player != null && mc.gameMode != null && mc.player.isUsingItem()) {
+            releasing = true;
+            try { mc.gameMode.releaseUsingItem(mc.player); } finally { releasing = false; }
+        }
+    }
 
     /** Minecraft.handleKeybinds HEAD (only with no screen open). */
     public static void keybinds(Minecraft mc) {
@@ -67,6 +84,10 @@ public final class Driver {
             else j.client.droppedClicks++;
         }
         attackHeld = f.attackHeld && !instant;
+        if (f.eatHeld && mc.player != null && mc.gameMode != null) {
+            if (!mc.player.isUsingItem() && !mc.player.getMainHandItem().isEmpty()) mc.gameMode.useItem(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND);
+            eating = true;
+        } else stopEating(mc);
     }
 
     static final boolean DEBUG = Boolean.getBoolean("mcbc.debug");

@@ -623,6 +623,7 @@ public final class Job {
 
         builder = new Builder(client, grid, site, oracle, Rules.client(Config.maxFall16));
         builder.maxTicks = Long.MAX_VALUE;
+        addFoods(builder.foods);   // (MCB_EAT, on by default) what the bot may eat from its inventory
         builder.shortage = item -> askFor(item);
         builder.verbose = Boolean.getBoolean("mcbc.verbose");
 
@@ -645,6 +646,15 @@ public final class Job {
         endText = name + ": " + builder.status + " - " + (result.pass ? "PASS" : "FAIL") + " (" + result.failedSections + " of " + result.sections + " sections fail; missing " + result.missing + ", wrong " + result.wrong + ", left behind " + result.leftover + "); "
             + builder.placed + " placed, " + client.realTicks + " ticks (" + String.format(java.util.Locale.ROOT, "%.1f", client.realTicks / Math.max(1.0, builder.placed)) + " a block), " + setbacks + " setbacks."
             + skippedText() + " /mcbc status for more.";
+    }
+
+    /** (MCB_EAT) Every item with food properties, except those that harm or teleport (rotten flesh, spider eye,
+     *  poisonous potato, pufferfish, raw chicken, chorus fruit, suspicious stew) and the enchanted golden apple. */
+    static void addFoods(java.util.Set<Integer> foods) {
+        java.util.Set<Item> bad = java.util.Set.of(Items.ROTTEN_FLESH, Items.SPIDER_EYE, Items.POISONOUS_POTATO, Items.PUFFERFISH, Items.CHICKEN,
+            Items.CHORUS_FRUIT, Items.SUSPICIOUS_STEW, Items.ENCHANTED_GOLDEN_APPLE);
+        for (Item it : net.minecraft.core.registries.BuiltInRegistries.ITEM)
+            if (it.components().has(net.minecraft.core.component.DataComponents.FOOD) && !bad.contains(it)) foods.add(Item.getId(it));
     }
 
     /** When cells are missing at the end: why cells were skipped on the way, most common first (" ... 180 no way to place, ..."). */

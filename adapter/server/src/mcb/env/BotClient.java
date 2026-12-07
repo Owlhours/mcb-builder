@@ -222,10 +222,11 @@ public final class BotClient implements mcb.game.Client {
     @Override public int[] changes() { return changes; }
     @Override public void clearChanges() { nChanges = 0; }
 
-    /** MCB_RECOVER: items floating in water count as lying (seen and picked up; the bot swims to them with MCB_SWIM). */
-    static final boolean RECOVER_WATER = mcb.bot.Sw.env("MCB_RECOVER") != null;
+    /** MCB_RECOVER: items floating in water count as lying (seen and picked up; the bot swims to them with MCB_SWIM). In the
+     *  survival world only (int3: MCB_RECOVER is on by default and must leave the depot and client envs as they were). */
+    static final boolean RECOVER_ON = mcb.bot.Sw.env("MCB_RECOVER") != null;
     @Override public int[] lyingItems(double r) {
-        var list = player.level().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, player.getBoundingBox().inflate(r), e -> e.isAlive() && (e.onGround() || RECOVER_WATER && e.isInWater()));
+        var list = player.level().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, player.getBoundingBox().inflate(r), e -> e.isAlive() && (e.onGround() || RECOVER_ON && env.survival && e.isInWater()));
         int[] out = new int[list.size() * 5];
         int k = 0;
         for (var e : list) {
@@ -468,7 +469,7 @@ public final class BotClient implements mcb.game.Client {
 
     /** (logistics) MCB_SHULKER in a world with block drops off (the depot): a shulker box the bot breaks drops as it would
      *  on a real server (drops on for that one break). True if drops were turned on (the caller turns them off again). */
-    static final boolean BOX_DROPS = System.getenv("MCB_SHULKER") != null && !"0".equals(System.getenv("MCB_SHULKER"));
+    static final boolean BOX_DROPS = mcb.bot.Sw.env("MCB_SHULKER") != null && !"0".equals(mcb.bot.Sw.env("MCB_SHULKER"));
     private boolean boxDrops(BlockPos pos) {
         if (!BOX_DROPS || !(env.level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock)) return false;
         if (env.blockDrops()) return false;
