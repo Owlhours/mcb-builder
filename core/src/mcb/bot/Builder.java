@@ -1908,6 +1908,7 @@ public final class Builder extends Supplies {
      *  block drops itself; dirt from grass with the sword: no silk). As QUARRY, only those cells become breakable. */
     static final boolean HARVEST = Sw.env("MCB_HARVEST") != null;
     public static long harvests, harvested, harvestFails;
+    final java.util.HashMap<Integer, Long> harvestNext = new java.util.HashMap<>();
     static final String[] HARVEST_NAMES = {"grass_block", "dirt", "coarse_dirt", "podzol", "mycelium", "sand", "red_sand", "gravel", "stone", "granite", "diorite", "andesite",
         "deepslate", "tuff", "calcite", "clay", "moss_block", "snow_block", "terracotta", "white_terracotta", "orange_terracotta", "yellow_terracotta", "brown_terracotta",
         "red_terracotta", "light_gray_terracotta", "sandstone", "red_sandstone", "mud", "packed_ice", "ice", "rooted_dirt", "netherrack", "cobblestone", "mossy_cobblestone"};
@@ -1922,7 +1923,7 @@ public final class Builder extends Supplies {
         harvests++;
         if (Trace.sink != null) Trace.sink.event(ticks, "harvest", cx(), cy(), cz(), mcb.build.ItemInfo.name(item));
         String old = enter("harvest");
-        int bx = cx(), bz = cz();
+        int bx = cx(), bz = cz(), callFails = 0;
         try {
             for (int round = 0; round < n + 8 && harvested - h0 < n && freeSlots() > 1 && !c.dead(); round++) {
                 int best = -1; long bestD = Long.MAX_VALUE;
@@ -1953,7 +1954,7 @@ public final class Builder extends Supplies {
                     try { ok = breakUnderfoot(x, y + 1, z, x, y, z); } finally { quarryAllow = -1; forceTool = -1; }
                     if (ok) { for (int t = 0; t < 10; t++) tick(); collectDrops(item); }
                 }
-                if (ok && count(item) > before) { harvested += count(item) - before; bx = x; bz = z; } else { harvestFails++; quarryBad.add(best); }
+                if (ok && count(item) > before) { harvested += count(item) - before; bx = x; bz = z; } else { harvestFails++; quarryBad.add(best); if (++callFails >= 4) break; }
             }
         } finally { activity = old; }
         if (verbose) log("HARVEST " + mcb.build.ItemInfo.name(item) + ": " + (harvested - h0) + " in " + (ticks - t0) + " ticks");
@@ -2248,7 +2249,11 @@ public final class Builder extends Supplies {
             }
             if (count(sp.item) == 0 && !stranded) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(sp.item); }
             // (survival3) MCB_HARVEST: a natural block the build needs, out of stock everywhere: dug from the ground round the site
-            if (HARVEST && count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && harvestable(sp.item)) harvest(sp.item, 24);
+            if (HARVEST && count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && harvestable(sp.item) && ticks >= harvestNext.getOrDefault(sp.item, 0L)) {
+                long h0 = harvested;
+                harvest(sp.item, 24);
+                if (harvested == h0) harvestNext.put(sp.item, ticks + 6000);   // (nothing to be had: not again for a while)
+            }
             // (logistics) a box holds it but neither a spot for the box nor the chests could be had from here: the cell
             // waits (once) rather than being given up
             if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0 && boxDefers.merge(i, 1, Integer::sum) <= 1) { boxDeferred++; deferWhy = "box: no spot, no way to the chests"; return DEFER; }
