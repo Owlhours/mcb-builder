@@ -520,7 +520,11 @@ public class Body {
     // ------------------------------------------------------------------ where am I
     public int cx() { return (int) Math.floor(c.x()); }
     public int cz() { return (int) Math.floor(c.z()); }
-    public int cy() { return (int) Math.floor(c.y() + 1e-4); }
+    public int cy() {
+        int y = (int) Math.floor(c.y() + 1e-4);
+        if (Grid.HOPPER_BOWL) { double f = c.y() - y; if (f > 0.6 && f < 0.75 && StateInfo.hopper[g.get(cx(), y, cz())]) return y + 1; }
+        return y;
+    }
     public double hspeed() { Vec3 v = c.velocity(); return Math.sqrt(v.x * v.x + v.z * v.z); }
     public double feetOf(int x, int y, int z) { int h = g.stand16(x, y, z); return h < 0 ? Double.NaN : y + h / 16.0; }
 

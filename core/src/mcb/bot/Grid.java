@@ -96,6 +96,10 @@ public final class Grid {
      *  any other - but as an uneven top it was nowhere to stand, and a bot that came down on one (it took away the
      *  chest it stood on) had no move left. */
     static final boolean HOPPER_FLOOR = System.getenv("MCB_HOPPERFLOOR") != null;
+    /** MCB_HOPPERFLOOR=2 (reach experiment): as above, and a bot that has sunk into a hopper's bowl (feet 11/16 up
+     *  inside the hopper's own cell: it does when it stops in the middle of the block) counts as standing in the cell
+     *  above, on the rim - else it stands in a cell that is "solid" and has no move again. See Body.cy. */
+    static final boolean HOPPER_BOWL = "2".equals(System.getenv("MCB_HOPPERFLOOR"));
     private static byte[] standCol, standAny;
     private static void standTops() {
         byte[] c = StateInfo.colTop.clone(), a = StateInfo.anyTop.clone();

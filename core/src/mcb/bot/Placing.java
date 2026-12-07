@@ -938,7 +938,7 @@ abstract class Placing extends Moves {
             omPlaced++;
             if (OM_STOP && ci == omGoal) walkStop = true;
             blocked.remove(ci);
-            if (SWEEP_BACK && needs(ci)) { sweepBacks++; return true; }
+            if (SWEEP_BACK && (SWEEP_BACK_ALL || sp.multi) && needs(ci)) { sweepBacks++; return true; }
             setNext(x, z, scanColumn(x, y + 1, z));
             return true;
         }
@@ -1058,7 +1058,7 @@ abstract class Placing extends Moves {
                         blocked.remove(i);
                         // SWEEP_BACK: in place but not finished (snow short of layers, a slab not doubled, something still to
                         // be set right - the further clicks were out of reach from here): the cell stays its column's next
-                        if (SWEEP_BACK && needs(i)) { sweepBacks++; again = true; continue; }
+                        if (SWEEP_BACK && (SWEEP_BACK_ALL || sp.multi) && needs(i)) { sweepBacks++; again = true; continue; }
                         setNext(x, z, scanColumn(x, y + 1, z));
                         again = true;
                     }
@@ -1077,6 +1077,10 @@ abstract class Placing extends Moves {
      *  adjust) instead of going on above it for good. Before, such a cell was in no list at all: ed1630b8 ended with 19
      *  snow cells short of layers, each placed in passing from a spot the snow's top was out of reach of. */
     static final boolean SWEEP_BACK = Sw.env("MCB_SWEEPBACK") != null;
+    /** MCB_SWEEPBACK=2: any unfinished cell (also what a click would have to set right: a chest half, a door); =1: only
+     *  blocks made of several clicks (snow layers, slabs to double ...). On b2fd8aad the wide form cost 12 % ticks: its
+     *  29 chest halves that no click can set right each held their column and the eight around it until taken up. */
+    static final boolean SWEEP_BACK_ALL = "2".equals(Sw.env("MCB_SWEEPBACK"));
     public long sweepBacks;
     static final boolean SWEEP_ONCE = System.getenv("MCB_NO_SWEEPONCE") == null;
     long sweepTicks = -1, sweepEdits = -1; int sweepCell = -1; boolean sweepNone;
