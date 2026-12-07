@@ -1730,6 +1730,13 @@ public final class Builder extends Supplies {
     public static long fights, fightTicks, attacksMade;
     private boolean inFight;
     private long lastFightCheck = -1;
+    /** A mob a fight gave up on (it stayed out of sword reach for 60 ticks) is ignored until the tick stored here; the
+     *  window doubles each time (MCB_FIGHT_IGNORE, default 600 ticks first), so a stuck or penned mob cannot hold
+     *  the bot in a fight loop. */
+    static final int FIGHT_IGNORE = Sw.envInt("MCB_FIGHT_IGNORE", 600);
+    private final java.util.HashMap<Integer, long[]> fightIgnore = new java.util.HashMap<>();
+    public static long fightGiveUps;
+    boolean ignoredMob(double[] hs, int k) { long[] v = fightIgnore.get((int) hs[k]); return v != null && ticks < v[0]; }
 
     /** Distance from the eye to the box of hostile k in hs (8 doubles per mob). */
     double mobDist(double[] hs, int k, mcb.game.Vec3 e) {
@@ -1760,7 +1767,7 @@ public final class Builder extends Supplies {
         if (hs.length == 0) return false;
         var e = c.eye();
         boolean any = false;
-        for (int k = 0; k < hs.length && !any; k += 8) any = fightThreat(hs, k, e) && clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4]);
+        for (int k = 0; k < hs.length && !any; k += 8) any = !ignoredMob(hs, k) && fightThreat(hs, k, e) && clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4]);
         if (!any) return false;
         fight();
         return true;
@@ -1782,7 +1789,7 @@ public final class Builder extends Supplies {
                 var e = c.eye();
                 int best = -1; double bd = 1e9;
                 for (int k = 0; k < hs.length; k += 8) {
-                    if (!fightThreat(hs, k, e)) continue;
+                    if (ignoredMob(hs, k) || !fightThreat(hs, k, e)) continue;
                     double d = mobDist(hs, k, e);
                     if (!clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4])) continue;
                     if (hs[k + 1] == mcb.game.MobKind.CREEPER) d -= 2;   // creepers first
@@ -1797,7 +1804,12 @@ public final class Builder extends Supplies {
                     c.attackEntity((int) hs[best]);
                     attacksMade++;
                     idle = 0;
-                } else if (++idle > 60) break;   // (it does not come closer)
+                } else if (++idle > 60) {   // (it does not come closer): leave it alone for a while
+                    long[] v = fightIgnore.computeIfAbsent((int) hs[best], q -> new long[] {0, FIGHT_IGNORE / 2});
+                    v[1] = Math.min(v[1] * 2, 48000); v[0] = ticks + v[1];
+                    fightGiveUps++;
+                    break;
+                }
                 tick();
             }
         } finally {
