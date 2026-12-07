@@ -2117,7 +2117,7 @@ public final class Builder extends Supplies {
         askForLoose(y);
         int t = g.tgt[i];
         Spec sp = spec(t);
-        if (!sp.placeable) { skip(i, "cannot be placed by hand: " + StateInfo.descriptionId[t].replace("block.minecraft.", "")); return SKIP; }
+        if (!sp.placeable && !(TILL && tillTarget(t) && hoeItem() >= 0)) { skip(i, "cannot be placed by hand: " + StateInfo.descriptionId[t].replace("block.minecraft.", "")); return SKIP; }
         // FLOOD_SEAL: water in the cell under a cell of the bottom layer (a dip below the floor the water ran into) is
         // filled with a loose block first: the bottom layer needs a face there, and the bot a floor (it stays: outside the box)
         if (FLOOD_SEAL && y == g.oy && g.in(x, y - 1, z) && StateInfo.water[g.get(x, y - 1, z)] && count(scaffoldItem) > 0 && fillTried.add(g.idx(x, y - 1, z))) {
