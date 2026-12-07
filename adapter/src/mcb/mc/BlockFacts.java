@@ -130,6 +130,14 @@ public final class BlockFacts {
             StateInfo.hazard[i] = (b instanceof net.minecraft.world.level.block.CampfireBlock && s.getValue(BlockStateProperties.LIT))
                 || b == Blocks.CACTUS || b == Blocks.WITHER_ROSE || b instanceof net.minecraft.world.level.block.BaseFireBlock;
             StateInfo.hot[i] = b == Blocks.MAGMA_BLOCK;
+            // (survival3) grass under this block cannot stay alive (SpreadingSnowyBlock.canStayAlive in 26.2): a full fluid, or
+            // light dampening into the grass from above of 15; a single snow layer keeps it alive
+            {
+                boolean snow1 = b == Blocks.SNOW && s.getValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS) == 1;
+                boolean kills = !snow1 && (s.getFluidState().isFull() || net.minecraft.world.level.lighting.LightEngine.getLightDampeningInto(
+                    Blocks.GRASS_BLOCK.defaultBlockState(), s, net.minecraft.core.Direction.UP, s.getLightDampening()) >= 15);
+                StateInfo.killsGrass[i] = kills;
+            }
             StateInfo.lava[i] = b == Blocks.LAVA;
             StateInfo.water[i] = StateInfo.fluid[i] && s.getFluidState().is(net.minecraft.tags.FluidTags.WATER) && StateInfo.noCollision[i];
             StateInfo.tool[i] = (byte) (s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE) ? 1 : s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE) ? 2

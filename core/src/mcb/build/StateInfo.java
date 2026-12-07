@@ -33,6 +33,7 @@ public final class StateInfo {
     public static boolean[] gravity;      // falls when unsupported (sand, gravel, concrete powder, anvil ...)
     public static boolean[] replaceable;  // placing "into" it replaces it (grass, snow layer ...)
     public static boolean[] fullCube;     // collision shape is the unit cube
+    public static boolean[] killsGrass;   // (survival3) grass under this block dies (SpreadingSnowyBlock.canStayAlive); judge: dirt serves
     public static boolean[] noCollision;  // collision shape is empty
     public static boolean[] scaffolding;  // the scaffolding block: stood on from above, walked and climbed through otherwise
     public static boolean[] walkThrough;  // no obstacle to a player moving through the cell (no collision, or scaffolding)
@@ -134,7 +135,7 @@ public final class StateInfo {
         name = new String[n]; blockName = new String[n]; descriptionId = new String[n]; block = new int[n];
         air = new boolean[n]; fluid = new boolean[n]; gravity = new boolean[n]; replaceable = new boolean[n]; fullCube = new boolean[n];
         noCollision = new boolean[n]; scaffolding = new boolean[n]; walkThrough = new boolean[n]; sturdyTop = new boolean[n];
-        doorEdges = new byte[n]; handDoor = new boolean[n]; closedGate = new boolean[n]; hazard = new boolean[n]; hot = new boolean[n]; lava = new boolean[n]; water = new boolean[n]; tool = new byte[n];
+        doorEdges = new byte[n]; handDoor = new boolean[n]; closedGate = new boolean[n]; hazard = new boolean[n]; hot = new boolean[n]; killsGrass = new boolean[n]; lava = new boolean[n]; water = new boolean[n]; tool = new byte[n];
         rung = new byte[n]; rungFacing = new byte[n]; leaves = new boolean[n]; climbable = new boolean[n]; interactive = new boolean[n];
         secondary = new boolean[n]; late = new boolean[n]; technical = new boolean[n];
         dewater = new char[n]; canon = new char[n]; loose = new char[n]; item = new int[n]; itemCount = new byte[n]; contentItem = new int[n];

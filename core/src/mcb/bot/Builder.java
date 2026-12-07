@@ -2486,6 +2486,7 @@ public final class Builder extends Supplies {
             // (nor is the upper half of a door, the head of a bed ... that came with its other part, even where the
             // target leaves that cell empty: breaking it would take the whole thing)
             boolean wrong = !StateInfo.technical[w] && !StateInfo.secondary[w] && (t == 0 ? !isSupplyChest(x, y, z) : !sameKind(w, t) && !sameFamily(w, t) && w != spec(t).first);
+            if (wrong && GRASS_DIRT && grassOk(i)) wrong = false;
             if (!wrong) continue;
             strays++;
             if (verbose && strays < 20) log("STRAY " + StateInfo.name(w) + " at " + rel(x, y, z) + " (target " + StateInfo.name(t) + ")");
