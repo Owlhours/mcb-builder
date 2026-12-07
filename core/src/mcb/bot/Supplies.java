@@ -1287,6 +1287,17 @@ abstract class Supplies extends Scaffolds {
                         StringBuilder sb2 = new StringBuilder("cannot reach chest; pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " ground=" + c.onGround() + " stand=" + g.stand16(cx(), cy(), cz()) + " expanded=" + nav.expanded + " around (y+2..y-1; rows z-1..z+1, cols x-1..x+1):");
                         for (int dy = 2; dy >= -1; dy--) { sb2.append(" | y").append(dy >= 0 ? "+" : "").append(dy).append(':'); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) sb2.append(' ').append(StateInfo.name(g.get(cx() + dx, cy() + dy, cz() + dz))); }
                         log(sb2.toString());
+                        if (System.getenv("MCB_STRANDDIAG") != null) {
+                            // (reach experiment, measuring) what the last-resort search may break around the bot, and why not
+                            StringBuilder sb3 = new StringBuilder("STRANDDIAG exhausted=" + nav.exhausted + " mine ticks plain/desperate/reckless (y+3..y-2; rows z-2..z+2, cols x-2..x+2):");
+                            for (int dy = 3; dy >= -2; dy--) { sb3.append(" | y").append(dy >= 0 ? "+" : "").append(dy).append(':'); for (int dz = -2; dz <= 2; dz++) { sb3.append(" /"); for (int dx = -2; dx <= 2; dx++) {
+                                int qx = cx() + dx, qy = cy() + dy, qz = cz() + dz;
+                                int a0 = mineTicks(qx, qy, qz);
+                                desperate = true; pocket = true; int a1 = mineTicks(qx, qy, qz); reckless = true; int a2 = mineTicks(qx, qy, qz); reckless = false; pocket = false; desperate = false;
+                                sb3.append(' ').append(g.get(qx, qy, qz) == 0 ? "." : a0 + "," + a1 + "," + a2 + (g.stand16(qx, qy, qz) >= 0 ? "s" : ""));
+                            } } }
+                            log(sb3.toString());
+                        }
                     }
                     stranded = true; strandedTick = ticks; return;
                 }
