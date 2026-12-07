@@ -92,6 +92,9 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     /** (survival, MCB_SNOWDIG) + snow (a step that digs powder snow out of the column ahead). */
     static final List<String> SURV_MOVES_SNOW = java.util.stream.Stream.concat(java.util.Arrays.stream(SURV_MOVES), java.util.stream.Stream.of("snow")).toList();
     static final short NOCELL = Short.MIN_VALUE;
+    // item entity rows (`items` stream): first seen, moved / count changed, and how it went
+    static final int I_SPAWN = 0, I_MOVE = 1, I_PICKED = 2, I_MERGED = 3, I_DESPAWNED = 4, I_DESTROYED = 5, I_LEFT = 6;
+    static final String[] ITEM_EV = {"spawn", "move", "picked", "merged", "despawned", "destroyed", "left"};
 
     final Env env;
     final ServerLevel level;
@@ -193,12 +196,13 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     /** (survival env) The top block of every column in a 128 x 128 square round the build's centre, at tick 0. */
     final Stream sSurround = new Stream("surroundings", false, "(survival) at tick 0, the top block of each column (heightmap WORLD_SURFACE: leaves, water, snow included) in a 128 x 128 square centred on the build: x, z, y origin-relative, state",
         c("x", "i16"), c("z", "i16"), c("y", "i16"), c("state", "u32"));
+    final Stream sItems = new Stream("items", true, "item entities (drops) in bounds + 8: spawn, movement, and how each one went", c("tick", "u32"), c("id", "u32"), c("item", "u32"), c("ev", "u8"), c("count", "u8"), c("x", "f32"), c("y", "f32"), c("z", "f32"));
     /** (survival env) Set before constructing: adds the mobs stream and the damage source column. */
     public static boolean survival;
     /** (survival env) Header additions of the pending trace (Ladder merges them into its meta). */
     public static Map<String, Object> pendingMeta;
-    final Stream[] all = survival ? new Stream[] {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sMobs, sWorld, sSurround, sBoxes}
-        : new Stream[] {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sBoxes};
+    final Stream[] all = survival ? new Stream[] {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sMobs, sWorld, sSurround, sBoxes, sItems}
+        : new Stream[] {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sBoxes, sItems};
 
     // ---------------------------------------------------------------- set-up
     public TraceWriter(Env env, BotClient client, Site site, Target target, Grid grid) {
@@ -532,6 +536,91 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         for (var e : before.entrySet()) if (!now.containsKey(e.getKey())) supply(tick, e.getKey(), where, 0);
     }
 
+    // ---------------------------------------------------------------- item entities (drops)
+    /** An item entity being followed: the entity, and what its last row said. */
+    private static final class Tracked {
+        final net.minecraft.world.entity.item.ItemEntity e; final int item; int count, before; float x, y, z; long rowTick; boolean seen;
+        Tracked(net.minecraft.world.entity.item.ItemEntity e, int item) { this.e = e; this.item = item; }
+    }
+    /** by entity id (TreeMap: a fixed order, no identity hashing) */
+    private final TreeMap<Integer, Tracked> tracked = new TreeMap<>();
+    private final long[] itemCounts = new long[ITEM_EV.length];
+    private net.minecraft.world.phys.AABB itemBox;
+    private void itemRow(long tick, int id, Tracked k, int ev) {
+        Col[] c = sItems.cols;
+        c[0].add((int) tick); c[1].add(id); c[2].add(item(k.item)); c[3].add(ev); c[4].add(Math.min(255, k.count)); c[5].add(k.x); c[6].add(k.y); c[7].add(k.z);
+        k.rowTick = tick;
+        itemCounts[ev]++;
+    }
+    /** Item entities in bounds + 8 after this tick (read from the level's entity sections: loads nothing, draws no
+     *  random). A row when one is first seen, then every 2nd tick while it moves (and the tick it comes to rest) or at
+     *  once when its count changes; a last row says how it went: picked up by the bot (the carried count of its item
+     *  grew this tick, or it went within 4 blocks of the bot and nothing else explains it), merged into a neighbouring
+     *  stack, despawned (age 6000), destroyed (lava, fire, cactus, void), or left (out of the area, unloaded, removed by
+     *  the harness). Items still lying at the end get no last row. */
+    void items(long tick, Map<Integer, Integer> inv) {
+        if (itemBox == null) itemBox = new net.minecraft.world.phys.AABB(x0 - 8, y0 - 8, z0 - 8, x0 + nx + 8, y0 + ny + 8, z0 + nz + 8);
+        for (Tracked k : tracked.values()) { k.seen = false; k.before = k.count; }
+        List<net.minecraft.world.entity.item.ItemEntity> list = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, itemBox, e -> !e.isRemoved());
+        for (var e : list) {
+            ItemStack st = e.getItem();
+            if (st.isEmpty()) continue;
+            int id = e.getId(), item = Item.getId(st.getItem());
+            Tracked k = tracked.get(id);
+            float x = (float) (e.getX() - ox), y = (float) (e.getY() - oy), z = (float) (e.getZ() - oz);
+            if (k == null || k.e != e) {
+                k = new Tracked(e, item); k.count = k.before = st.getCount(); k.x = x; k.y = y; k.z = z;
+                tracked.put(id, k);
+                k.seen = true;
+                itemRow(tick, id, k, I_SPAWN);
+                continue;
+            }
+            k.seen = true;
+            boolean moved = Math.abs(x - k.x) + Math.abs(y - k.y) + Math.abs(z - k.z) > 0.01f;
+            boolean rest = e.onGround() && e.getDeltaMovement().lengthSqr() < 1e-4;
+            if (st.getCount() != k.count || moved && (tick - k.rowTick >= 2 || rest)) {
+                k.count = st.getCount(); k.x = x; k.y = y; k.z = z;
+                itemRow(tick, id, k, I_MOVE);
+            }
+        }
+        // gone this tick: how. The carried counts that grew (pickups) are handed out first.
+        HashMap<Integer, Integer> gain = null;
+        var p = client.player;
+        for (var it = tracked.entrySet().iterator(); it.hasNext(); ) {
+            var en = it.next(); Tracked k = en.getValue();
+            if (k.seen) continue;
+            int id = en.getKey();   // (read before remove(): TreeMap's iterator may reuse the entry for the next key)
+            it.remove();
+            var e = k.e;
+            int ev;
+            if (!e.isRemoved()) ev = I_LEFT;
+            else {
+                if (gain == null) { gain = new HashMap<>(); for (var g : inv.entrySet()) { int d = g.getValue() - prevInv.getOrDefault(g.getKey(), 0); if (d > 0) gain.put(g.getKey(), d); } }
+                int g = gain.getOrDefault(k.item, 0);
+                double dx = e.getX() - p.getX(), dy = e.getY() - p.getY(), dz = e.getZ() - p.getZ();
+                boolean near = dx * dx + dy * dy + dz * dz < 16;
+                if (g > 0 && near) { ev = I_PICKED; gain.put(k.item, Math.max(0, g - k.count)); }
+                else if (e.getAge() >= 5999) ev = I_DESPAWNED;
+                else if (mergedInto(id, k)) ev = I_MERGED;
+                else if (e.getRemovalReason() == net.minecraft.world.entity.Entity.RemovalReason.KILLED || e.isInLava() || e.isOnFire() || e.getY() < level.getMinY() - 32) ev = I_DESTROYED;
+                // (the carried count can grow by less than was picked up: a piece placed in the same tick)
+                else if (near) ev = I_PICKED;
+                else ev = I_LEFT;
+                k.x = (float) (e.getX() - ox); k.y = (float) (e.getY() - oy); k.z = (float) (e.getZ() - oz);
+            }
+            itemRow(tick, id, k, ev);
+        }
+    }
+    /** A stack of the same item close by that grew this tick (ItemEntity.merge empties one stack into the other). */
+    private boolean mergedInto(int id, Tracked gone) {
+        for (var en : tracked.entrySet()) {
+            Tracked o = en.getValue();
+            if (en.getKey() == id || o.item != gone.item || !o.seen) continue;
+            if (o.count > o.before && Math.abs(o.e.getX() - gone.e.getX()) < 1.5 && Math.abs(o.e.getY() - gone.e.getY()) < 1.5 && Math.abs(o.e.getZ() - gone.e.getZ()) < 1.5) return true;
+        }
+        return false;
+    }
+
     @Override public void tickEnd() {
         long n0 = System.nanoTime();
         t++;
@@ -540,6 +629,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         var inv = client.player.getInventory();
         int slot = inv.getSelectedSlot(), held = Item.getId(client.player.getMainHandItem().getItem());
         Map<Integer, Integer> now = inventory();
+        items(t, now);
         // (the action rows of this tick are labelled t + 1 by action(): step back one for this tick's own rows)
         t--;
         {   // jumps and landings (sounds): the game's own fall distance, the block landed on
@@ -845,12 +935,14 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         Map<String, Object> fm = new java.util.LinkedHashMap<>();
         fm.put("bot_ticks", botTicks); fm.put("end_tick", endTick); fm.put("world_sha1", worldSha1); fm.put("reconciled", reconciled);
         fm.put("outside_changes", outsideChanges); fm.put("unloaded_chunks_at_start", unloadedAtStart); fm.put("attempt_samples_dropped", samplesDropped); fm.put("path_cells_dropped", pathCellsDropped);
+        { Map<String, Object> im = new java.util.LinkedHashMap<>(); for (int k = 0; k < ITEM_EV.length; k++) if (k != I_MOVE) im.put(ITEM_EV[k], itemCounts[k]); im.put("lying_at_end", tracked.size()); fm.put("items", im); }
         h.put("final", fm);
         h.put("outcome", outcome);
         Map<String, Object> en = new java.util.LinkedHashMap<>();
         en.put("cause", List.of(CAUSES)); en.put("cause_temp_flag", TEMP); en.put("action", List.of(ACTIONS)); en.put("plan", List.of(PLANS)); en.put("move", survival ? (mcb.bot.Nav.SNOW_DIG ? SURV_MOVES_SNOW : List.of(SURV_MOVES)) : List.of(MOVES));
         en.put("cell_result", List.of("placed", "put_off", "skipped")); en.put("judge_cls", List.of("none", "missing", "wrong", "leftover", "exempt", "impossible"));
         en.put("player_flags", List.of("on_ground", "sneak", "sprint", "climbing", "in_water", "screen_open", "breaking", "dead"));
+        en.put("item_ev", List.of(ITEM_EV));
         en.put("face", List.of("down", "up", "north", "south", "west", "east")); en.put("supply_where", List.of("carried", "depot", "in_boxes"));
         en.put("screen", List.of("inventory", "container", "shulker_box"));
         en.put("box_row", List.of("box", "content"));
