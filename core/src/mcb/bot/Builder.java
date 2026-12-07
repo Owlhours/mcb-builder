@@ -1553,6 +1553,9 @@ public final class Builder extends Supplies {
     // ------------------------------------------------------------------ (survival) eating, tools, the night
     /** MCB_EAT: eat when the food bar is down to 14 (or below 20 while hurt) and something to eat is carried. */
     static final boolean EAT = Sw.env("MCB_EAT") != null;
+    /** (survival3) MCB_EAT_HP=<h>: eat (food under 20) whenever health is under h (default 14): with saturation the
+     *  body heals a point every 10 ticks instead of every 80, which outpaces mob attrition (zombie 0.38 per hit). */
+    static final float EAT_HP = (float) Sw.envDouble("MCB_EAT_HP", 14);
     /** MCB_SLEEP: at night go to the bed (Builder.bed), sleep; if the bed cannot be used, wait beside it until day. */
     static final boolean SLEEP = Sw.env("MCB_SLEEP") != null;
     /** MCB_HUTNIGHT (no beds, 9b9t): at nightfall into the supply hut, the doorway walled off from inside with two
@@ -1614,7 +1617,7 @@ public final class Builder extends Supplies {
     }
 
     void survivalCare0() {
-        if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < 14))) eat();
+        if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < EAT_HP))) eat();
         if (TORCHES && torchItem >= 0) torchHere();
         if (TOOL_REPAIR) repairIfWorn();
         if (FLEE && bed != null && bed.length >= 12 && fleeDue()) hideInHut(false);
@@ -1691,7 +1694,7 @@ public final class Builder extends Supplies {
         long w0 = ticks;
         while (!c.dead() && (forNight ? night() : (ticks - w0 < 3000 && (c.health() < 18 || c.hostilesNear(16) > 0)))) {
             for (int w = 0; w < 100 && !c.dead() && (forNight ? night() : true); w++) tick();
-            if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < 14))) eat();
+            if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < EAT_HP))) eat();
             if (!forNight && HUTNIGHT && night()) forNight = true;   // (a flight that runs into the night: stay)
         }
         for (int k = 1; k >= 0; k--) if (put[k] && g.get(dx, dy + k, dz) != 0) {
