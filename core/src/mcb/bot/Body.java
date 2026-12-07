@@ -132,8 +132,18 @@ public class Body {
             if (StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) lastGroundY = Double.NEGATIVE_INFINITY;   // (the game resets the fall there)
             if (Double.isNaN(fallTop) || y > fallTop || StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) fallTop = y;
             if (rules.fallDamage && !safetyPaused && c.velocity().y < 0 && !StateInfo.climbable[s] && !StateInfo.scaffolding[s] && safetyWouldPause(y)) { safetyPaused = true; safetyPauses++; notePause(); }
+            // (survival3) the Safety threshold study: the episode's highest predicted fall, and health before landing
+            if (rules.fallDamage && c.velocity().y < 0 && !StateInfo.climbable[s] && !StateInfo.scaffolding[s]) { boolean was = safetyPaused; double pp = pausePred; safetyWouldPause(y); maxPred = Math.max(maxPred, pausePred); pausePred = pp; safetyPaused = was; }
+            if (StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) maxPred = 0;
+            hpAir = c.health();
             return;
         }
+        if (airT0 >= 0 && maxPred > 3.9) {
+            if (maxPred >= 4.0 - 1e-6 - 1e-9) pauses40++;
+            else { pauses39only++; landCheck = ticks + 2; landHp = hpAir; }
+        }
+        maxPred = 0;
+        if (landCheck >= 0 && ticks >= landCheck) { if (c.health() < landHp - 0.01f) pauses39onlyHurt++; landCheck = -1; }
         if (airT0 >= 0) { lastAirWhat = airWhat; lastAirX0 = airX0; lastAirY0 = airY0; lastAirZ0 = airZ0; lastAirTicks = ticks - airT0; }
         airT0 = -1;
         safetyPaused = false;
@@ -155,6 +165,10 @@ public class Body {
      *  carries scaffolding (Safety leaves that fall to the catch). Counted once per airborne spell. With the hurts
      *  (Safety's stopOnDamage) this is what would pause a real-client job. */
     public long safetyPauses;
+    /** (survival3, Safety threshold study) airborne episodes whose highest predicted fall was 4.0+ / in (3.9, 4.0), and
+     *  of the latter those whose landing hurt. */
+    public long pauses40, pauses39only, pauses39onlyHurt;
+    private double maxPred; private float hpAir = 20, landHp; private long landCheck = -1;
     private boolean safetyPaused;
     static final boolean SLIDE_SW = Sw.env("MCB_SLIDE") != null;
     /** (survival3) MCB_SAFETY40: the client mod's fall pause at 4.0 (mcbc.Safety.FALL_PAUSE); default 3.9. */
