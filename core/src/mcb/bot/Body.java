@@ -1114,6 +1114,9 @@ public class Body {
 
     /** (survival) MCB_TOOLS: break with the kit tool that fits the block (StateInfo.tool), when it is carried. */
     static final boolean TOOLS = Sw.env("MCB_TOOLS") != null;
+    /** (int3) MCB_SILK (on by default, acts only with MCB_TOOLS and the kit's tools): silk-only blocks with no tool of their
+     *  own are broken with the silk-touch pickaxe. */
+    static final boolean SILK = Sw.env("MCB_SILK") != null;
     /** (survival) Item ids of the pickaxe, axe, shovel, hoe and shears (index = StateInfo.tool - 1); null = none. */
     public int[] tools;
     public long toolSwaps;
@@ -1121,6 +1124,10 @@ public class Body {
         int k = mcb.build.StateInfo.tool[state];
         // (FLOOD_SEAL) ice with the silk-touch axe: it drops itself and leaves no water behind
         if (FLOOD_SEAL && mcb.build.StateInfo.ice[state] && tools.length > 1) k = 2;
+        // (int3, owner: silk touch on every tool where it applies) a block that drops itself only with silk touch and has no
+        // tool of its own (glass, glowstone, sea lanterns ...) is broken with the pickaxe (the kit's tools all carry silk
+        // touch), not by hand
+        if (k == 0 && mcb.build.StateInfo.silk[state] && SILK) k = 1;
         if (k <= 0 || k > tools.length) return;
         int item = tools[k - 1];
         if (heldItem() == item || count(item) == 0) return;

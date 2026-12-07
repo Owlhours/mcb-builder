@@ -574,7 +574,8 @@ public final class SurvivalRun {
 
     static ItemStack[] tools(Env env) {
         return new ItemStack[] {
-            kitItem(env, Items.NETHERITE_PICKAXE, 1, Enchantments.EFFICIENCY, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1, Enchantments.FORTUNE, 3),
+            // (int3, owner 12-06: silk touch on every tool where it applies; MCB_SURV_FORTUNE=1 = the round-2 kit's fortune III pickaxe)
+            kitItem(env, Items.NETHERITE_PICKAXE, 1, Enchantments.EFFICIENCY, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1, System.getenv("MCB_SURV_FORTUNE") != null ? Enchantments.FORTUNE : Enchantments.SILK_TOUCH, System.getenv("MCB_SURV_FORTUNE") != null ? 3 : 1),
             kitItem(env, Items.NETHERITE_AXE, 1, Enchantments.EFFICIENCY, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1, Enchantments.SILK_TOUCH, 1),
             kitItem(env, Items.NETHERITE_SHOVEL, 1, Enchantments.EFFICIENCY, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1, Enchantments.SILK_TOUCH, 1),
             kitItem(env, Items.NETHERITE_HOE, 1, Enchantments.EFFICIENCY, 5, Enchantments.UNBREAKING, 3, Enchantments.MENDING, 1, Enchantments.SILK_TOUCH, 1),

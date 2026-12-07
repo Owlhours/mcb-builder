@@ -91,6 +91,9 @@ public final class StateInfo {
     public static boolean[] pistonBase;   // a piston or sticky piston (not its head)
     public static boolean[] machine;      // piston bases and heads, observers, slime and honey blocks: parts of machines
     public static boolean[] tnt, hopper, bamboo, bambooShoot, cobweb, ice, chain;
+    /** (survival, MCB_TOOLS) broken without silk touch the block drops something else or nothing (glass, ice, grass block,
+     *  stone, ores, glowstone, bookshelves ...): the bot breaks it with a silk-touch tool when it carries one. */
+    public static boolean[] silk;
     /** (survival) powder snow (MCB_SNOWGUARD / MCB_SNOWDIG). */
     public static boolean[] powder;
 
@@ -140,7 +143,7 @@ public final class StateInfo {
         decorWide = new boolean[n]; gameMaster = new boolean[n];
         chest = new boolean[n]; door = new boolean[n]; handTrapdoor = new boolean[n]; fenceGate = new boolean[n]; pistonBase = new boolean[n];
         machine = new boolean[n]; powder = new boolean[n]; tnt = new boolean[n]; hopper = new boolean[n]; bamboo = new boolean[n]; bambooShoot = new boolean[n];
-        cobweb = new boolean[n]; ice = new boolean[n]; chain = new boolean[n];
+        cobweb = new boolean[n]; ice = new boolean[n]; chain = new boolean[n]; silk = new boolean[n];
         chestType = new byte[n]; chestFacing = new byte[n]; chestLink = new byte[n]; chestSingle = new char[n];
         doorLower = new boolean[n]; doorHingeRight = new boolean[n]; doorFacing = new byte[n]; facing = new byte[n]; axis = new byte[n];
         scaffoldDistance = new byte[n]; scaffoldBottom = new boolean[n];

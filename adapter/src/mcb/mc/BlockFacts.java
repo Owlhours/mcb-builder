@@ -273,6 +273,7 @@ public final class BlockFacts {
             StateInfo.bambooShoot[i] = b == Blocks.BAMBOO_SAPLING;
             StateInfo.cobweb[i] = b == Blocks.COBWEB;
             StateInfo.ice[i] = b == Blocks.ICE;
+            StateInfo.silk[i] = silkOnly(StateInfo.blockName[i]);
             StateInfo.chain[i] = b.getClass() == net.minecraft.world.level.block.ChainBlock.class;
             StateInfo.axis[i] = 1;
             if (s.hasProperty(BlockStateProperties.AXIS)) {
@@ -321,5 +322,22 @@ public final class BlockFacts {
             || b instanceof net.minecraft.world.level.block.LecternBlock || b instanceof net.minecraft.world.level.block.DiodeBlock
             || b instanceof net.minecraft.world.level.block.AbstractSkullBlock || b instanceof net.minecraft.world.level.block.DaylightDetectorBlock
             || b instanceof net.minecraft.world.level.block.SignBlock || b instanceof net.minecraft.world.level.block.AbstractBannerBlock;
+    }
+
+    /** (survival, MCB_TOOLS) Blocks that drop something else (or nothing) unless broken with silk touch: by name. */
+    static boolean silkOnly(String n) {
+        if (n == null) return false;
+        if (n.contains("glass") || n.endsWith("_ore") || n.contains("sculk") || n.contains("coral") || n.contains("amethyst_") || n.startsWith("infested_")
+            || n.endsWith("_leaves") || n.endsWith("campfire") || n.endsWith("mushroom_block")) return true;
+        switch (n) {
+            case "ice": case "packed_ice": case "blue_ice": case "grass_block": case "mycelium": case "podzol": case "stone": case "deepslate":
+            case "glowstone": case "sea_lantern": case "bookshelf": case "chiseled_bookshelf": case "melon": case "clay": case "snow_block": case "snow":
+            case "turtle_egg": case "bee_nest": case "beehive": case "ender_chest": case "gilded_blackstone": case "mushroom_stem": case "cobweb":
+            case "short_grass": case "tall_grass": case "fern": case "large_fern": case "dead_bush": case "seagrass": case "tall_seagrass": case "vine":
+            case "nether_sprouts": case "hanging_roots": case "small_dripleaf": case "big_dripleaf": case "twisting_vines": case "weeping_vines":
+            case "moss_carpet": case "pale_moss_carpet": case "suspicious_sand": case "suspicious_gravel": case "creaking_heart": case "resin_clump":
+                return true;
+            default: return false;
+        }
     }
 }

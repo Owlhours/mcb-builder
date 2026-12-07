@@ -55,7 +55,7 @@ public final class Sw {
         // hands the planner (food items, kit tools, the hut, a death to recover from); without it they do nothing, so the
         // depot and client lists are unchanged. MCB_EAT on in the client mod by the owner's decision (12-06).
         Map.entry("MCB_EAT", "1"), Map.entry("MCB_TOOLS", "1"), Map.entry("MCB_HUTNIGHT", "1"),
-        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"));
+        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"), Map.entry("MCB_SILK", "1"));
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }
