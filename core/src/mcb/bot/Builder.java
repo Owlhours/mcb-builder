@@ -237,6 +237,83 @@ public final class Builder extends Supplies {
         return left;
     }
 
+    // ------------------------------------------------------------------ (survival3, owner 12-07 "Let the bot level it")
+    /** MCB_LEVEL=<depth>: after clearing the box (the cut) and before building, the bot fills the dips under the
+     *  footprint (the fill): in every column of the box, the cells from just under the floor (oy-1) down to the
+     *  ground that are air, replaceable or water, when the ground is at most <depth> cells down (deeper dips keep the
+     *  old way: the bottom layer is supported as the bot goes). Lowest cells first, the nearest first; full blocks of
+     *  natural kinds the bot carries beyond what the build still needs first (the dirt and stone the cut gave), then
+     *  the loose block while more than MCB_LEVEL_KEEP (64) stay for climbing; at most MCB_LEVEL_MAX (160) blocks per
+     *  run. The fill sits outside the box: the judge does not count it, the clean-up leaves it. Off by default. */
+    static final int LEVEL = Sw.envInt("MCB_LEVEL", 0);
+    static final int LEVEL_MAX = Sw.envInt("MCB_LEVEL_MAX", 160), LEVEL_KEEP = Sw.envInt("MCB_LEVEL_KEEP", 64);
+    static final String[] LEVEL_FILLERS = {"dirt", "coarse_dirt", "rooted_dirt", "cobblestone", "cobbled_deepslate", "stone", "andesite", "diorite",
+        "granite", "tuff", "deepslate", "netherrack", "blackstone", "calcite", "mud", "packed_mud", "moss_block"};
+    public static long levelCells, levelFilled, levelFails, levelDeep, levelLoose, levelOwn;
+    boolean levelFillable(int s) { return s == 0 || StateInfo.air[s] || (StateInfo.replaceable[s] && !StateInfo.lava[s]) || (StateInfo.water[s] && !StateInfo.lava[s]); }
+
+    public void levelSite() {
+        if (LEVEL <= 0 || c.dead()) return;
+        // the dip cells, column by column
+        it.unimi.dsi.fastutil.ints.IntArrayList cells = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+            int y = g.oy - 1, n = 0;
+            while (n <= LEVEL && g.in(x, y, z) && levelFillable(g.get(x, y, z))) { y--; n++; }
+            if (n == 0) continue;
+            int ground = g.in(x, y, z) ? g.get(x, y, z) : 0;
+            if (n > LEVEL || ground == 0 || StateInfo.lava[ground] || !(StateInfo.fullCube[ground] || StateInfo.sturdyTop[ground])) { levelDeep++; continue; }
+            for (int k = 1; k <= n; k++) cells.add(g.idx(x, y + k, z));
+        }
+        if (cells.isEmpty()) return;
+        levelCells += cells.size();
+        // what the build still needs of each item (the cut's surplus may go into the fill)
+        it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap need = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+        for (int y = g.oy; y < g.oy + g.sy; y++) for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+            int i = g.idx(x, y, z);
+            if (needs(i)) need.addTo(spec(g.tgt[i]).item, 1);
+        }
+        int[] fillers = new int[LEVEL_FILLERS.length];
+        for (int k = 0; k < fillers.length; k++) fillers[k] = StateInfo.defaultState(LEVEL_FILLERS[k]);
+        String old = enter("level");
+        if (Trace.sink != null) Trace.sink.event(ticks, "level", Trace.NO, 0, 0, cells.size() + " dip cells, " + levelDeep + " columns too deep");
+        try {
+            int done = 0;
+            for (int y = g.y0; y < g.oy && done < LEVEL_MAX && !c.dead(); y++) {
+                it.unimi.dsi.fastutil.ints.IntArrayList layer = new it.unimi.dsi.fastutil.ints.IntArrayList();
+                for (int k = 0; k < cells.size(); k++) if (g.yOf(cells.getInt(k)) == y) layer.add(cells.getInt(k));
+                while (!layer.isEmpty() && done < LEVEL_MAX && !c.dead()) {
+                    int best = -1; double bd = Double.MAX_VALUE;
+                    for (int k = 0; k < layer.size(); k++) {
+                        int i = layer.getInt(k);
+                        double dx = g.xOf(i) + 0.5 - c.x(), dz = g.zOf(i) + 0.5 - c.z();
+                        if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; best = k; }
+                    }
+                    int i = layer.removeInt(best);
+                    int x = g.xOf(i), z = g.zOf(i);
+                    if (!levelFillable(g.get(x, y, z))) continue;
+                    int below = g.get(x, y - 1, z);
+                    if (levelFillable(below)) { levelFails++; continue; }   // (the cell under it could not be filled)
+                    // the filler: a natural block carried beyond the build's need, else the loose block above the reserve
+                    int state = -1; boolean loose = false;
+                    for (int f : fillers) {
+                        if (f < 0) continue;
+                        int it = StateInfo.item[f];
+                        if (it == scaffoldItem) continue;
+                        if (count(it) - need.get(it) > 0) { state = f; break; }
+                    }
+                    if (state < 0 && count(scaffoldItem) > LEVEL_KEEP && StateInfo.fullCube[scaffoldState] && !StateInfo.gravity[scaffoldState]) { state = scaffoldState; loose = true; }
+                    if (state < 0) { if (Trace.sink != null) Trace.sink.event(ticks, "level_end", x, y, z, "no filler"); return; }
+                    int r = attempt(x, y, z, state, spec(state), false);
+                    if (r == PLACED) { done++; levelFilled++; if (loose) levelLoose++; else levelOwn++; }
+                    else levelFails++;
+                }
+            }
+        } finally {
+            enter(old);
+            undoRope();
+        }
+    }
+
     /** A block where the target has nothing or something of another kind. */
     public boolean clearWanted(int i) {
         int w = g.cur[i];
