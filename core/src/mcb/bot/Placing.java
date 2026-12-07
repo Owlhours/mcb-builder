@@ -933,6 +933,7 @@ abstract class Placing extends Moves {
             omPlaced++;
             if (OM_STOP && ci == omGoal) walkStop = true;
             blocked.remove(ci);
+            if (SWEEP_BACK && needs(ci)) { sweepBacks++; return true; }
             setNext(x, z, scanColumn(x, y + 1, z));
             return true;
         }
@@ -1050,6 +1051,9 @@ abstract class Placing extends Moves {
                     if (placeFromHere(x, y, z, t, sp)) {
                         coverSwept++;   // (COVER_TOUR: what a tour step's sweep placed)
                         blocked.remove(i);
+                        // SWEEP_BACK: in place but not finished (snow short of layers, a slab not doubled, something still to
+                        // be set right - the further clicks were out of reach from here): the cell stays its column's next
+                        if (SWEEP_BACK && needs(i)) { sweepBacks++; again = true; continue; }
                         setNext(x, z, scanColumn(x, y + 1, z));
                         again = true;
                     }
@@ -1063,6 +1067,12 @@ abstract class Placing extends Moves {
         }
     }
     boolean sweeping;
+    /** SWEEP_BACK (reach experiment, MCB_SWEEPBACK): a cell that a sweep (or a click on the move) put a block into, but
+     *  not in its final form, stays the next cell of its column: the main programme comes back to it (doCell: top-up,
+     *  adjust) instead of going on above it for good. Before, such a cell was in no list at all: ed1630b8 ended with 19
+     *  snow cells short of layers, each placed in passing from a spot the snow's top was out of reach of. */
+    static final boolean SWEEP_BACK = Sw.env("MCB_SWEEPBACK") != null;
+    public long sweepBacks;
     static final boolean SWEEP_ONCE = System.getenv("MCB_NO_SWEEPONCE") == null;
     long sweepTicks = -1, sweepEdits = -1; int sweepCell = -1; boolean sweepNone;
     public long sweeps, sweepRepeats, sweepRepeatExpanded;
