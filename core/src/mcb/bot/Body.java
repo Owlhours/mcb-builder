@@ -1094,7 +1094,7 @@ public class Body {
         if (NO_STAND && noFootingUnder(x, y, z)) return false;
         // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
-        if (TOOLS && tools != null) holdTool(before);
+        if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
         c.clickAttack();
@@ -1120,6 +1120,9 @@ public class Body {
     /** (survival) Item ids of the pickaxe, axe, shovel, hoe and shears (index = StateInfo.tool - 1); null = none. */
     public int[] tools;
     public long toolSwaps;
+    /** (int3) breaks of silk-only blocks (StateInfo.silk) begun with a kit tool in hand (the kit's tools carry silk touch). */
+    public long silkBreaks;
+    boolean isKitTool(int item) { if (tools == null || item < 0) return false; for (int t : tools) if (t == item) return true; return false; }
     void holdTool(int state) {
         int k = mcb.build.StateInfo.tool[state];
         // (FLOOD_SEAL) ice with the silk-touch axe: it drops itself and leaves no water behind

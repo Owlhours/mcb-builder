@@ -130,7 +130,7 @@ public final class SurvivalRun {
         long recTicks, recWait;
         int recEaten;   // food items eaten during the current recovery (MCB_RECOVER: not a loss)
         final DropTracker drops = new DropTracker();
-        long meals, sleeps, bedTicks, toolSwaps, hutNights, torches, flees, fleeTicks;
+        long meals, sleeps, bedTicks, toolSwaps, hutNights, torches, flees, fleeTicks, silkBreaks;
         int lastTools = -1;
         float lastHp = -1, lastAbs; int lastFood = -1;
         double lx = Double.NaN, lz;
@@ -290,7 +290,7 @@ public final class SurvivalRun {
                 b.status = String.valueOf(e.getMessage()).equals("wall limit") ? "wall limit" : "crash: " + e;
             }
             placed += b.placed; broken += b.broken; trips += b.trips;
-            st.meals += b.meals; st.sleeps += b.sleeps; st.bedTicks += b.nightTicks + b.hutTicks; st.toolSwaps += b.toolSwaps; st.hutNights += b.hutNights; st.torches += b.torchesPlaced; st.flees += b.flees; st.fleeTicks += b.fleeTicks;
+            st.meals += b.meals; st.sleeps += b.sleeps; st.bedTicks += b.nightTicks + b.hutTicks; st.toolSwaps += b.toolSwaps; st.silkBreaks += b.silkBreaks; st.hutNights += b.hutNights; st.torches += b.torchesPlaced; st.flees += b.flees; st.fleeTicks += b.fleeTicks;
             status = b.status;
             if (!b.died) break;
             // ---- a death
@@ -438,6 +438,7 @@ public final class SurvivalRun {
         c.put("kit_replaced", "" + st.kitReplaced); c.put("rec_ticks", "" + st.recTicks); c.put("rec_wait", "" + st.recWait); c.put("rec_deaths", "" + st.recDeaths);
         c.put("drop_despawned", "" + st.drops.despawned); c.put("drop_burned", "" + st.drops.burned); c.put("drop_void", "" + st.drops.voided);
         c.put("drop_mob", "" + st.drops.mob); c.put("drop_notfound", "" + st.drops.notFound);
+        c.put("silk_breaks", "" + st.silkBreaks);   // (int3) silk-only blocks broken with a silk-touch kit tool
         if (tw != null) {
             tw.judged(out.judge, snap, surv);
             Map<String, Object> meta = new HashMap<>();
