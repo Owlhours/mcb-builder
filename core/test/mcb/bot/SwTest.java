@@ -73,13 +73,17 @@ class SwTest {
     }
 
     @Test void everyDefaultIsReadThroughSwEnv() throws IOException {
-        Path src = Path.of("core/src");
-        if (!Files.isDirectory(src)) return;   // (run from somewhere other than the repository root: nothing to scan)
+        // core and the adapters (a survival-only switch such as MCB_RECOVER is read in adapter/headless and adapter/server)
+        List<Path> roots = new ArrayList<>(List.of(Path.of("core/src")));
+        if (!Files.isDirectory(roots.get(0))) return;   // (run from somewhere other than the repository root: nothing to scan)
+        if (Files.isDirectory(Path.of("adapter")))
+            try (Stream<Path> ads = Files.list(Path.of("adapter"))) { ads.map(a -> a.resolve("src")).filter(Files::isDirectory).forEach(roots::add); }
         StringBuilder all = new StringBuilder();
-        try (Stream<Path> files = Files.walk(src)) {
-            for (Path p : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".java") && !f.endsWith("Sw.java"))::iterator)
-                all.append(Files.readString(p)).append('\n');
-        }
+        for (Path src : roots)
+            try (Stream<Path> files = Files.walk(src)) {
+                for (Path p : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".java") && !f.endsWith("Sw.java"))::iterator)
+                    all.append(Files.readString(p)).append('\n');
+            }
         String text = all.toString();
         List<String> unread = new ArrayList<>(), bypassed = new ArrayList<>();
         for (String k : Sw.DEFAULTS.keySet()) {
