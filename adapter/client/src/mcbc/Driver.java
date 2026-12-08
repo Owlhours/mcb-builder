@@ -76,8 +76,12 @@ public final class Driver {
             net.minecraft.world.entity.Entity e = mc.level.getEntity(f.attackEntity);
             double rr = mc.player.entityInteractionRange();
             if (e != null && e.isAlive() && e.getBoundingBox().distanceToSqr(mc.player.getEyePosition()) <= rr * rr) {
-                mc.gameMode.attack(mc.player, e);
-                mc.player.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+                // through Minecraft.startAttack with the entity as the crosshair's hit: gameMode.attack and the version's own
+                // swing (26.2 swing(hand); 26.3 swing(hand, animation, false) + punch), as the vanilla client does
+                var was = mc.hitResult;
+                mc.hitResult = new net.minecraft.world.phys.EntityHitResult(e);
+                acc.mcbc$startAttack();
+                mc.hitResult = was;
             }
         }
         if (f.attackClick) {
