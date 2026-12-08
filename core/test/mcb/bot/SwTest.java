@@ -62,8 +62,9 @@ class SwTest {
         assertEquals("12", Sw.resolve("MCB_CLIMBH", null, false));
         // default3 (owner 12-08, "Make it default now"): survival3's recommended survival set
         for (String on : new String[] {"MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK",
-                "MCB_FLOODSEAL", "MCB_CELLCLEAR", "MCB_FIGHT", "MCB_ROPENIGHT", "MCB_TILL", "MCB_HARVEST", "MCB_GRASSDIRT"})
+                "MCB_FLOODSEAL", "MCB_CELLCLEAR", "MCB_FIGHT", "MCB_TILL", "MCB_HARVEST", "MCB_GRASSDIRT"})
             assertNotNull(Sw.resolve(on, null, false), on + " should be on by default");
+        assertNull(Sw.resolve("MCB_ROPENIGHT", null, false), "MCB_ROPENIGHT stays off (owner 12-08)");
         assertEquals("last", Sw.resolve("MCB_SNOWDIG", null, false));
         assertEquals("3%,1", Sw.resolve("MCB_SURV_SLACK", null, false));
         assertEquals("18", Sw.resolve("MCB_EAT_HP", null, false));

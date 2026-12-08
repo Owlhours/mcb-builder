@@ -63,9 +63,10 @@ public final class Sw {
         Map.entry("MCB_STRAYBOX", "1"), Map.entry("MCB_LAVAGUARD", "1"), Map.entry("MCB_SNOWGUARD", "1"),
         Map.entry("MCB_SWIM", "1"), Map.entry("MCB_CLEARSTOCK", "1"), Map.entry("MCB_FLOODSEAL", "1"),
         Map.entry("MCB_CELLCLEAR", "1"), Map.entry("MCB_SNOWDIG", "last"),
-        // survival3: sword fights, rope down at nightfall, kit slack (harness kit), tilling, eat when hurt,
-        // harvest natural blocks when out of stock, dirt for grass under a grass killer, level the dips under the footprint
-        Map.entry("MCB_FIGHT", "1"), Map.entry("MCB_ROPENIGHT", "1"), Map.entry("MCB_SURV_SLACK", "3%,1"),
+        // survival3: sword fights, kit slack (harness kit), tilling, eat when hurt, harvest natural blocks when out of
+        // stock, dirt for grass under a grass killer, level the dips under the footprint. Not MCB_ROPENIGHT (owner 12-08:
+        // no benefit; without it survival mid 5 -> 7)
+        Map.entry("MCB_FIGHT", "1"), Map.entry("MCB_SURV_SLACK", "3%,1"),
         Map.entry("MCB_TILL", "1"), Map.entry("MCB_EAT_HP", "18"), Map.entry("MCB_HARVEST", "1"),
         Map.entry("MCB_GRASSDIRT", "1"), Map.entry("MCB_LEVEL", "4"));
 
