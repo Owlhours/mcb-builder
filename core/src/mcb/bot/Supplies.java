@@ -747,7 +747,7 @@ abstract class Supplies extends Scaffolds {
         return ItemInfo.NONE;
     }
     /** the owner's tool for boxes (MCB_BOXTOOL in the harness; any pickaxe in the supply): kept like the boxes */
-    boolean keepItem(int it) { return (SHULKER_N > 0 && it == ItemInfo.SHULKER_BOX) || (shulkerOn() && it >= 0 && it == pickaxeIn(it)); }
+    boolean keepItem(int it) { return shulkerOn() && (it == ItemInfo.SHULKER_BOX || it >= 0 && it == pickaxeIn(it)); }
     int pickaxeIn(int it) { pickaxe(); for (int id : PICK_IDS) if (id == it) return it; return ItemInfo.NONE - 1; }
     /** where a box can go: an air cell beside the bot with a floor under it (a block with a sturdy top, or scaffolding),
      *  the cell above it free (the lid, and head room to step in). Best: the same level, a side neighbour (one step in
@@ -910,7 +910,7 @@ abstract class Supplies extends Scaffolds {
                 }
         return s;
     }
-    boolean tempItem(int it) { return isLoose(it) || it == towerItem || (SHULKER_N > 0 && it == ItemInfo.SHULKER_BOX) || keepItem(it); }
+    boolean tempItem(int it) { return isLoose(it) || it == towerItem || keepItem(it); }
     /** a cell needs this kind, the bot has none, a box holds it: unpack that box here */
     boolean unpack(int item) {
         unpackNoSpot = false;
