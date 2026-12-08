@@ -45,8 +45,11 @@ abstract class Placing extends Moves {
      *  scaffoldOk.) */
     static final int HELP_EARLY = Sw.env("MCB_HELPEARLY") == null ? 0 : Integer.parseInt(Sw.env("MCB_HELPEARLY"));
     /** FREE_LOOK (MCB_FREELOOK=1: parts whose state the look's pitch decides - dropper, dispenser, observer, piston ...;
-     *  =2: any state the look decides, stairs and furnaces too). See Body.freeLook and Builder.attempt. */
-    static final int FREE_LOOK = Sw.env("MCB_FREELOOK") == null ? 0 : "2".equals(Sw.env("MCB_FREELOOK")) ? 2 : 1;
+     *  =2: any state the look decides, stairs and furnaces too; =3: as 1 but only as a last resort, once the main pass is
+     *  over, so every real look gets its chance first and the part keeps its place in the order; =4: as 1 but only
+     *  pistons wait for the end of the main pass). See Body.freeLook and
+     *  Builder.attempt. */
+    static final int FREE_LOOK = Sw.env("MCB_FREELOOK") == null ? 0 : "2".equals(Sw.env("MCB_FREELOOK")) ? 2 : "3".equals(Sw.env("MCB_FREELOOK")) ? 3 : "4".equals(Sw.env("MCB_FREELOOK")) ? 4 : 1;
     static final boolean FREE_LOOK_LOG = System.getenv("MCB_FREELOOK_LOG") != null;
     public final java.util.TreeMap<String, Integer> freeLookKinds = new java.util.TreeMap<>();
     private final java.util.HashMap<Integer, Integer> lookDec = new java.util.HashMap<>();

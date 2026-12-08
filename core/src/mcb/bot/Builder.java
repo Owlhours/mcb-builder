@@ -2141,7 +2141,7 @@ public final class Builder extends Supplies {
                 }
                 // FREE_LOOK: no stance gives the click with a real look, and the look decides this part's state: once more
                 // with any look allowed for a click on a face in reach
-                if (FREE_LOOK != 0 && !freeLook && !sealRefused && dbgClick + dbgPillarClick == 0 && lookDecides(sp) >= (FREE_LOOK == 2 ? 1 : 2)) {
+                if (FREE_LOOK != 0 && (FREE_LOOK != 3 || mainDone) && (FREE_LOOK != 4 || mainDone || !StateInfo.pistonBase[sp.first]) && !freeLook && !sealRefused && dbgClick + dbgPillarClick == 0 && lookDecides(sp) >= (FREE_LOOK == 2 ? 1 : 2)) {
                     freeLook = true;
                     int r;
                     try { r = attempt(x, y, z, t, sp, mayEscape); } finally { freeLook = false; }
