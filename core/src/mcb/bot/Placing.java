@@ -199,7 +199,15 @@ abstract class Placing extends Moves {
         return pred != 0 && StateInfo.loose[pred] == StateInfo.loose[want] && gateOk(pred, want, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
     }
 
+    /** SEAL_GROUND (reach experiment, MCB_SEALGROUND): placeFromHere asks sealsIn only once the bot stands. b2fd8aad: the
+     *  bot, on a floor of trapdoors, placed a redstone torch that opened them; for the two ticks of its fall the next
+     *  block of the sweep - the head room of its only jump out - passed the check unasked, and the bot spent the rest of
+     *  the run in a 7-cell corridor (12,374 cells missing). */
+    static final boolean SEAL_GROUND = Sw.env("MCB_SEALGROUND") != null;
     boolean placeFromHere(int x, int y, int z, int t, Spec sp) {
+        // SEAL_GROUND: sealsIn answers "no" for a bot off the ground (it cannot say where the bot will stand) - and the
+        // block then went in two ticks later, once the bot had landed. The bot lands first.
+        if (SEAL_GROUND && !c.onGround()) settle();
         if (sealsIn(x, y, z, sp.first)) { sealRefused = true; if (watched(x, y, z)) log("WATCH placeFromHere: would shut the bot in"); return false; }
         if (rescueTowers(x, y, z, sp.first)) { if (watched(x, y, z)) log("WATCH placeFromHere: columns rescued first"); return false; }
         if (watched(x, y, z)) log("WATCH placeFromHere from " + rel(cx(), cy(), cz()) + " sneaking=" + c.sneaking() + " leaning=" + leaning);
