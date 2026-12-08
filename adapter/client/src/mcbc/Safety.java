@@ -37,9 +37,9 @@ public final class Safety {
         if (!p.onGround() && !p.onClimbable() && p.getDeltaMovement().y < 0) {
             // where will it land, and will that hurt? (fall damage is floor(fall - 3); a ladder, scaffolding, vines,
             // water or a bed catch the fall)
-            // SLIDE (MCB_SLIDE; descent experiment): sneak held in the air, a scaffolding column's top lets the player in and
-            // the climbable cell resets the fall: a column under the player is a catch then
-            double total = p.fallDistance + landingDrop(level, p, (SLIDE || CATCH) && p.isShiftKeyDown());   // (CATCH: the catch sneaks into its piece, as SLIDE does)
+            // with sneak held in the air, a scaffolding column's top lets the player in and the climbable cell resets the
+            // fall: a column under the player is a catch then (CATCH: the catch sneaks into its piece)
+            double total = p.fallDistance + landingDrop(level, p, CATCH && p.isShiftKeyDown());
             // CATCH (MCB_CATCH; deaths experiment): with scaffolding on it, the bot's own catch (Body.catchBefore) places a
             // piece under itself and lands in it; stopping here would hand over a player in mid-fall. A catch that fails
             // still ends in damage, which stops the job above.
@@ -88,7 +88,6 @@ public final class Safety {
     }
 
     /** How far the player still falls before it lands on something that does not catch it (0 if it is caught). */
-    static final boolean SLIDE = mcb.bot.Sw.env("MCB_SLIDE") != null;
     static final boolean CATCH = mcb.bot.Sw.env("MCB_CATCH") != null;
 
     static double landingDrop(ClientLevel level, LocalPlayer p) { return landingDrop(level, p, false); }

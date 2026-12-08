@@ -171,7 +171,7 @@ abstract class Placing extends Moves {
         if (sealsIn(x, y, z, sp.first)) { sealRefused = true; if (watched(x, y, z)) log("WATCH placeFromHere: would shut the bot in"); return false; }
         if (rescueTowers(x, y, z, sp.first)) { if (watched(x, y, z)) log("WATCH placeFromHere: columns rescued first"); return false; }
         if (watched(x, y, z)) log("WATCH placeFromHere from " + rel(cx(), cy(), cz()) + " sneaking=" + c.sneaking() + " leaning=" + leaning);
-        if (!c.onGround() || (hspeed() > 0.003 && !(OM_NOSETTLE && !leaning && !holdSneak && !c.sneaking()))) settle();
+        if (!c.onGround() || hspeed() > 0.003) settle();
         // get the item into the hand first: fetching it from the inventory screen lets go of all keys
         if (!hold(sp.item, !leaning && !c.sneaking())) return false;
         if (tryPlace(x, y, z, t, sp)) return true;
@@ -180,35 +180,12 @@ abstract class Placing extends Moves {
         boolean wanted = false;
         for (int d = 0; d < 6 && !wanted; d++) wanted = StateInfo.interactive[g.get(x + DX[d], y + DY[d], z + DZ[d])];
         if (!wanted || onTower()) return false;   // (sneaking on scaffolding means sinking through it)
-        if (SNEAK_CHECK && !sneakClickable(x, y, z, sp)) { sneaksSaved++; return false; }
-        boolean pre = SNEAK_AUDIT && sneakClickable(x, y, z, sp);
         c.keys(false, false, false, false, false, true, false);
         tick(); tick();
         boolean ok = tryPlace(x, y, z, t, sp);
-        if (SNEAK_AUDIT) { if (ok && !pre) { sneakMissed++; var e2 = c.eye(); log("SNEAKAUDIT missed " + rel(x, y, z) + " eye " + String.format("%.3f,%.3f,%.3f", e2.x - g.ox, e2.y - g.oy, e2.z - g.oz)); } else if (ok) sneakHit++; else sneakFail++;
-            long n = sneakMissed + sneakHit + sneakFail; if ((n & 255) == 0 || (ok && !pre)) System.out.println("SNEAKAUDIT n=" + n + " hit=" + sneakHit + " fail=" + sneakFail + " missed=" + sneakMissed + (ok && !pre ? " at " + rel(x, y, z) : "")); }
         c.releaseKeys();
         tick();
         return ok;
-    }
-
-    /** SNEAK_CHECK (MCB_SNEAKCHECK turns it on): before sneaking for a second try (3 ticks), the faces tryPlace would
-     *  look at are looked at from the sneaking eyes (0.35 lower, the bot does not move): with none in reach and view,
-     *  the sneaking try cannot place either. In a build full of hoppers and chests every cell of a sweep that failed
-     *  standing cost those 3 ticks (3aa40858: about a third of its ticks). */
-    static final boolean SNEAK_CHECK = System.getenv("MCB_SNEAKCHECK") != null;
-    public long sneaksSaved;
-    /** (measuring) MCB_SNEAK_AUDIT: sneaking tries as before, counted against what sneakClickable said beforehand. */
-    static final boolean SNEAK_AUDIT = System.getenv("MCB_SNEAK_AUDIT") != null;
-    public long sneakMissed, sneakHit, sneakFail;
-    boolean sneakClickable(int x, int y, int z, Spec sp) {
-        var e = c.eye();
-        boolean needsSupport = !oracle.floats(sp.first);
-        for (int d = 0; d < 6; d++) {
-            if (needsSupport && g.in(x + DX[d], y + DY[d], z + DZ[d]) && scaffold.contains(g.idx(x + DX[d], y + DY[d], z + DZ[d]))) continue;
-            if (findClick(x, y, z, sp.first, sp.table, e.x, e.y - 0.35, e.z, true, 1 << d, click)) return true;
-        }
-        return false;
     }
 
     boolean tryPlace(int x, int y, int z, int t, Spec sp) {
@@ -346,14 +323,12 @@ abstract class Placing extends Moves {
                 }
             }
         }
-        // AIM_GRID (MCB_NO_AIMGRID turns it off): none of those points in view - a thin part (a closed trapdoor in the
+        // AIM_GRID: none of those points in view - a thin part (a closed trapdoor in the
         // top half of its cell, a fence gate) may still show a strip of a face: a 3 x 3 grid on every face of every box
-        if (AIM_GRID) {
-            // (first the way the bot looks now: right after a placement that is the ray of the placing click)
-            Hit now = aimDirs != 0xF && !yawOk(c.yaw()) ? null : oracle.pick(c, c.yaw(), c.pitch());
-            if (now != null && now.x == x && now.y == y && now.z == z) { aimGrid++; return true; }
-        }
-        if (AIM_GRID) for (int k = 0; k < b.length; k += 6) {
+        // (first the way the bot looks now: right after a placement that is the ray of the placing click)
+        Hit now = aimDirs != 0xF && !yawOk(c.yaw()) ? null : oracle.pick(c, c.yaw(), c.pitch());
+        if (now != null && now.x == x && now.y == y && now.z == z) { aimGrid++; return true; }
+        for (int k = 0; k < b.length; k += 6) {
             double[] lo = {x + b[k], y + b[k + 1], z + b[k + 2]}, hi = {x + b[k + 3], y + b[k + 4], z + b[k + 5]};
             for (int axis = 0; axis < 3; axis++) for (int side = 0; side < 2; side++) for (int u = 0; u < 3; u++) for (int v = 0; v < 3; v++) {
                 double[] pt = new double[3];
@@ -372,15 +347,13 @@ abstract class Placing extends Moves {
         }
         return false;
     }
-    static final boolean AIM_GRID = System.getenv("MCB_NO_AIMGRID") == null;
     public long aimGrid;
 
-    /** GATE_FACE (on; MCB_NO_GATEFACE turns it off): a closed fence gate opens away from the player, and vanilla turns it
+    /** GATE_FACE: a closed fence gate opens away from the player, and vanilla turns it
      *  round first when the player looks at its back (FenceGateBlock: facing == the player's direction's opposite ->
      *  facing = the player's direction). A gate to be opened is clicked only with a look whose direction keeps (or
      *  makes) the target's facing; aimDirs holds the directions allowed (bit = Direction's 2D value: 0 south, 1 west,
      *  2 north, 3 east), and planStance looks for a spot on the right side. */
-    static final boolean GATE_FACE = System.getenv("MCB_NO_GATEFACE") == null;
     int aimDirs = 0xF;
     private static int[] gateFacing;
     /** The facing of a fence gate state (2D value), -1 if none. */
@@ -396,7 +369,7 @@ abstract class Placing extends Moves {
     }
     /** The look directions a click on `now` may have on the way to `t` (0xF: any). */
     static int gateDirs(int now, int t) {
-        if (!GATE_FACE || !StateInfo.fenceGate[now] || !StateInfo.fenceGate[t]) return 0xF;
+        if (!StateInfo.fenceGate[now] || !StateInfo.fenceGate[t]) return 0xF;
         // (an open gate closes with its facing kept; a closed gate that is to stay closed is not clicked)
         if (!StateInfo.closedGate[now] || StateInfo.closedGate[t]) return 0xF;
         int ft = gateDir(t), fn = gateDir(now);
@@ -564,8 +537,7 @@ abstract class Placing extends Moves {
         if (cy() != y || g.stand16(x, y, z) != 0 || !g.passable(x, y + 2, z)) return false;
         int below = g.get(x, y - 1, z);
         if (!Ray.fullOutline(below) || StateInfo.interactive[below] || StateInfo.replaceable[below]) return false;
-        if (!depot && MINE_BUDGET && !selfWayDown(x, y, z)) return false;
-        if (ROPE_ROOF && roofsRope(x, y, z, t, x, y + 1, z)) { ropeRoofs++; ropeRoofSelf++; sealRefused = true; return false; }
+        if (!depot && !selfWayDown(x, y, z)) return false;
         // which way to face? (for blocks that take their direction from the player)
         float yaw = c.yaw();
         if (sp.table != null) {
@@ -638,7 +610,7 @@ abstract class Placing extends Moves {
                 if (DX[d] != 0) { ay = y + u; az = z + v; } else if (DY[d] != 0) { ax = x + u; az = z + v; } else { ax = x + u; ay = y + v; }
                 double dx = ax - ex, dy = ay - ey, dz = az - ez, hd = Math.sqrt(dx * dx + dz * dz);
                 if (hd < 1e-6 || Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.05) continue;
-                if (!ANYLAST && (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != nx || ray.hy != ny || ray.hz != nz || ray.face != OPP[d])) continue;
+                if (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != nx || ray.hy != ny || ray.hz != nz || ray.face != OPP[d]) continue;
                 float yaw = yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
                 int it = sp.item;
                 Hit hit = new Hit(ax, ay, az, OPP[d], nx, ny, nz, false);
@@ -679,12 +651,11 @@ abstract class Placing extends Moves {
                 double dx = ax - e.x, dy = ay - e.y, dz = az - e.z, hd = Math.sqrt(dx * dx + dz * dz);
                 if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.05) continue;
                 float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
-                Hit hit = ANYLAST ? new Hit(ax, ay, az, OPP[d], nx, ny, nz, false) : oracle.pick(c, yaw, pitch);
+                Hit hit = oracle.pick(c, yaw, pitch);
                 if (hit == null || hit.x != nx || hit.y != ny || hit.z != nz || hit.face != OPP[d]) continue;
                 int pred = oracle.predict(sp.item, hit, yaw, pitch, false);
                 if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
                 c.look(yaw, pitch);
-                if (ANYLAST) { c.forceHit(hit); anyfaceClicks++; }
                 c.clickUse();
                 tick();
                 int now = g.get(x, y, z);
@@ -768,7 +739,7 @@ abstract class Placing extends Moves {
             if (g.in(nx, ny, nz) && scaffold.contains(g.idx(nx, ny, nz)) && !oracle.floats(sp.first)) continue;
             // the face looks into the cell: the eye has to be on that side of it
             double side = DX[d] != 0 ? (x + 0.5 + 0.5 * DX[d] - ex) * DX[d] : DY[d] != 0 ? (y + 0.5 + 0.5 * DY[d] - ey) * DY[d] : (z + 0.5 + 0.5 * DZ[d] - ez) * DZ[d];
-            if (side < 0.02 && !ANYLAST) continue;
+            if (side < 0.02) continue;
             for (double u : INSIDE) for (double v : INSIDE) {
                 double ax = x + 0.5 + 0.5 * DX[d], ay = y + 0.5 + 0.5 * DY[d], az = z + 0.5 + 0.5 * DZ[d];
                 if (DX[d] != 0) { ay = y + u; az = z + v; } else if (DY[d] != 0) { ax = x + u; az = z + v; } else { ax = x + u; ay = y + v; }
@@ -776,9 +747,7 @@ abstract class Placing extends Moves {
                 if (hd < 1e-6 || Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.05) continue;
                 float yaw = yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
                 Hit hit;
-                if (ANYLAST) {
-                    hit = new Hit(ax, ay, az, OPP[d], nx, ny, nz, false);
-                } else if (act) {
+                if (act) {
                     hit = oracle.pick(c, yaw, pitch);
                     if (hit == null || hit.x != nx || hit.y != ny || hit.z != nz || hit.face != OPP[d]) continue;
                 } else {
@@ -789,7 +758,6 @@ abstract class Placing extends Moves {
                 if (pred == 0 || StateInfo.loose[pred] != StateInfo.loose[sp.first] || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
                 if (!act) return true;
                 c.look(yaw, pitch);
-                if (ANYLAST) { c.forceHit(hit); anyfaceClicks++; }
                 c.clickUse();
                 tick();
                 if (g.get(x, y, z) != 0) return true;
@@ -853,169 +821,6 @@ abstract class Placing extends Moves {
         return true;
     }
 
-    // ------------------------------------------------------------------ ONMOVE (experiment onmove, 2026-12-03)
-    /** ONMOVE (MCB_ONMOVE=1; =count only counts): while the bot walks a route, a cell the main programme would place
-     *  now (its column's next cell, the layer rule kept, a plain block carried in the hotbar) that a click from the
-     *  eye where the bot is right now would place exactly, is placed on the way: the view turns to it for that one
-     *  tick and the keys that keep the walk going (relative to the new view) are held. Never a cell the rest of the
-     *  route passes through, never one that would shut the bot in (sealsIn), never on a jump or in the air. */
-    static final String ONMOVE_V = Sw.env("MCB_ONMOVE");
-    static final boolean ONMOVE = ONMOVE_V != null && !"count".equals(ONMOVE_V);
-    static final boolean ONMOVE_COUNT = "count".equals(ONMOVE_V);
-    /** OM_STOP (MCB_OM_STOP=1, with ONMOVE): the route ends where the cell it was going for got placed on the way. */
-    static final boolean OM_STOP = ONMOVE && Sw.env("MCB_OM_STOP") != null;
-    /** OM_NOSETTLE (MCB_OM_NOSETTLE=1): clicks from the ground are aimed from where the eyes are, moving or not (the
-     *  game's ray is cast from there in the tick of the click); no waiting to stand still first; and a walk to a stand
-     *  ends once the body coasts to rest inside the stop's tolerance (follow0). */
-    static final boolean OM_NOSETTLE = Sw.env("MCB_OM_NOSETTLE") != null;
-    /** OM_PLAN (MCB_OM_PLAN=1, with ONMOVE): only cells the last load from the chests was planned for (Supplies.loadCells)
-     *  are placed on the way: an item carried for the cells that come next is not used up on others (more trips). */
-    static final boolean OM_PLAN = Sw.env("MCB_OM_PLAN") != null;
-    /** OM_FAR (MCB_OM_FAR=1, with ONMOVE): only cells out of reach from where the route ends are placed on the way; the
-     *  others are left for the sweep there (and the cover tour), which places them in a burst anyway (oak barn: on the
-     *  way 495 cells, the cover tour's 1,221 -> 781, 165 -> 188 routes, +4 % ticks). */
-    static final boolean OM_FAR = Sw.env("MCB_OM_FAR") != null;
-    boolean reachFromEnd(int x, int y, int z) {
-        int k = walkRouteLen - 1;
-        int ex = walkRoute[k * 3], ey = walkRoute[k * 3 + 1], ez = walkRoute[k * 3 + 2];
-        double dx = x + 0.5 - (ex + 0.5), dy = y + 0.5 - (ey + 1.62), dz = z + 0.5 - (ez + 0.5);
-        return dx * dx + dy * dy + dz * dz <= (reach + 0.5) * (reach + 0.5);
-    }
-    /** ONMOVE: how far across (in columns) cells are looked for around the bot. */
-    static final int ONMOVE_R = 5;
-    public long omTicks, omOpp, omPlaced, omFail, omWrong, omSealed, omOppCells;
-    private final Click omClick = new Click();
-
-    @Override protected boolean walkTick(int[] path, int i, int n, float walkYaw, boolean fwd, boolean jump, boolean sneak, boolean sprint) {
-        if ((!ONMOVE && !ONMOVE_COUNT) || walkRoute == null || colNext == null || sweeping || jump || sneak || leaning || holdSneak
-                || !c.onGround() || c.screenOpen() || c.sneaking()) return false;
-        omTicks++;
-        var e = c.eye();
-        double ex = e.x, ey = e.y, ez = e.z;
-        int bx = cx(), by = cy(), bz = cz();
-        double r2 = (reach - 0.05) * (reach - 0.05);
-        int found = 0;
-        for (int dz = -ONMOVE_R; dz <= ONMOVE_R; dz++) for (int dx = -ONMOVE_R; dx <= ONMOVE_R; dx++) {
-            int x = bx + dx, z = bz + dz;
-            if (x < g.ox || z < g.oz || x >= g.ox + g.sx || z >= g.oz + g.sz) continue;
-            int y = colNext[col(x, z)];
-            if (y == NONE || y > by + 6 || y < by - 5) continue;
-            double qx = x + 0.5 - ex, qy = y + 0.5 - ey, qz = z + 0.5 - ez;
-            if (qx * qx + qy * qy + qz * qz > r2 + 1.0) continue;
-            if (!eligible(x, z)) continue;
-            int ci = g.idx(x, y, z);
-            if (g.cur[ci] != 0 || deferred.contains(ci) || !needs(ci)) continue;
-            if (blocked.containsKey(ci) && blocked.get(ci) == surroundings(ci)) continue;
-            int t = g.tgt[ci];
-            Spec sp = spec(t);
-            if (!sp.placeable || sp.multi || sp.chest || sp.content != ItemInfo.NONE) continue;
-            if (StateInfo.scaffolding[t] || StateInfo.tnt[t] || StateInfo.fenceGate[t] || StateInfo.interactive[t]) continue;
-            if (scaffoldInColumn[col(x, z)] != 0) continue;
-            if (StateInfo.gravity[t]) { int b = g.get(x, y - 1, z); if (b == 0 || StateInfo.walkThrough[b] || StateInfo.replaceable[b]) continue; }
-            if (!inHotbar(sp.item)) continue;
-            if (OM_PLAN && !loadCells.contains(ci)) continue;
-            if (OM_FAR && reachFromEnd(x, y, z)) continue;
-            if (omBody(x, y, z) || onRoute(x, y, z, i)) continue;
-            if (towerNear(x, z)) continue;
-            if (!omClickable(x, y, z, t, sp, ex, ey, ez)) continue;
-            found++;
-            if (ONMOVE_COUNT) continue;
-            // the safety rules of placeFromHere: not shut in where it stands, and where the rest of the route ends
-            if (sealsIn(x, y, z, sp.first) || (oneWayAhead(i) && sealsEnd(ci, sp.first))) { omSealed++; continue; }
-            if (!hold(sp.item, false)) continue;
-            keysLookingAway(omClick.yaw, omClick.pitch, walkYaw, fwd, jump, sneak, sprint);
-            c.clickUse();
-            tick();
-            int now = g.get(x, y, z);
-            if (now == 0) { omFail++; failedClicks++; return true; }
-            placed++;
-            if (!sameKind(now, t) && StateInfo.loose[now] != StateInfo.loose[sp.first]) { omWrong++; misplaced++; log("ONMOVE MISPLACED " + StateInfo.name(now) + " in " + rel(x, y, z) + " wanted " + StateInfo.name(t)); return true; }
-            omPlaced++;
-            if (OM_STOP && ci == omGoal) walkStop = true;
-            blocked.remove(ci);
-            setNext(x, z, scanColumn(x, y + 1, z));
-            return true;
-        }
-        if (found > 0) { omOpp++; omOppCells += found; }
-        return false;
-    }
-
-    /** ONMOVE: the item is in the hotbar (no inventory screen on the way). */
-    boolean inHotbar(int item) {
-        for (int k = 0; k < 9; k++) { var st = c.inventorySlot(k); if (!st.isEmpty() && st.getItem() == item) return true; }
-        return false;
-    }
-
-    /** ONMOVE: the body, a little wider than it is (it moves this tick, and steers off the middle of a step), is in the cell. */
-    boolean omBody(int x, int y, int z) {
-        double px = c.x(), py = c.y(), pz = c.z(), w = 0.3 + 0.45;
-        return px + w > x && px - w < x + 1 && pz + w > z && pz - w < z + 1 && py + 1.8 + 0.6 > y && py - 0.6 < y + 1;
-    }
-
-    /** ONMOVE: does what is left of the route (from step i - 1 on) pass through the cell: the feet and head cells of
-     *  each step, the cell over the head where the way goes up, both corner cells of a diagonal step? */
-    boolean onRoute(int x, int y, int z, int i) {
-        int[] p = walkRoute;
-        for (int k = Math.max(0, i - 1); k < walkRouteLen; k++) {
-            int px = p[k * 3], py = p[k * 3 + 1], pz = p[k * 3 + 2];
-            int top = py + 1;
-            if (k + 1 < walkRouteLen && p[k * 3 + 4] > py) top = py + 2;
-            if (k > 0 && p[k * 3 - 2] < py) top = Math.max(top, py + 1);
-            if (x == px && z == pz && y >= py - 0 && y <= top) return true;
-            if (k > 0) {
-                int qx = p[k * 3 - 3], qy = p[k * 3 - 2], qz = p[k * 3 - 1];
-                int lo = Math.min(py, qy), hi = Math.max(top, qy + 1) + (py != qy ? 1 : 0);
-                if (y >= lo && y <= hi && ((x == px && z == qz) || (x == qx && z == pz)) && (qx != px && qz != pz)) return true;
-                if (x == qx && z == qz && y >= lo && y <= hi) return true;
-            }
-        }
-        return false;
-    }
-
-    /** ONMOVE: scaffolding columns of the bot's own within 4 columns (rescueTowers would want a look: not on the move). */
-    boolean towerNear(int x, int z) {
-        for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
-            int qx = x + dx, qz = z + dz;
-            if (g.in(qx, g.oy, qz) && scaffoldInColumn[col(qx, qz)] != 0) return true;
-        }
-        return false;
-    }
-
-    /** ONMOVE: a click from this eye position puts exactly the target state into the cell (game's own ray and rules). */
-    boolean omClickable(int x, int y, int z, int t, Spec sp, double ex, double ey, double ez) {
-        boolean needsSupport = !oracle.floats(sp.first);
-        for (int d = 0; d < 6; d++) {
-            if (needsSupport && g.in(x + DX[d], y + DY[d], z + DZ[d]) && scaffold.contains(g.idx(x + DX[d], y + DY[d], z + DZ[d]))) continue;
-            if (!findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 1 << d, omClick)) continue;
-            if (omClick.air || omClick.forced) continue;
-            Hit hit = oracle.pick(c, omClick.yaw, omClick.pitch);
-            if (hit == null || hit.x != omClick.nx || hit.y != omClick.ny || hit.z != omClick.nz || hit.face != omClick.face) continue;
-            int pred = oracle.predict(sp.item, hit, omClick.yaw, omClick.pitch, false);
-            if (pred == 0 || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z || !matches(pred, t) || !gateOk(pred, sp.first, x, y, z)) continue;
-            return true;
-        }
-        return false;
-    }
-
-    /** ONMOVE: the rest of the route has a step that cannot be walked back (a drop, a step down). */
-    boolean oneWayAhead(int i) {
-        int[] p = walkRoute;
-        for (int k = Math.max(1, i); k < walkRouteLen; k++) if (p[k * 3 + 1] < p[k * 3 - 2]) return true;
-        return false;
-    }
-
-    /** ONMOVE: with the block in the cell, no way out from where the route ends. */
-    boolean sealsEnd(int ci, int st) {
-        int k = walkRouteLen - 1;
-        int x = walkRoute[k * 3], y = walkRoute[k * 3 + 1], z = walkRoute[k * 3 + 2];
-        if (!g.in(x, y, z)) return false;
-        char was = g.cur[ci];
-        g.cur[ci] = (char) st;
-        boolean usableWas = witnessUsable, learnWas = witnessLearn;
-        witnessUsable = false; witnessLearn = false;
-        try { return !wayOut(x, y, z, acceptTraps); } finally { g.cur[ci] = was; witnessUsable = usableWas; witnessLearn = learnWas; }
-    }
-
     /** Before leaving a spot: place whatever else is allowed and within reach from here. */
     void sweepHere() {
         if (colNext == null || sweeping) return;
@@ -1023,10 +828,10 @@ abstract class Placing extends Moves {
         // (profile: a sweep from the same cell with no tick and no change to the world since the last one, which put
         // nothing in place: it asks the same questions again)
         boolean repeat = ticks == sweepTicks && worldEdits == sweepEdits && g.idx(cx(), cy(), cz()) == sweepCell && sweepNone;
-        // SWEEP_ONCE (MCB_NO_SWEEPONCE turns it off): such a sweep is left out. A bot shut in where it stands tries one
+        // SWEEP_ONCE: such a sweep is left out. A bot shut in where it stands tries one
         // stance after another; each try swept first (two failing searches for every cell in reach) and then found
         // no route, without a tick in between - for hours on he4afb455.
-        if (repeat && SWEEP_ONCE) { sweeping = false; sweepRepeats++; return; }
+        if (repeat) { sweeping = false; sweepRepeats++; return; }
         long e0 = nav.totalExpanded;
         long placedWas = placed;
         try {
@@ -1045,7 +850,6 @@ abstract class Placing extends Moves {
                     Spec sp = spec(t);
                     if (!sp.placeable || g.cur[i] != 0 || (count(sp.item) == 0 && !cheatGive(sp.item)) || bodyIn(x, y, z)) continue;
                     if (climbSweeping && sweepAvoid.contains(i)) continue;
-                    if (ROPE_SEAL && !rope.isEmpty() && onRopeTop(i)) continue;
                     if (scaffoldInColumn[col(x, z)] != 0 && looseBelow(x, y, z)) continue;
                     if (placeFromHere(x, y, z, t, sp)) {
                         coverSwept++;   // (COVER_TOUR: what a tour step's sweep placed)
@@ -1063,7 +867,6 @@ abstract class Placing extends Moves {
         }
     }
     boolean sweeping;
-    static final boolean SWEEP_ONCE = System.getenv("MCB_NO_SWEEPONCE") == null;
     long sweepTicks = -1, sweepEdits = -1; int sweepCell = -1; boolean sweepNone;
     public long sweeps, sweepRepeats, sweepRepeatExpanded;
     String sweepStats() { return sweeps + "/" + sweepRepeats + "/" + sweepRepeatExpanded; }

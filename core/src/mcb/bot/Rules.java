@@ -21,7 +21,7 @@ public final class Rules {
      *  every 128 ticks the cells around the bot (a change the bot was not told of is taken over). */
     public boolean readWorld;
     /** The jump out of the top of a scaffolding column is timed so that the player never comes to rest a hair above
-     *  the column's top for a tick (a real server sets such a player back). {@code MCB_NO_CLIMBSIM} turns it off. */
+     *  the column's top for a tick (a real server sets such a player back). */
     public boolean timedClimb;
 
     /** The headless runs' and the singleplayer mod's world. */

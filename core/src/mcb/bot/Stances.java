@@ -18,27 +18,16 @@ abstract class Stances extends Placing {
     Stances(Client c, Grid g, Site site, Oracle oracle, Rules rules) { super(c, g, site, oracle, rules); }
 
     final int towerState = StateInfo.defaultState("scaffolding");
-    /** REACHDOWN (MCB_REACHDOWN, bridging experiment): natural stances also 3 and 4 levels above the cell - standing on
-     *  the build's top surface and reaching down over its edge (ANYFACE: the bottom or side face of a block below). */
-    static final boolean REACHDOWN = Sw.env("MCB_REACHDOWN") != null;
-    static final int[] DYS = REACHDOWN ? new int[] {0, 1, -1, -2, 2, -3, 3, -4, 4} : new int[] {0, 1, -1, -2, 2, -3, -4};
+    static final int[] DYS = {0, 1, -1, -2, 2, -3, -4};
     static final double PLAN_REACH = Cheat.REACH ? 7.65 : 4.15;
     final int[] candX = new int[64], candY = new int[64], candZ = new int[64], candD = new int[64];
 
     int dbgUnsafe;
     private final int[][] floating = new int[24][];
-    static final boolean FLOAT_CAREFUL = System.getenv("MCB_FLOAT_CAREFUL") != null;
     private int nFloating;
-
-    static final boolean COL_REUSE = Sw.env("MCB_COLREUSE") != null;
-    static final int COL_REUSE_TRIES = Integer.parseInt(System.getenv().getOrDefault("MCB_COLREUSE_TRIES", "4"));
-    final int[][] colCand = new int[48][];
-    int nCand;
-    public long colReused;
 
     Stance planStance(int x, int y, int z, Spec sp, boolean breaking) {
         plans++;
-        nCand = 0;
         nFloating = 0;
         dbgStand = dbgClick = dbgNav = dbgPillar = dbgPillarClick = dbgUnsafe = 0;
         Stance best = null;
@@ -47,7 +36,7 @@ abstract class Stances extends Placing {
         try {
             // 0. on top of the block below the cell itself, placing underfoot with a jump
             if (!breaking && selfPlaceable(x, y, z, sp) && !badStand.contains(g.idx(x, y, z)) && Math.abs(cx() - x) + Math.abs(cz() - z) <= 3 && cy() >= y - 1
-                && (depot || !MINE_BUDGET || selfWayDown(x, y, z)) && route(x, y, z, 600)) {
+                && (depot || selfWayDown(x, y, z)) && route(x, y, z, 600)) {
                 best = new Stance(); best.x = x; best.y = y; best.z = z; best.cost = nav.goalCost;
                 nSelf++;
                 return best;
@@ -162,7 +151,6 @@ abstract class Stances extends Placing {
                         dbgPillarClick++;
                         // (clean-up: a new column only where its foot can be walked away from afterwards)
                         if (breaking && goingAway != null && !safeAfterRemoval(qx, base + 1, qz)) { dbgUnsafe++; continue; }
-                        if (COL_REUSE) { if (nCand < colCand.length) colCand[nCand++] = new int[] {qx, qz, top, base, tw ? 1 : 0, cap ? 1 : 0, lean, nCand}; continue; }
                         towersOff = !tw && !cap;
                         nav.extraEffort = 400 * (top - base);
                         boolean reach2;
@@ -172,33 +160,10 @@ abstract class Stances extends Placing {
                         s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base;
                         if (!breaking) noteColumn(qx, top, qz, top - base);
                         nPillarStance++;
-                        if (CLIMB_LOG) log("COLSTANCE for " + rel(x, y, z) + " at " + rel(qx, top + 1, qz) + " col=" + (top - base) + (tw ? " tower" : cap ? " cap" : " loose") + " stand/click/nav=" + dbgStand + "/" + dbgClick + "/" + dbgNav + " rope=" + rope.size());
                         return s;
                     }
                     floating[nFloating % floating.length] = new int[] {qx, top, qz};
                     nFloating++;
-                }
-            }
-            // COL_REUSE (climb experiment, MCB_COLREUSE): of the columns that would do, the one that needs the fewest new
-            // pieces first (an existing column to climb or to grow beats a new one beside it), nearest to the cell next
-            if (COL_REUSE && nCand > 0) {
-                int[][] cs = java.util.Arrays.copyOf(colCand, nCand);
-                java.util.Arrays.sort(cs, (a, b) -> a[2] - a[3] != b[2] - b[3] ? (a[2] - a[3]) - (b[2] - b[3]) : a[7] - b[7]);
-                for (int k = 0; k < cs.length && k < COL_REUSE_TRIES; k++) {
-                    int[] q = cs[k];
-                    int qx = q[0], qz = q[1], top = q[2], base = q[3];
-                    boolean tw = q[4] == 1, cap = q[5] == 1;
-                    towersOff = !tw && !cap;
-                    nav.extraEffort = 400 * (top - base);
-                    boolean reach2;
-                    try { reach2 = cap ? routePlan(qx, top, qz, 20000) : routePlan(qx, top + 1, qz, 20000); } finally { towersOff = false; nav.extraEffort = 0; }
-                    if (!reach2) continue;
-                    Stance s = new Stance();
-                    s.x = qx; s.y = top + 1; s.z = qz; s.lean = q[6]; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base;
-                    nPillarStance++;
-                    if (q[7] != 0) colReused++;
-                    if (CLIMB_LOG) log("COLSTANCE(reuse) for " + rel(x, y, z) + " at " + rel(qx, top + 1, qz) + " col=" + (top - base) + (tw ? " tower" : cap ? " cap" : " loose") + " rank=" + q[7] + " of " + nCand);
-                    return s;
                 }
             }
             // 4. nothing near by to stand a column on (the tip of a steep roof ...): a loose block hung in the air beside
@@ -206,8 +171,8 @@ abstract class Stances extends Placing {
             // In the careful clean-up: at most two of them, each with a search of 6,000 cells and no more. The careful
             // rule turns down most columns, each of them is then offered here as a block hung in the air, and the
             // routes to those - up to twelve a plan, up to 40,000 cells each, nearly all in vain - were nine tenths
-            // of the clean-up's computing in one build. (MCB_FLOAT_CAREFUL=1: as before.)
-            boolean few = breaking && goingAway != null && !FLOAT_CAREFUL;
+            // of the clean-up's computing in one build.
+            boolean few = breaking && goingAway != null;
             for (int k = 0; k < Math.min(nFloating, floating.length) && k < (few ? 2 : 12); k++) {
                 int qx = floating[k][0], top = floating[k][1], qz = floating[k][2];
                 if (!g.in(qx, top, qz) || !g.isAir(qx, top, qz) || !scaffoldOk(qx, top, qz) || g.stand16(qx, top + 1, qz) >= 0) continue;

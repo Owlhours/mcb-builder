@@ -48,55 +48,49 @@ project started fresh and kept only its lessons:
 
 ## Glossary of revisions
 
-Each revision was decided on held-out builds and is on by default (as at 1.0.0; for the later switches see
-"1.1.0" below). Most can be switched off with an environment
-variable, so a change in results can be blamed on one of them. The dates are 2026-11.
+Each revision was decided on held-out builds and is permanent code (as at 1.0.0; for the later changes see "1.1.0"
+below). The dates are 2026-11.
 
-| revision | date | what it does | switch |
-|---|---|---|---|
-| `mend` | 13 | After the last clean-up rounds broke through the build to reach scaffolding, put back what was broken. | — |
-| `orphan` | 13 | A log (or similar) whose column starts in mid-air gets a helper block to click against, instead of being put off for ever. | — |
-| `close` | 13 | Last resort for cells with no usable face (observers, hoppers, pistons): a helper block on each side in turn, with a fine search of spots off the middle of blocks. | — |
-| `chain` | 13 | A helper resting on a second helper, allowed in builds with pistons once everything else stands. | — |
-| `careful` | 14 | The clean-up takes a piece away only from a place it can still walk back to the chests from. | `MCB_NO_CAREFUL` |
-| `fewfloat` | 14 | In the careful clean-up, at most two stands "hung in the air" per piece, each with a capped search. A speed-up. | `MCB_FLOAT_CAREFUL=1` restores the old way |
-| `escape` | 14 | An enclosed bot may, on its last try, break a block unless a neighbour would really come off with it. | `MCB_NO_ESCAPE` |
-| `askonce` | 16 | Way-out searches that don't settle quickly switch to a search that visits each place once. Tunnelling first asks once for a way to any place next to the cell. | `MCB_NO_PFHEUR`, `MCB_NO_PFTUN` |
-| `plankeep` | 17 | The stance planner keeps its search between questions about the same world. | `MCB_NO_PLANKEEP` |
-| `thoughtway` | 17 | A way out found in a world-in-thought is kept while the same world is asked about. | `MCB_NO_THOUGHTWAY` |
-| `repair` | 18 | After the end game, sections that still fail by the bot's own picture are built again, then the end game runs again, while bad cells keep falling. | `MCB_NO_REPAIR` |
-| `ropefar` | 18 | Behind pace, the bot doesn't walk back to take down pieces of its own way that lie 6 or more blocks behind; the clean-up gets them. Walking back was 31 % of one build's ticks. | `MCB_NO_ROPEFAR` |
-| `excavate` | 18 | In the repair pass, a cell shut in by standing blocks is reached through a short shaft, which is closed again after. | `MCB_NO_EXCAVATE` |
-| `minefence` | 18 | A bot fenced in can break out. | `MCB_NO_MINEFENCE` |
-| `lastbreak` | 18 | An enclosed bot whose last-resort search failed makes one more, in which it may break a block whatever comes off with it. "A torch on a wall is one cell; a bot that never moves again is the rest of the build." | `MCB_NO_LASTBREAK` |
-| `samefail` | 18 | A put-off cell that failed is not tried again under the same rules until something within two cells of it changes, or its block comes into the inventory. | `MCB_NO_SAMEFAIL` |
-| `weblate` | 18 | Cobwebs wait until the first clean-up is over, because the bot can't move in them. | `MCB_NO_WEBLATE` |
-| `nearclean` | 19 | Behind pace or past half its time, the clean-up takes the cheapest piece to walk to (with a penalty per level below the highest) instead of the highest: top-down, but region by region. | `MCB_NO_NEARCLEAN` |
-| `hungtower` | 20 | Two parts. **Hung back:** when the way back to the top of its own way is lost, the bot climbs back to it instead of leaving it hanging. **Tower serve:** after putting up a long way for one piece, it takes every other piece reachable from up there first. | `MCB_NO_HUNG`, `MCB_NO_HUNGTOWER` |
-| `magmasneak` | 20 | On a hot floor (magma) with no safe spot reached, the bot crouches, and the clean-up steps aside when hurt. | `MCB_NO_MAGMASNEAK` |
-| `nostrand` | 20 | Before taking away the temporary block it stands on, the bot checks it wouldn't come down somewhere with no way back. | `MCB_NO_NOSTRAND` |
-| `dearbreak` | 20 | In last-resort searches, breaking a finished block with no spare in the chests costs far more. After breaking an opening, the bot tries again to walk in without breaking more. | `MCB_NO_DEARBREAK` |
-| `nostand` | 20 | The bot keeps the block under its feet when it would come down where it can't stand, for example on a floor of hoppers or cauldrons. | `MCB_NO_NOSTAND` |
-| `walkway` | 20 | Behind pace, scaffolding put out sideways from a column top makes a walkway, up to 6 pieces hanging from one column. The clean-up leaves hanging pieces to last. | `MCB_NO_WALKWAY` |
-| `covertour` | 21 | Behind pace, before picking the next cell, the bot walks (putting up nothing) to the spot within four blocks that serves the most cells now, and places them. | `MCB_NO_COVERTOUR` |
+| revision | date | what it does |
+|---|---|---|
+| `mend` | 13 | After the last clean-up rounds broke through the build to reach scaffolding, put back what was broken. |
+| `orphan` | 13 | A log (or similar) whose column starts in mid-air gets a helper block to click against, instead of being put off for ever. |
+| `close` | 13 | Last resort for cells with no usable face (observers, hoppers, pistons): a helper block on each side in turn, with a fine search of spots off the middle of blocks. |
+| `chain` | 13 | A helper resting on a second helper, allowed in builds with pistons once everything else stands. |
+| `careful` | 14 | The clean-up takes a piece away only from a place it can still walk back to the chests from. |
+| `fewfloat` | 14 | In the careful clean-up, at most two stands "hung in the air" per piece, each with a capped search. A speed-up. |
+| `escape` | 14 | An enclosed bot may, on its last try, break a block unless a neighbour would really come off with it. |
+| `askonce` | 16 | Way-out searches that don't settle quickly switch to a search that visits each place once. Tunnelling first asks once for a way to any place next to the cell. |
+| `plankeep` | 17 | The stance planner keeps its search between questions about the same world. |
+| `thoughtway` | 17 | A way out found in a world-in-thought is kept while the same world is asked about. |
+| `repair` | 18 | After the end game, sections that still fail by the bot's own picture are built again, then the end game runs again, while bad cells keep falling. |
+| `ropefar` | 18 | Behind pace, the bot doesn't walk back to take down pieces of its own way that lie 6 or more blocks behind; the clean-up gets them. Walking back was 31 % of one build's ticks. |
+| `excavate` | 18 | In the repair pass, a cell shut in by standing blocks is reached through a short shaft, which is closed again after. |
+| `minefence` | 18 | A bot fenced in can break out. |
+| `lastbreak` | 18 | An enclosed bot whose last-resort search failed makes one more, in which it may break a block whatever comes off with it. "A torch on a wall is one cell; a bot that never moves again is the rest of the build." |
+| `samefail` | 18 | A put-off cell that failed is not tried again under the same rules until something within two cells of it changes, or its block comes into the inventory. |
+| `weblate` | 18 | Cobwebs wait until the first clean-up is over, because the bot can't move in them. |
+| `nearclean` | 19 | Behind pace or past half its time, the clean-up takes the cheapest piece to walk to (with a penalty per level below the highest) instead of the highest: top-down, but region by region. |
+| `hungtower` | 20 | Two parts. **Hung back:** when the way back to the top of its own way is lost, the bot climbs back to it instead of leaving it hanging. **Tower serve:** after putting up a long way for one piece, it takes every other piece reachable from up there first. |
+| `magmasneak` | 20 | On a hot floor (magma) with no safe spot reached, the bot crouches, and the clean-up steps aside when hurt. |
+| `nostrand` | 20 | Before taking away the temporary block it stands on, the bot checks it wouldn't come down somewhere with no way back. |
+| `dearbreak` | 20 | In last-resort searches, breaking a finished block with no spare in the chests costs far more. After breaking an opening, the bot tries again to walk in without breaking more. |
+| `nostand` | 20 | The bot keeps the block under its feet when it would come down where it can't stand, for example on a floor of hoppers or cauldrons. |
+| `walkway` | 20 | Behind pace, scaffolding put out sideways from a column top makes a walkway, up to 6 pieces hanging from one column. The clean-up leaves hanging pieces to last. |
+| `covertour` | 21 | Behind pace, before picking the next cell, the bot walks (putting up nothing) to the spot within four blocks that serves the most cells now, and places them. |
 
 Judge decisions were made separately from the bot:
 - **11-14:** operator-only blocks became exempt.
 - **11-19:** cells that can't exist in survival became exempt.
 - **11-20:** cells hanging only from such cells became exempt, and a bamboo shoot started counting as bamboo.
 
-`MCB_OLD_JUDGE` gives the judge as it was before 11-14.
-
 **Development switches** that are off or diagnostic:
 - `MCB_TRACE` logs every route and every column taken down.
 - `MCB_WATCH=x,y,z` logs every change to one cell.
 - `MCB_PARANOID` reports the first cell after which the bot has no way out.
 - `MCB_SEED` shifts the start position, for seed tests.
-- `MCB_WALKFAST`, `MCB_OFFSTOCK*`, `MCB_OD_*`, `MCB_OWNDOWN` and `MCB_HOPPERFLOOR` are candidates that weren't
-  taken.
 
-**Not decided when the project ended:** `walkstandbp` (+11 builds over four seeds, within noise) and `odbp`. Both
-are off.
+Every switch the bot still reads is listed in [SWITCHES.md](SWITCHES.md).
 
 ## 2026-11-22: the reorganisation
 
@@ -177,12 +171,13 @@ The 1,000-build sample of 1.0.0 was not re-run; nothing here is comparable to 96
 |---|---|---|
 | 11-25–28 | Client mod: temporary blocks of several kinds, picked up when low (`THRIFT`), taken back when not needed, swapped at a full chest; after a death it collects what was dropped first. Placement and route-search speed-ups (`AIM_GRID`, `SWEEP_ONCE`, `GATE_FACE`, `DEPOT_PACE`, `HOPPER_KEEP`, the footing memo, `NavQueue`). | — |
 | 12-02 | The combined fixes of the first experiments, baked in as defaults (`Sw.java`); human mode (`/mcb menu`, `/mcb human`, `/mcb done`) and the Litematica overlay. | — |
-| 12-03–04 | Scaffolding (`ANYFACE`: no need to see the face it clicks; `ANYNEAR`, `FASTTOWER`, `WINGS`, `STILT`), leftovers (`STEPOFF`), climbing (`ROPESTAY`, `SAFEUNDO`, `CLIMBSWEEP`, `MINEFIX`), bridging order (`ATTACHFIRST`), gap jumps (`GAP`), a client fall guard (`HANGGUARD`), repeatable runs (`MCB_DETRAND`). Tried and left off: `FASTUNDO`, `RIDE`, `SLIDE`, `DROPCOST`, `TBRIDGE`, `REACHDOWN`, `PLAN`, `ONMOVE`. | vs the 12-02 tree: depot 130 × 3 sites 378 → 387 passes, game time ×0.55; large 57 109 → 153; capped (5 builds) 35 → 51 of 60 draws, ×0.38; client 254 → 280 |
+| 12-03–04 | Scaffolding (`ANYFACE`: no need to see the face it clicks; `ANYNEAR`, `FASTTOWER`, `WINGS`, `STILT`), leftovers (`STEPOFF`), climbing (`ROPESTAY`, `SAFEUNDO`, `CLIMBSWEEP`, `MINEFIX`), bridging order (`ATTACHFIRST`), gap jumps (`GAP`), a client fall guard (`HANGGUARD`), repeatable runs (`MCB_DETRAND`). Tried and left off: `FASTUNDO`. | vs the 12-02 tree: depot 130 × 3 sites 378 → 387 passes, game time ×0.55; large 57 109 → 153; capped (5 builds) 35 → 51 of 60 draws, ×0.38; client 254 → 280 |
 | 12-06 | Falls where they hurt (client only: `STEPSAFE`, `SAFEPUSH`, `EDGEGUARD`, `NARROWGUARD`, `HANGBREAK`, `FOOTFIX`, `LEANFIX`, `CATCH`: a block placed under a fall that would hurt, `QUARRYWALK`, `TOPBAD`); supply upkeep where temporary blocks are finite (`BOUND`, `BOUND_IDLE`, `DROPWATCH`, `QUARRY`, `UNDOPICK`); taller climbs planned where supply is finite and falls don't hurt (`CLIMBH=12`, scoped); replay-trace hooks (`MCB_REPLAY`, off). | vs the 12-04 tree: depot 384/390 both, rows identical at one site; large 141/171 both; capped 5 builds 47 → 55 of 60 runs, 20 builds 21 → 38 of 120 (game time ×0.80); 5 huge builds, missing blocks at 48 h 729k → 391k (none finishes); client 289 → 309 of 390, deaths 8 → 3 |
 
-**Defaults.** Every change is behind a switch; `MCB_STOCK=1` restores the defaults from before 12-02 and
-`MCB_<X>=off` turns one off. Switches marked "client only" act only where falls hurt, and the supply-upkeep ones
-only where temporary blocks are finite, so the singleplayer mod's depot runs are unchanged by them (the depot rows
+**Defaults.** The changes that proved themselves are now permanent code. Those still under test are switches with a
+baked-in default, listed in [SWITCHES.md](SWITCHES.md): `MCB_STOCK=1` turns them all off and `MCB_<X>=off` turns one
+off. The changes marked "client only" act only where falls hurt, and the supply-upkeep ones only where temporary
+blocks are finite, so the singleplayer mod's depot runs are unchanged by them (the depot rows
 were checked identical).
 
 **Known cost.** One capped hard build is lost with the taller climbs, and one capped build is lost with the supply

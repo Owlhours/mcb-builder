@@ -14,37 +14,20 @@ public final class Nav {
     /** WALK_WAY (revision "walkway"): from the top of a scaffolding column, a piece of scaffolding put out sideways at the
      *  level of the column's top piece, and a step onto it. (Rust's HOW_BIT table, for dry.rs, has no Java counterpart.) */
     public static final byte WING = 13;
-    /** STILT (MCB_STILT; scaffold experiment): a WING step whose start piece (the one underfoot, at the walkway's limit) first
+    /** STILT (scaffold experiment): a WING step whose start piece (the one underfoot, at the walkway's limit) first
      *  gets a loose block put under it - clicked on its bottom face - which makes it distance 0: the walkway goes on for
      *  another WING_LEN pieces. */
     public static final byte STILT = 14;
-    /** SLIDE (MCB_SLIDE; descent experiment): off an edge onto the top of a scaffolding column further down than a
+    /** SLIDE (descent experiment): off an edge onto the top of a scaffolding column further down than a
      *  harmless drop, sneak held in the air: the player passes into the column (no collision while descending), a climbable
      *  cell resets the fall distance and holds the speed at 0.15/tick - no fall damage from any height. Ends standing in
-     *  the column's top cell; DESCEND moves go on from there. Only where a drop is capped (fall damage on). */
+     *  the column's top cell; DESCEND moves go on from there. Only where a drop is capped (fall damage on).
+     *  No longer planned (MCB_SLIDE removed): the code stays so that the kinds after it keep their numbers. */
     public static final byte SLIDE = 15;
-    static final boolean SLIDE_ON = Sw.env("MCB_SLIDE") != null;
-    /** DROPCOST (MCB_DROPCOST; descent experiment): a step off an edge costs what it takes - the step and the fall's ticks
-     *  (vanilla gravity), in walk units - instead of C_DROP + h/2, which priced a fall of 10 at half its ticks. */
-    static final boolean DROPCOST = Sw.env("MCB_DROPCOST") != null;
-    private static final int[] DROP_COST = new int[512];
-    static {
-        // ticks to fall h blocks from rest (v = (v - 0.08) * 0.98 per tick), plus about one step's walk; * 1.08 (C_WALK 5 = 4.6 ticks)
-        double y = 0, v = 0; int t = 0;
-        for (int h = 0; h < DROP_COST.length; h++) {
-            while (y < h) { v = (v - 0.08) * 0.98; y -= v; t++; }
-            DROP_COST[h] = (int) Math.round(1.08 * (4 + t));
-        }
-    }
-    static int dropCost(int h) { return DROP_COST[Math.max(0, Math.min(h, DROP_COST.length - 1))]; }
-    /** TBRIDGE (MCB_TBRIDGE; bridging experiment): a block of the build itself - its column's next cell, a plain full
-     *  block - put beside the one stood on, one level down, and a step onto it: sneak-bridging along the build with
-     *  target blocks, no temporary block. tbridgeRule says which cells may go in that way (null = off). */
+    /** TBRIDGE (bridging experiment): a block of the build itself - its column's next cell, a plain full block - put
+     *  beside the one stood on, one level down, and a step onto it: sneak-bridging along the build with target blocks,
+     *  no temporary block. No longer planned: the code stays so that the kinds after it keep their numbers. */
     public static final byte TBRIDGE = 16;
-    public CellRule tbridgeRule;
-    public static final int C_TBRIDGE = Integer.parseInt(System.getenv().getOrDefault("MCB_TBRIDGE_COST", "12"));
-    /** Number of TBRIDGE moves on the route found. */
-    public int tbridgeMoves;
     /** STILT: whether stilt steps are offered (set per search by BuildState). */
     public java.util.function.BooleanSupplier stiltGate;
     /** GAP (gaps experiment, {@link Gap}): a jump straight across open columns onto ground at most one block up. */
@@ -81,15 +64,15 @@ public final class Nav {
     public boolean snowOn = SNOW_DIG && !SNOW_LAST;
     /** Per powder-snow cell broken (instant with the kit's shovel: aim + a tick); extra for going down into a pit. */
     public static final int C_SNOW = Integer.parseInt(System.getenv().getOrDefault("MCB_SNOWDIG_COST", "6")), C_SNOWPIT = Integer.parseInt(System.getenv().getOrDefault("MCB_SNOWDIG_PIT", "30"));
-    /** Whether gap jumps are offered (Gap.ON; the builder may switch them off for a search). */
-    public boolean gapOn = Gap.ON;
+    /** Whether gap jumps are offered (the builder may switch them off for a search). */
+    public boolean gapOn = true;
     /** Asked once per search: whether gap jumps are allowed just now (BuildState: not in the clean-up). */
     public java.util.function.BooleanSupplier gapGate;
     private boolean gapNow;
     /** WALK_WAY: a piece hangs on the column through at most this many others (Rust MCSIM_WALKLEN, 6). */
     static final int WING_LEN = 6;
     /** WALK_WAY: whether walkway moves are on for the next search - asked once per search, after the bounds test, only for
-     *  a search with a scaffold rule (BuildState: towers on, not cleaning, main pass, behindPace() last). */
+     *  a search with a scaffold rule (BuildState: towers on, not cleaning, main pass). */
     public java.util.function.BooleanSupplier wingGate;
     /** Says how long a block takes to break by hand, or -1 if the bot must not break it (see Builder). */
     public interface MineRule { int ticks(int x, int y, int z); }
@@ -105,10 +88,10 @@ public final class Nav {
     /** The furthest planned drop in sixteenths of a block. With fall damage on (the client mod) a drop that does no
      *  harm: damage is floor(fall distance - 3), so the client keeps it a little under 4 blocks (56) for jitter. */
     public int maxFall16 = NO_FALL_LIMIT;
-    /** HANGGUARD (MCB_HANGGUARD, microint): no DESCEND into a hanging piece of scaffolding (a walkway piece) with more air
+    /** HANGGUARD (microint): no DESCEND into a hanging piece of scaffolding (a walkway piece) with more air
      *  under it than a capped drop - sneaking, the player has no collision with scaffolding and falls through the piece. */
     private boolean hangDeep(int x, int y, int z) {
-        if (!Scaffolds.HANG_GUARD || maxFall16 == NO_FALL_LIMIT || !Grid.hangPiece(g.get(x, y, z))) return false;
+        if (maxFall16 == NO_FALL_LIMIT || !Grid.hangPiece(g.get(x, y, z))) return false;
         int d = 0;
         while (g.in(x, y - 1 - d, z) && g.passable(x, y - 1 - d, z) && !g.isTower(x, y - 1 - d, z)) { d++; if (d * 16 > maxFall16) return true; }
         return false;
@@ -132,10 +115,6 @@ public final class Nav {
     private int[] stamp, cost, parent;
     private byte[] how;
 
-    /** The kept search of the stance planner (see Moves.routePlan, searchKept); MCB_NO_PLANKEEP switches it off. */
-    static final boolean PLAN_KEEP = System.getenv("MCB_NO_PLANKEEP") == null;
-    /** On unless MCB_NO_MINEFENCE is set (simulator revision "minefence"): see the neighbour loop of the search. */
-    static final boolean MINE_FENCE = System.getenv("MCB_NO_MINEFENCE") == null;
     /** A continued question may expand this share of its budget beyond what the kept search has expanded already. */
     private static final int KEPT_SHARE = 8;
     private static final int KEPT_BUCKETS = 8192;
@@ -207,10 +186,8 @@ public final class Nav {
     /** Height of the feet in the start cell (1/16) when the bot is known to be standing there, else -1: the body's
      *  real position overrides what the grid says about the start cell. */
     public int startH = -1;
-    /** PFHEUR (off with MCB_NO_PFHEUR): the searches of wayOut that are not settled after ASK_FIRST cells go on as the
-     *  search that looks at every place once. PFTUN (off with MCB_NO_PFTUN): tunnelTo first asks once for a way to any
-     *  of the places next to the cell. (Simulator revision `askonce`.) */
-    public static final boolean PFHEUR = System.getenv("MCB_NO_PFHEUR") == null, PFTUN = System.getenv("MCB_NO_PFTUN") == null;
+    /** (Simulator revision `askonce`) The searches of wayOut that are not settled after ASK_FIRST cells go on as the
+     *  search that looks at every place once; tunnelTo first asks once for a way to any of the places next to the cell. */
     public static final int ASK_FIRST = 1000;
     /** The search that looks at every place once: places are taken in the order of their distance to the goal alone,
      *  and a place once reached is never taken up again. For questions of "is there a way", not for routes. */
@@ -243,7 +220,7 @@ public final class Nav {
         this.scaffold = scaffold;
         int n = g.cur.length;
         stamp = new int[n]; cost = new int[n]; parent = new int[n]; how = new byte[n];
-        if (FOOT_MEMO) { foot = new int[n]; landVal = new int[n]; mineVal = new int[n]; }
+        foot = new int[n]; landVal = new int[n]; mineVal = new int[n];
     }
 
     private void push(long key, int node) { heap.push((key << 32) | (node & 0xffffffffL)); }
@@ -272,9 +249,8 @@ public final class Nav {
      *  found when the goal was high up (e57e139b: a 90-high new column one block from a 90-high standing one). */
     public static final int CLIMB_H = Sw.env("MCB_CLIMBH") == null ? 0 : "1".equals(Sw.env("MCB_CLIMBH")) ? C_CLIMB : Integer.parseInt(Sw.env("MCB_CLIMBH"));
 
-    /** The CLIMB_H estimate in force for the next searches (Moves: off in the clean-up unless MCB_CLIMBH_CLEAN). */
+    /** The CLIMB_H estimate in force for the next searches (Moves: off in the clean-up). */
     public int climbH = CLIMB_H;
-    public static final boolean CLIMB_H_CLEAN = Sw.env("MCB_CLIMBH_CLEAN") != null;
 
     private int heuristicTo(int x, int y, int z, int tx, int ty, int tz) {
         int dy = ty - y;
@@ -296,13 +272,12 @@ public final class Nav {
     }
 
     /**
-     * A search whose caller wants only "is there a way" (and, if so, some way to remember). As search; with PFHEUR
-     * a search that has not settled the question after ASK_FIRST cells goes on as the search that looks at every
+     * A search whose caller wants only "is there a way" (and, if so, some way to remember). As search; a search
+     * that has not settled the question after ASK_FIRST cells goes on as the search that looks at every
      * place once, under the same budget: the usual search takes cells up again and again as it finds cheaper ways to
      * them, and runs out of its budget in places it could have looked through.
      */
-    public boolean ask(boolean on, int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
-        if (!on) return search(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+    public boolean ask(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         onceAfter = ASK_FIRST;
         try { return search(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { onceAfter = 0; once = false; }
     }
@@ -314,9 +289,9 @@ public final class Nav {
      * before: dry after looking at more than a quarter of the budget's worth of places - the usual search decides.
      * (Out of budget with every place looked at once: the usual search cannot have run dry either.)
      */
-    public boolean askLast(boolean on, int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
-        boolean r = ask(on, sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
-        if (on && !r && exhausted && wentOnce && expanded > lastBudget / 4) r = search(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+    public boolean askLast(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        boolean r = ask(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+        if (!r && exhausted && wentOnce && expanded > lastBudget / 4) r = search(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
         return r;
     }
 
@@ -334,7 +309,6 @@ public final class Nav {
     }
 
     private static final int[] DX = {1, -1, 0, 0}, DZ = {0, 0, 1, -1};
-    static final boolean X_FPILLAR = System.getenv("MCB_NO_FPILLAR") == null;
 
     /**
      * Cheapest route from the start cell to the goal cell. scaffoldOk says where temporary blocks may go (null = no
@@ -344,17 +318,17 @@ public final class Nav {
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         // the grid does not change while a search runs (a continued search may follow other changes: a new count)
         // (the search's stamp is 16 bits, kept in the top of each memo word: once in 65535 searches the words are cleared)
-        if ((++footEpoch & 0xFFFF) == 0) { if (foot != null) java.util.Arrays.fill(foot, 0); footEpoch++; }
+        if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); footEpoch++; }
         footStamp = (footEpoch & 0xFFFF) << 16;
-        footOn = FOOT_MEMO && !footMemoOff;
+        footOn = !footMemoOff;
         try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
     }
 
     // ------------------------------------------------------------------ footing, remembered for one search
     /** The route search asks the same cells' footing (Grid.stand16, Grid.hang) many times over: from every neighbour
      *  and in every drop scan. Within one search the grid stands still, so each answer is worked out once per cell of
-     *  the grid and search. MCB_NO_FOOTMEMO turns it off; MCB_FOOTMEMO_CHECK compares every remembered answer. */
-    static final boolean FOOT_MEMO = System.getenv("MCB_NO_FOOTMEMO") == null, FOOT_CHECK = System.getenv("MCB_FOOTMEMO_CHECK") != null;
+     *  the grid and search. MCB_FOOTMEMO_CHECK compares every remembered answer. */
+    static final boolean FOOT_CHECK = System.getenv("MCB_FOOTMEMO_CHECK") != null;
     /** (tests) this Nav without the footing memo */
     boolean footMemoOff;
     private boolean footOn;
@@ -362,7 +336,7 @@ public final class Nav {
     /** Per cell, valid while its top 16 bits are this search's stamp (footStamp): what is known (K_*) and the answers
      *  (bits 1-5: stand16 + 1; F_HANG; F_SCAF; F_DOOR), the landing level of the column (landVal) and the mining time
      *  (mineVal). */
-    private int[] foot;
+    private final int[] foot;
     private int[] landVal, mineVal;
     private static final int K_S16 = 1, K_HANG = 1 << 6, F_HANG = 1 << 7, K_SCAF = 1 << 8, F_SCAF = 1 << 9, K_LAND = 1 << 10, K_MINE = 1 << 11,
         K_DOOR = 1 << 12, F_DOOR = 1 << 13;
@@ -378,12 +352,11 @@ public final class Nav {
     }
 
     /**
-     * NARROWGUARD (deaths experiment, MCB_NARROWGUARD; only with capped drops, i.e. where falls hurt): no stand on a
+     * NARROWGUARD (deaths experiment; only with capped drops, i.e. where falls hurt): no stand on a
      * narrow top (an end rod, chain, lightning rod, fence or pane top: the block's outline is under half a block wide
      * one way) when a side of it drops deeper than a capped drop. The player arrives with momentum, overshoots the
      * post and falls (933080a4: a jump onto an end rod 26 above the ground).
      */
-    static final boolean NARROW_GUARD = Sw.env("MCB_NARROWGUARD") != null;
     public static long narrowRefused;
     private static boolean[] NARROW;
     static boolean narrowTop(int s) {
@@ -415,7 +388,7 @@ public final class Nav {
     }
 
     private int s16(int x, int y, int z) {
-        if (NARROW_GUARD && maxFall16 != NO_FALL_LIMIT && narrowExposed(x, y, z)) { narrowRefused++; return -1; }
+        if (maxFall16 != NO_FALL_LIMIT && narrowExposed(x, y, z)) { narrowRefused++; return -1; }
         int i = memoCell(x, y, z);
         if (i < 0) return g.stand16(x, y, z);
         int v = foot[i];
@@ -523,9 +496,8 @@ public final class Nav {
         reached = -1;
         tx = gx; ty = gy; tz = gz;
         if (!g.in(sx, sy, sz) || !g.in(gx, gy, gz)) return false;
-        // WALK_WAY (Rust `wing_on`, nav.rs): in the main pass of a build behind its pace, from the top of a scaffolding
-        // column the bot may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order, with
-        // behindPace() last: it latches)
+        // WALK_WAY (Rust `wing_on`, nav.rs): in the main pass of a build, from the top of a scaffolding column the bot
+        // may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
         final boolean stiltOn = wingOn && stiltGate != null && stiltGate.getAsBoolean();
         gapNow = gapOn && (gapGate == null || gapGate.getAsBoolean());
@@ -562,7 +534,6 @@ public final class Nav {
         boolean countSpent = false;
         scaffoldMoves = 0;
         towerMoves = 0;
-        tbridgeMoves = 0;
         gapMoves = 0;
         wentOnce = false;
         lastBudget = maxExpand;
@@ -599,7 +570,7 @@ public final class Nav {
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
             boolean onTower = how[i] == TOWER || how[i] == WING || how[i] == STILT;
-            virtualStand = how[i] == PILLAR || how[i] == BRIDGE || how[i] == TBRIDGE || onTower;
+            virtualStand = how[i] == PILLAR || how[i] == BRIDGE || onTower;
             // a cell entered by digging or clearing holds scaffold now, but will be empty with the bot standing in it
             boolean dug = how[i] == DIG || how[i] == CLEAR || how[i] == MINE || how[i] == SNOW;
             // (where the bot sinks to by digging or mining, it stands on whatever is below: on a post or wall that
@@ -658,7 +629,7 @@ public final class Nav {
                     // MINE_FENCE: what stands there can be stood on but is too high to get onto - a fence, a wall: a
                     // search that may break through may break through it. Before, such a block was never offered for
                     // breaking, and a bot fenced in stayed fenced in.
-                    else if (MINE_FENCE && mine != null) mineThrough(i, nx, y, nz, c);
+                    else if (mine != null) mineThrough(i, nx, y, nz, c);
                 } else if (h == 0 && clearable(nx, y, nz)) {
                     // own scaffolding in the way on level ground: take it down and walk on
                     int n = (isScaffold(nx, y, nz) ? 1 : 0) + (isScaffold(nx, y + 1, nz) ? 1 : 0);
@@ -683,11 +654,8 @@ public final class Nav {
                         int fall = (y - ty) * 16 + h - hd;
                         if (fall <= maxFall16) {
                             // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
-                            relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : (DROPCOST ? dropCost(y - ty) : C_DROP + (y - ty) / 2) + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
+                            relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
                             stepDown = fall <= 10;
-                        } else if (SLIDE_ON && hd == 0 && h == 0 && !virtualStand && g.isTower(nx, ty - 1, nz) && s16(nx, ty - 1, nz) >= 0) {
-                            // SLIDE: into the column's top cell, sneak held
-                            relax(i, nx, ty - 1, nz, c + (DROPCOST ? dropCost(y - ty) : C_DROP + (y - ty) / 2) + C_DESCEND + leave, SLIDE);
                         }
                     } else if ((land & 3) == L_HANG) {
                         // (a ladder in the hole: caught by it)
@@ -698,11 +666,6 @@ public final class Nav {
                         && (virtualStand || Ray.fullOutline(g.get(x, y - 1, z))) && (g.isAir(nx, y - 1, nz) || (Body.FLOOD_SEAL && StateInfo.water[g.get(nx, y - 1, nz)])) && scaffoldOk.ok(nx, y - 1, nz)) {
                         // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
                         relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
-                    }
-                    // TBRIDGE: the cell below the neighbour is the build's own next block there: put it in and step on
-                    if (tbridgeRule != null && scaffoldOk != null && h == 0 && !stepDown && !dug
-                        && (virtualStand || floorTower || Ray.fullOutline(g.get(x, y - 1, z))) && g.isAir(nx, y - 1, nz) && tbridgeRule.ok(nx, y - 1, nz)) {
-                        relax(i, nx, y, nz, c + C_TBRIDGE, TBRIDGE);
                     }
                     // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
                     // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
@@ -717,10 +680,10 @@ public final class Nav {
                 }
             }
             // GAP: a jump straight across 1+ open columns onto a floor at most one up (Gap's measured table)
-            // (GAP_OFFTEMP off by default: not from the top of a scaffolding column or the bot's own loose blocks - jumping
-            // off leaves them standing to be come back for)
+            // (not from the top of a scaffolding column or the bot's own loose blocks - jumping off leaves them standing to
+            // be come back for)
             if (gapNow && h == 0 && !dug && headUp && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
-                && (Gap.OFF_TEMP || !(floorTower || onScaffold || virtualStand))) gapMoves(i, x, y, z, c);
+                && !(floorTower || onScaffold || virtualStand)) gapMoves(i, x, y, z, c);
             // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
             if (scaffoldOk != null && h == 0 && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
                 && (virtualStand || dug || flatTop(g.get(x, y - 1, z)))) {
@@ -728,7 +691,7 @@ public final class Nav {
             }
             // standing on a fence or wall (half a block up in an empty cell): a jump still clears the cell, the block
             // goes onto the post
-            if (X_FPILLAR && scaffoldOk != null && h > 0 && h <= 8 && !virtualStand && !dug && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
+            if (scaffoldOk != null && h > 0 && h <= 8 && !virtualStand && !dug && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
                 && StateInfo.colTop[g.get(x, y - 1, z)] == 16 + h && !StateInfo.interactive[g.get(x, y - 1, z)]) {
                 relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
             }
@@ -811,41 +774,6 @@ public final class Nav {
         return false;
     }
 
-    /** GAP probe: the cells (grid indices) a gap jump from (x,y,z) could land in, in gapTarget[0 .. returned). */
-    public final int[] gapTarget = new int[64];
-    private int nGap;
-    private boolean collect;
-    public int gapTargets(int x, int y, int z) {
-        nGap = 0;
-        if (!g.in(x, y, z) || s16(x, y, z) != 0 || !g.passable(x, y + 2, z) || !clear(x, y + 2, z) || !clear(x, y + 3, z)) return 0;
-        collect = true;
-        try { gapMoves(-1, x, y, z, 0); } finally { collect = false; }
-        return nGap;
-    }
-
-    /** GAP_BACK: is the jump from standing at (x,y,z) in direction d onto the floor L away at level ty one that gapMoves
-     *  would offer? (Checked directly, not incrementally.) */
-    private boolean gapFeasible(int x, int y, int z, int d, int L, int ty) {
-        int dy = ty - y;
-        if (dy > 1 || L - 1 > Gap.maxGap(dy) || L < 2) return false;
-        if (dy < 0 && (!Gap.DOWN || -dy > Gap.MAX_DOWN || (maxFall16 < NO_FALL_LIMIT && -dy * 16 + 20 > maxFall16))) return false;
-        if (s16(x, y, z) != 0 || !clear(x, y + 2, z) || !clear(x, y + 3, z) || !g.passable(x, y + 1, z)) return false;
-        int floor = g.get(x, y - 1, z);
-        if (StateInfo.ice[floor] || StateInfo.machine[floor] || !(flatTop(floor) || StateInfo.scaffolding[floor])) return false;
-        int lo = Math.min(y, ty);
-        for (int j = 1; j < L; j++) {
-            int jx = x + DX[d] * j, jz = z + DZ[d] * j;
-            for (int yy = lo; yy <= y + 3; yy++) if (!clear(jx, yy, jz)) return false;
-            for (int yy = lo; yy <= y + 1; yy++) if (s16(jx, yy, jz) >= 0) return false;
-        }
-        int lx = x + DX[d] * L, lz = z + DZ[d] * L;
-        if (!g.in(lx, ty, lz) || s16(lx, ty, lz) != 0) return false;
-        for (int yy = ty; yy <= Math.max(y + 3, ty + 1); yy++) if (!clear(lx, yy, lz)) return false;
-        for (int yy = ty + 1; yy <= y + 1; yy++) if (s16(lx, yy, lz) >= 0) return false;
-        int lf = g.get(lx, ty - 1, lz);
-        return !(StateInfo.ice[lf] || StateInfo.machine[lf] || StateInfo.hazard[lf] || !(flatTop(lf) || StateInfo.scaffolding[lf]));
-    }
-
     /** SWIM: from a swim cell: on through the water at the surface, or out onto a bank level with it or one up. */
     private void swimMoves(int i, int x, int y, int z, int c) {
         for (int d = 0; d < 4; d++) {
@@ -874,7 +802,7 @@ public final class Nav {
         int floor = g.get(x, y - 1, z);
         if (StateInfo.ice[floor] || StateInfo.machine[floor]) return;   // (slippery or bouncy: another jump)
         if (!virtualStand && !flatTop(floor) && !StateInfo.scaffolding[floor]) return;   // (stairs: the low half drops the bot before the edge)
-        int maxDown = Gap.DOWN ? Gap.MAX_DOWN : 0;
+        int maxDown = Gap.MAX_DOWN;
         if (maxFall16 < NO_FALL_LIMIT) maxDown = Math.min(maxDown, Math.max(0, (maxFall16 - 20) / 16));   // the jump adds 1.25 to the fall
         for (int d = 0; d < 4; d++) {
             int lowest = y - maxDown;   // the lowest level all the columns so far are open down to
@@ -886,7 +814,7 @@ public final class Nav {
                 while (b - 1 >= lowest && clear(jx, b - 1, jz) && s16(jx, b - 1, jz) < 0) b--;
                 if (b > y) break;     // a floor at the take-off level: not a gap (walking does it)
                 // with fall damage on: a missed jump into this column must not hurt (its floor within a harmless fall)
-                if (maxFall16 < NO_FALL_LIMIT && !Gap.RISKY) {
+                if (maxFall16 < NO_FALL_LIMIT) {
                     int land = landing(jx, b - 1, jz), fy = land >> 2;
                     if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16) break;
                 }
@@ -905,17 +833,14 @@ public final class Nav {
                 int dy = ty - y;
                 if (L - 1 > Gap.maxGap(dy)) continue;
                 // with fall damage on: overshooting the landing block must not hurt either (the column beyond it)
-                if (maxFall16 < NO_FALL_LIMIT && !Gap.RISKY) {
+                if (maxFall16 < NO_FALL_LIMIT) {
                     int ox = lx + DX[d], oz = lz + DZ[d];
                     int land = landing(ox, ty + 1, oz), fy = land >> 2;
                     if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16) continue;
                 }
                 int lf = g.get(lx, ty - 1, lz);
                 if (StateInfo.ice[lf] || StateInfo.machine[lf] || StateInfo.hazard[lf] || !(flatTop(lf) || StateInfo.scaffolding[lf])) continue;
-                // GAP_BACK: only jumps that can be jumped back (the bot is not left where only scaffolding gets it out)
-                if (Gap.BACK && !gapFeasible(lx, ty, lz, d ^ 1, L, y)) continue;
-                if (collect) { if (nGap < gapTarget.length) gapTarget[nGap++] = g.idx(lx, ty, lz); }
-                else relax(i, lx, ty, lz, c + Gap.cost(L - 1, dy), GAP);
+                relax(i, lx, ty, lz, c + Gap.cost(L - 1, dy), GAP);
             }
         }
     }
@@ -1113,7 +1038,6 @@ public final class Nav {
             if (how[i] == PILLAR || how[i] == BRIDGE) scaffoldMoves++;
             if (how[i] == TOWER || how[i] == WING || how[i] == STILT) towerMoves++;
             if (how[i] == STILT) scaffoldMoves++;
-            if (how[i] == TBRIDGE) tbridgeMoves++;
             if (how[i] == GAP) gapMoves++;
         }
     }

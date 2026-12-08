@@ -19,10 +19,10 @@ import org.junit.jupiter.api.Test;
  *  under a misspelt name, would silently do nothing). */
 class SwTest {
     @Test void setValueWinsOverDefault() {
-        assertEquals("1", Sw.resolve("MCB_GAP", null, false));          // default on
-        assertEquals("2", Sw.resolve("MCB_GAP", "2", false));           // a set value wins
-        assertEquals("7", Sw.resolve("MCB_EG_SF2", "7", false));
-        assertEquals("5", Sw.resolve("MCB_EG_SF2", null, false));
+        assertEquals("1", Sw.resolve("MCB_ANYFACE", null, false));      // default on
+        assertEquals("2", Sw.resolve("MCB_ANYFACE", "2", false));       // a set value wins
+        assertEquals("7", Sw.resolve("MCB_CLIMBH", "7", false));
+        assertEquals("12", Sw.resolve("MCB_CLIMBH", null, false));
     }
 
     @Test void offTurnsOneOff() {
@@ -46,18 +46,14 @@ class SwTest {
         assertNull(Sw.resolve("MCB_NOT_A_SWITCH", null, false));
     }
 
-    /** Owner decisions 2026-12-04 (micro-SUMMARY): ANYFACE, ATTACHFIRST and GAP on; FASTUNDO, ONMOVE and the descent
-     *  moves off; int2's defaults (2026-12-06, int2 REPORT). A change here is a change of the bot's defaults: update the test with the owner's decision. */
+    /** Owner decisions 2026-12-04 (micro-SUMMARY): ANYFACE and ATTACHFIRST on, FASTUNDO off; int2's defaults
+     *  (2026-12-06, int2 REPORT) and int3's (2026-12-07, int3 REPORT). A change here is a change of the bot's defaults:
+     *  update the test with the owner's decision. */
     @Test void ownerDefaults() {
-        for (String on : new String[] {"MCB_ANYFACE", "MCB_ATTACHFIRST", "MCB_GAP", "MCB_HANGGUARD", "MCB_STEPOFF",
-                "MCB_ROPESTAY", "MCB_SAFEUNDO", "MCB_CLIMBSWEEP", "MCB_MINEFIX", "MCB_NO_TAKEBACK",
-                // int2 (2026-12-06): CATCH on by measurement, the deaths fixes (client only), the hugefix supply upkeep
-                // (finite supply only), CLIMBH=12 scoped to the capped depot
-                "MCB_CATCH", "MCB_SAFEPUSH", "MCB_EDGEGUARD", "MCB_BOUND", "MCB_QUARRY", "MCB_UNDOPICK", "MCB_CLIMBH_SCOPE"})
+        for (String on : new String[] {"MCB_ANYFACE", "MCB_ATTACHFIRST", "MCB_CATCH", "MCB_SAFEPUSH", "MCB_CLIMBH_SCOPE",
+                "MCB_EAT", "MCB_TOOLS", "MCB_HUTNIGHT", "MCB_RECOVER", "MCB_RECOVER_WAIT"})
             assertNotNull(Sw.resolve(on, null, false), on + " should be on by default");
-        for (String off : new String[] {"MCB_FASTUNDO", "MCB_ONMOVE", "MCB_TBRIDGE", "MCB_RIDE", "MCB_SLIDE", "MCB_EG_HOPE",
-                "MCB_ANYLAST", "MCB_RECYCLE", "MCB_ROPESEAL", "MCB_COLREUSE", "MCB_REACHDOWN",
-                "MCB_ROPEROOF", "MCB_FALLGUARD", "MCB_FUTILE", "MCB_STARVE"})
+        for (String off : new String[] {"MCB_FASTUNDO", "MCB_SHULKER", "MCB_STRAYBOX", "MCB_SWIM", "MCB_FLEE"})
             assertNull(Sw.resolve(off, null, false), off + " should be off by default");
         assertEquals("12", Sw.resolve("MCB_CLIMBH", null, false));
     }
@@ -68,7 +64,7 @@ class SwTest {
             assertFalse(e.getValue().isEmpty() || "off".equals(e.getValue()), e.getKey());
         }
         // the numeric ones are parsed with Integer.parseInt when the class loads: a bad value would stop the bot
-        for (String k : new String[] {"MCB_EG_SF2", "MCB_ATTACH_PEN", "MCB_ATTACH_MINH", "MCB_CLIMBH"})
+        for (String k : new String[] {"MCB_ATTACH_PEN", "MCB_ATTACH_MINH", "MCB_CLIMBH"})
             Integer.parseInt(Sw.DEFAULTS.get(k));
     }
 

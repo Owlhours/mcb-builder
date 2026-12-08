@@ -107,9 +107,9 @@ The mod is the shared planner plus the singleplayer glue:
 
 See [../docs/DESIGN.md](../docs/DESIGN.md) for why it is laid out this way, and run `../gate/gate.sh` after a change.
 
-Features can be switched off with environment variables, for comparing behaviour: the older ones with `MCB_NO_*`,
-the newer ones with `MCB_<X>=off`. `MCB_STOCK=1` restores the defaults from before 12-02. Some experimental switches
-are off by default; `../core/src/mcb/bot/Sw.java` has the table of defaults.
+Features still under test can be switched with environment variables, for comparing behaviour: `MCB_<X>=off` turns
+one off, `MCB_STOCK=1` turns off every baked-in default (`../core/src/mcb/bot/Sw.java`). Some experimental switches
+are off by default; [../docs/SWITCHES.md](../docs/SWITCHES.md) lists them all.
 
 ## License
 

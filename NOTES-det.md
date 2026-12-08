@@ -1,6 +1,6 @@
 # NOTES-det: Java survival env determinism (simsurv DET side task, 12-06)
 
-Goal: two identical runs of the Java survival env (MCB_SURVIVAL, restored terrain, stage-A switches) give identical
+Goal: two identical runs of the Java survival env (restored terrain, stage-A switches) give identical
 rows; mobs off first, then mobs on. Baseline: j0b vs j0c exact rows 1/43 (MCB_DETRAND + MCB_SURV_NOMOBS + terrain).
 
 ## Tools (tools/)

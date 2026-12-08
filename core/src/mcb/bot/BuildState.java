@@ -35,8 +35,6 @@ abstract class BuildState extends Body {
     final int towerItem = ItemInfo.SCAFFOLDING;
     final Nav nav;
     final IntOpenHashSet scaffold = new IntOpenHashSet();
-    /** ONMOVE OM_PLAN: the cells the last restock loaded items for. */
-    final IntOpenHashSet loadCells = new IntOpenHashSet();
     final int[] scaffoldInColumn;         // per (x,z) column: number of scaffold cells
     final short[] columnTop;              // per (x,z) column: highest target y (world), or Short.MIN_VALUE
     final BitSet skipped;
@@ -65,16 +63,16 @@ abstract class BuildState extends Body {
         this.looseStates = site.looseStates;
         this.nav = new Nav(g, scaffold);
         this.nav.maxFall16 = rules.maxFall16;
-        // GAP: no gap jumps in the clean-up (MCB_GAP_CLEAN=1 allows them), nor after the main pass with MCB_GAP_MAIN=1
-        this.nav.gapGate = () -> (Gap.CLEAN || !cleaning) && (!Gap.MAIN_ONLY || !mainDone);
+        // GAP: no gap jumps in the clean-up
+        this.nav.gapGate = () -> !cleaning;
         this.nav.towerRule = this::towerOk;
-        // WALK_WAY (Rust `wing_on`, nav.rs): the search's scaffold rule is tested in Nav; the rest in the Rust order, with
-        // behindPace() last (it latches). (Rust's `!probe`, `!no_wings` and ckpt::armed have no Java counterpart:
-        // there are no probe searches, and no_wings is only ever set by the `walkdown` part, which is left out.)
-        this.nav.wingGate = () -> haveTower && !noScaffoldNav && !towersOff && !cleaning && !mainDone && WALK_WAY && (WINGS || behindPace());
-        this.nav.stiltGate = () -> STILT && count(scaffoldItem) > 0;
-        this.nav.freeStilts = STILT;
-        this.nav.tbridgeRule = TBRIDGE ? this::tbridgeOk : null;
+        // WALK_WAY (Rust `wing_on`, nav.rs): the search's scaffold rule is tested in Nav; the rest in the Rust order.
+        // WINGS (scaffold experiment): walkway moves in every build's main pass, not only one behind its pace. (Rust's `!probe`,
+        // `!no_wings` and ckpt::armed have no Java counterpart: there are no probe searches, and no_wings is only ever
+        // set by the `walkdown` part, which is left out.)
+        this.nav.wingGate = () -> haveTower && !noScaffoldNav && !towersOff && !cleaning && !mainDone;
+        this.nav.stiltGate = () -> count(scaffoldItem) > 0;
+        this.nav.freeStilts = true;
         this.skipped = new BitSet(g.cur.length);
         this.scaffoldInColumn = new int[g.nx * g.nz];
         this.columnTop = new short[g.nx * g.nz];
@@ -104,17 +102,15 @@ abstract class BuildState extends Body {
     double lookZ(Site.Stock s) { return depot ? s.chestZ + 0.7 : s.pz; }
 
     /**
-     * HANGBREAK (deaths experiment, MCB_HANGBREAK; only where falls hurt): no break that would bring down the
+     * HANGBREAK (deaths experiment; only where falls hurt): no break that would bring down the
      * scaffolding piece the bot stands on (or in) when that piece hangs over more air than a capped drop. Vanilla's
      * scaffolding distance (ScaffoldingBlock.getDistance: the piece below's distance, or 0 on a sturdy top; else the
      * least neighbour's + 1; 7 = it falls) is worked out again around the bot with the block gone. Covers every break
      * path at once (the clean-up sweep, rope and column take-downs, a walk's take-down of the way behind): ac5481c6 died
      * both ways, from the sweep (GAP off) and from a column take-down while on its walkway (GAP on).
+     * FOOTFIX (deaths experiment; only where falls hurt): two clean-up take-down falls of 4+ blocks (the real client's
+     * "paused: falling" after every cell is placed): see dangerousBreak and hangBreak.
      */
-    static final boolean HANG_BREAK = Sw.env("MCB_HANGBREAK") != null;
-    /** FOOTFIX (deaths experiment, MCB_FOOTFIX; only where falls hurt): two clean-up take-down falls of 4+ blocks
-     *  (the real client's "paused: falling" after every cell is placed): see dangerousBreak and hangBreak. */
-    static final boolean FOOT_FIX = Sw.env("MCB_FOOTFIX") != null;
     public long hangBreaks;
     boolean hangBreak(int bx, int by, int bz) {
         int fx = cx(), fy = cy(), fz = cz();
@@ -132,7 +128,7 @@ abstract class BuildState extends Body {
         while (g.in(fx, py - 1 - d, fz) && (g.passable(fx, py - 1 - d, fz) || (fx == bx && fz == bz && py - 1 - d == by)) && d * 16 <= nav.maxFall16 + 16) d++;
         // FOOTFIX: the fall starts at the feet; standing ON the piece (py = fy - 1) the bot also falls through the piece's
         // own cell, one block more than the cells below it (03e20e70: 3 cells below = 48/16 passed, the real drop was 4.0)
-        if ((FOOT_FIX ? d + (fy - py) : d) * 16 <= nav.maxFall16) return false;
+        if ((d + (fy - py)) * 16 <= nav.maxFall16) return false;
         if (Math.abs(bx - fx) > 8 || Math.abs(bz - fz) > 8 || by > py) return false;
         return scaffoldDistanceWithout(fx, py, fz, bx, by, bz) >= 7;
     }
@@ -187,7 +183,7 @@ abstract class BuildState extends Body {
     @Override protected boolean dangerousBreak(int x, int y, int z) {
         if (!rules.fallDamage) return false;
         if (!c.onGround()) return false;
-        if (HANG_BREAK && hangBreak(x, y, z)) { hangBreaks++; return true; }
+        if (hangBreak(x, y, z)) { hangBreaks++; return true; }
         int fx = cx(), fy = cy(), fz = cz();
         boolean tower = StateInfo.scaffolding[g.get(x, y, z)];
         int top = y;
@@ -204,9 +200,9 @@ abstract class BuildState extends Body {
                     if (yy == fy && StateInfo.colTop[s] <= 0) continue;
                     // FOOTFIX: a scaffolding piece the feet are inside holds nothing (its top is above the feet; from inside
                     // it is no floor): 5294622b stood on a moss block inside a piece and broke the moss
-                    if (FOOT_FIX && yy == fy && StateInfo.scaffolding[s] && c.y() - fy < 0.05) continue;
+                    if (yy == fy && StateInfo.scaffolding[s] && c.y() - fy < 0.05) continue;
                     // HANGBREAK: a narrow top (a lantern - maybe hanging from the very block -, chain, end rod) is no footing (32ce05ce)
-                    if (HANG_BREAK && Nav.narrowTop(s) && !(bx == x && bz == z && goneAt.test(yy))) continue;
+                    if (Nav.narrowTop(s) && !(bx == x && bz == z && goneAt.test(yy))) continue;
                     if (bx == x && bz == z && goneAt.test(yy)) touched = true; else kept = true;
                 }
         if (!touched || kept) return false;
@@ -216,7 +212,7 @@ abstract class BuildState extends Body {
             boolean gone = fx == x && fz == z && goneAt.test(ty);
             if (!gone && s != 0 && StateInfo.rung[s] != 0) return false;   // (caught on the way by a ladder)
             // (scaffolding is no catch: a player falling onto it from above lands on its top and takes the damage)
-            if (!gone && s != 0 && (!StateInfo.walkThrough[s] || StateInfo.scaffolding[s]) && !(HANG_BREAK && Nav.narrowTop(s))) break;
+            if (!gone && s != 0 && (!StateInfo.walkThrough[s] || StateInfo.scaffolding[s]) && !Nav.narrowTop(s)) break;
             ty--;
         }
         return (fy - (ty + 1)) * 16 > nav.maxFall16 + fallSlack16;
@@ -333,14 +329,9 @@ abstract class BuildState extends Body {
     boolean watched(int x, int y, int z) { return WATCH != null && x - g.ox == WATCH[0] && y - g.oy == WATCH[1] && z - g.oz == WATCH[2]; }
     static final int[] WATCH = System.getenv("MCB_WATCH") == null ? null : java.util.Arrays.stream(System.getenv("MCB_WATCH").split(",")).mapToInt(Integer::parseInt).toArray();
 
-    /** PLAN_TEMPLOG: where and when each temporary block was put up (verbose runs only), and the last gap landing. */
-    final java.util.HashMap<Integer, String> tempOrigin = new java.util.HashMap<>();
-    long lastGapLand = -1;
-
     @Override protected void catchPlaced(int x, int y, int z) { if (g.in(x, y, z)) addScaffold(x, y, z); }
 
     void addScaffold(int x, int y, int z) {
-        if (Plan.TEMPLOG && verbose) tempOrigin.put(g.idx(x, y, z), "t" + ticks + " " + activity + " from " + rel(cx(), cy(), cz()) + " gapAgo=" + (lastGapLand < 0 ? -1 : ticks - lastGapLand) + " mainDone=" + mainDone + " cleaning=" + cleaning);
         if (scaffold.add(g.idx(x, y, z))) { if (Trace.sink != null) Trace.sink.temp(ticks, x, y, z, true); scaffoldInColumn[col(x, z)]++; scaffoldPlaced++; scafLog.add(g.idx(x, y, z)); if (scaffold.size() > scaffoldPeak) scaffoldPeak = scaffold.size(); churnNote(g.idx(x, y, z)); }
     }
 
@@ -348,14 +339,10 @@ abstract class BuildState extends Body {
     // planner frame above the move that put the piece down) x activity; how often a cell is scaffolded again, and how soon
     // after it was taken down; and, each time goTo takes the rope down, how far the next stance is from the rope's end
     public final java.util.TreeMap<String, Long> churnBy = new java.util.TreeMap<>(), churnUd = new java.util.TreeMap<>();
-    public final java.util.HashMap<String, Long> churnChain = new java.util.HashMap<>();
     final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap churnCount = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
     final it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap churnGone = new it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap();
     public long churnRepeat, churnSoon, churnSoon2k, keepUsed;
     long ropeStartTarget = -1;
-    int churnLogs;
-    static final boolean CHURN_CHAIN = System.getenv("MCB_CHURN_CHAIN") != null;
-    static final boolean CHURN_LOG = System.getenv("MCB_CHURN_LOG") != null;
     static final java.util.Set<String> PLUMBING = java.util.Set.of("addScaffold", "churnNote", "pillar", "pillarImpl", "bridge", "bridgeImpl", "tower", "towerImpl",
             "travel", "travelImpl", "follow", "wing", "placeHelper", "goTo", "route", "routePlan");
     void churnNote(int i) {
@@ -364,7 +351,6 @@ abstract class BuildState extends Body {
         for (String f : fr) if (!PLUMBING.contains(f)) { why = f; break; }
         churnBy.merge(why + "/" + activity, 1L, Long::sum);
         if (rope.isEmpty()) ropeStartTarget = placed - scaffoldPlaced;
-        if (CHURN_CHAIN) churnChain.merge(activity + " " + String.join("<", fr.subList(1, fr.size())), 1L, Long::sum);
         if (churnCount.addTo(i, 1) > 0) churnRepeat++;
         if (churnGone.containsKey(i)) { long dt = ticks - churnGone.get(i); if (dt <= 600) churnSoon++; else if (dt <= 2400) churnSoon2k++; }
     }
@@ -378,7 +364,6 @@ abstract class BuildState extends Body {
         churnUd.merge("c" + bin((int) cells, new int[] {0, 1, 3, 7}), (long) n, Long::sum);
         boolean on = cx() == top[4] && cy() == top[5] && cz() == top[6];
         churnUd.merge("k" + (st.cap ? "cap" : st.column > 0 ? "col" : st.lean >= 0 ? "lean" : "nat") + (on ? "On" : "Off") + (top[0] == Nav.PILLAR ? "P" : "B"), (long) n, Long::sum);
-        if (CHURN_LOG && churnLogs++ < 400) System.out.println("[t" + ticks + "] CHURN undo n=" + n + " cells=" + cells + " bot=" + rel(cx(), cy(), cz()) + " top=" + rel(top[4], top[5], top[6]) + " kind=" + top[0] + " -> st=" + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " cap=" + st.cap + " carried=" + count(scaffoldItem));
     }
     public String churnStats() {
         StringBuilder sb = new StringBuilder("keep=" + keepUsed + ";orph=" + ropeOrphaned + "/" + ropeUndone + ";rep=" + churnRepeat + ";soon600=" + churnSoon + ";soon2400=" + churnSoon2k + ";cells=" + churnCount.size() + ";cby=");
@@ -397,8 +382,6 @@ abstract class BuildState extends Body {
     double clLastY = Double.NaN, clMin, clMax; boolean clUp = true; long clCells0; int clMaxX, clMaxZ; String clAct = "";
     int clLandY = Integer.MIN_VALUE; double clAscEg, clAsc, clRe, clReMax;
     public long clStepUps, clStepUpsTravel;
-    String clLastAct = "";
-    static final boolean CLIMB_LOG = System.getenv("MCB_CLIMBLOG") != null;
     final long[] clN = new long[5]; final double[] clM = new double[5]; final long[] clGainN = new long[4]; final double[] clGainM = new double[4];
     final it.unimi.dsi.fastutil.ints.IntArrayList clPeaks = new it.unimi.dsi.fastutil.ints.IntArrayList();
     final java.util.TreeMap<String, Double> clByAct = new java.util.TreeMap<>();
@@ -408,14 +391,6 @@ abstract class BuildState extends Body {
     void climbTick() {
         double y = c.y();
         if (Double.isNaN(clLastY)) { clLastY = y; clMin = clMax = y; clCells0 = tgtPlaced(); return; }
-        if (CLIMB_LOG && !activity.equals(clLastAct)) { System.out.println("[t" + ticks + "] ACT " + clLastAct + " -> " + activity + " @" + rel(cx(), cy(), cz()) + " tgt=" + tgtPlaced() + " temp=" + scaffold.size() + " rope=" + rope.size()); clLastAct = activity; }
-        if (CLIMB_LOG && ticks % 20000 == 0) {
-            int inRope = 0, scafK = 0, looseK = 0, inBox = 0, high = 0;
-            it.unimi.dsi.fastutil.ints.IntOpenHashSet rp = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
-            for (int[] e : rope) rp.add(e[7]);
-            for (var it = scaffold.iterator(); it.hasNext(); ) { int si = it.nextInt(); if (rp.contains(si)) inRope++; if (StateInfo.scaffolding[g.cur[si]]) scafK++; else looseK++; if (g.inBox(g.xOf(si), g.yOf(si), g.zOf(si))) inBox++; if (g.yOf(si) - g.oy > 8) high++; }
-            System.out.println("[t" + ticks + "] TEMPS standing=" + scaffold.size() + " rope=" + inRope + " scaffolding=" + scafK + " loose=" + looseK + " inBox=" + inBox + " above8=" + high + " carriedLoose=" + count(scaffoldItem) + " tgt=" + tgtPlaced());
-        }
         double dy = y - clLastY;
         if (dy > 1e-6) { clAsc += dy; ascBy.merge(activity, dy, Double::sum); if (mainDone) clAscEg += dy; }
         clLastY = y;
@@ -435,13 +410,12 @@ abstract class BuildState extends Body {
                     int gb = gain < 4 ? 0 : gain < 8 ? 1 : gain < 16 ? 2 : 3;
                     clGainN[gb]++; clGainM[gb] += gain;
                     clByAct.merge(clAct, gain, Double::sum);
-                    int py = (int) Math.floor(clMax + 1e-4), base = (int) Math.floor(clMin + 1e-4);
+                    int py = (int) Math.floor(clMax + 1e-4);
                     boolean re = false;
                     for (int k = clPeaks.size() - 3, n = 0; k >= 0 && n < 400 && !re; k -= 3, n++)
                         if (Math.abs(clPeaks.getInt(k) - clMaxX) <= 3 && Math.abs(clPeaks.getInt(k + 2) - clMaxZ) <= 3 && clPeaks.getInt(k + 1) >= py - 1) re = true;
                     if (re) clRe += gain;
                     clPeaks.add(clMaxX); clPeaks.add(py); clPeaks.add(clMaxZ);
-                    if (CLIMB_LOG) System.out.println("[t" + ticks + "] CLIMB " + rel(clMaxX, base, clMaxZ) + " -> y" + (py - g.oy) + " gain=" + String.format("%.1f", gain) + " cells=" + cells + " act=" + clAct + (re ? " RE" : "") + " now=" + rel(cx(), cy(), cz()) + " activity=" + activity);
                 }
                 clUp = false; clMin = y;
             }
@@ -662,22 +636,6 @@ abstract class BuildState extends Body {
     /** Counts cells in a row for which places to stand existed but none could be reached: the bot is shut in. */
     int shutIn;
 
-    /** TBRIDGE (MCB_TBRIDGE, bridging experiment): routes may put a cell of the build in on the way and step onto it. */
-    static final boolean TBRIDGE = Sw.env("MCB_TBRIDGE") != null;
-    /** TBRIDGE: the cell may be put in by a route: its column's next cell, its turn (eligible), a plain full block with a
-     *  level top that any click gives, in hand, not waiting for anything. Not in the clean-up or after the main pass. */
-    boolean tbridgeOk(int x, int y, int z) {
-        if (cleaning || mainDone || colNext == null || !g.inBox(x, y, z)) return false;
-        int i = g.idx(x, y, z), t = g.tgt[i];
-        if (t == 0 || g.cur[i] != 0 || !needs(i)) return false;
-        if (!StateInfo.fullCube[t] || StateInfo.gravity[t] || StateInfo.interactive[t] || StateInfo.hazard[t] || !Nav.flatTop(t)) return false;
-        if (colNext[col(x, z)] != y || !eligible(x, z)) return false;
-        if (deferred.contains(i) || blocked.containsKey(i) || pistonFaces(x, y, z)) return false;
-        Spec sp = spec(t);
-        if (!sp.placeable || sp.table != null || sp.multi || sp.chest || sp.content != ItemInfo.NONE) return false;
-        return count(sp.item) > 0;
-    }
-
     /** Temporary blocks may go where the target has nothing, or where its turn has not come yet (they are removed before it does). */
     boolean scaffoldOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveScaffold || noScaffoldNav) return false;
@@ -804,13 +762,12 @@ abstract class BuildState extends Body {
      */
     boolean isLate(int cell) {
         int t = g.tgt[cell];
-        return t != 0 && (StateInfo.late[t] || pushedInto.get(cell) || (WEB_LATE && isCobweb(t)) || (machineLive && pistonFaces(g.xOf(cell), g.yOf(cell), g.zOf(cell))));
+        return t != 0 && (StateInfo.late[t] || pushedInto.get(cell) || isCobweb(t) || (machineLive && pistonFaces(g.xOf(cell), g.yOf(cell), g.zOf(cell))));
     }
 
-    /** (revision "weblate") Cobwebs are late blocks and wait until the first clean-up is over: the bot cannot move in them. */
-    static final boolean WEB_LATE = System.getenv("MCB_NO_WEBLATE") == null;
     /** set once the end game's first clean-up is over */
     boolean websToo;
+    /** (revision "weblate") Cobwebs are late blocks and wait until the first clean-up is over: the bot cannot move in them. */
     static boolean isCobweb(int state) { return StateInfo.cobweb[state]; }
 
     /** Cells of the build that the bot itself broke open (to get out of somewhere); they are put back at the end. */
@@ -836,7 +793,7 @@ abstract class BuildState extends Body {
     public long pocketWays;
     /** Scaffold pieces the clean-up does not go for at the moment (it still breaks them where it comes by), or null. */
     it.unimi.dsi.fastutil.ints.IntOpenHashSet leaveAlone;
-    /** Every scaffolding piece in the order it was put up (OWN_DOWN: what one clean-up attempt put up). */
+    /** Every scaffolding piece in the order it was put up. */
     final it.unimi.dsi.fastutil.ints.IntArrayList scafLog = new it.unimi.dsi.fastutil.ints.IntArrayList();
     public long forcedWorse, tidied;
 
@@ -913,16 +870,13 @@ abstract class BuildState extends Body {
 
     public long nTowerBlocks, roped;
 
-    /** WALK_WAY (revision "walkway", Rust `rev().walk_way`; off with MCB_NO_WALKWAY): in the main pass of a build behind its
-     *  pace, from the top of a scaffolding column the bot puts a piece out sideways and walks on it (Nav.WING, Moves.wing).
-     *  Up to Nav.WING_LEN pieces in a row hang on one column, the bottom of a hanging piece counts as a thin floor
-     *  (Grid.hangFloor), and the clean-up leaves hanging pieces to the last, tries each once and does not wait out a column
-     *  whose top stays up (Scaffolds). Only the first round: Rust `walkdown` (wing_recs, wings_down) is left out. */
-    static final boolean WALK_WAY = System.getenv("MCB_NO_WALKWAY") == null;
-    /** WINGS (MCB_WINGS=1; scaffold experiment): walkway moves in every build's main pass, not only one behind its pace. */
-    static final boolean WINGS = Sw.env("MCB_WINGS") != null;
-    /** STILT (MCB_STILT=1; scaffold experiment): see Nav.STILT; also a block of the build under a walkway piece resets the count. */
-    static final boolean STILT = Sw.env("MCB_STILT") != null;
+    /* WALK_WAY (revision "walkway", Rust `rev().walk_way`): in the main pass of a build (WINGS, scaffold experiment: every
+     * build's, not only one behind its pace), from the top of a scaffolding column the bot puts a piece out sideways and
+     * walks on it (Nav.WING, Moves.wing). Up to Nav.WING_LEN pieces in a row hang on one column, the bottom of a hanging
+     * piece counts as a thin floor (Grid.hangFloor), and the clean-up leaves hanging pieces to the last, tries each once
+     * and does not wait out a column whose top stays up (Scaffolds). Only the first round: Rust `walkdown` (wing_recs,
+     * wings_down) is left out. */
+    /** STILT (scaffold experiment): see Nav.STILT; also a block of the build under a walkway piece resets the count. */
     public long nStilts, stiltFails;
     /** WALK_WAY: pieces put out sideways from a column's top (Rust n_wings; not in the result file, as in Rust). */
     public long nWings;
@@ -931,10 +885,9 @@ abstract class BuildState extends Body {
     /** WALK_WAY: hanging pieces the clean-up has tried (cell, with bit 30 for a round that may break through; Rust hang_tried). */
     final IntOpenHashSet hangTried = new IntOpenHashSet();
 
-    /** COVER_TOUR (revision "covertour", Rust `rev().cover_tour`, cover.rs; off with MCB_NO_COVERTOUR): in the main pass of a
-     *  build behind its pace, before the next cell is picked the bot walks (nothing new put up) to the spot within four
-     *  blocks that serves the most cells now under its own rules, and places them there (Builder.coverTour). */
-    static final boolean COVER_TOUR = System.getenv("MCB_NO_COVERTOUR") == null;
+    /* COVER_TOUR (revision "covertour", Rust `rev().cover_tour`, cover.rs): in the main pass of a build behind its pace,
+     * before the next cell is picked the bot walks (nothing new put up) to the spot within four blocks that serves the
+     * most cells now under its own rules, and places them there (Builder.coverTour). */
     /** COVER_TOUR: spots a tour step went to and placed nothing from (or could not get to), until the tick given (Rust cover_dud). */
     final it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap coverDud = new it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap();
     /** COVER_TOUR: tour steps set out on, target cells their sweeps placed, steps that placed nothing (Rust cover_moves,
@@ -1017,9 +970,6 @@ abstract class BuildState extends Body {
     int[] goingAway;
     abstract boolean safeAfterRemoval(int sx, int sy, int sz);
     abstract int exitLevel(int x, int y, int z);
-    // switches for comparing the parts of a batch (to go once decided)
-    static final boolean X_EXIT = System.getenv("MCB_NO_EXIT") == null, X_REL = System.getenv("MCB_NO_REL") == null, X_UNSTICK = System.getenv("MCB_NO_UNSTICK") == null,
-        X_LOOP = System.getenv("MCB_NO_LOOP") == null, X_KEEP = System.getenv("MCB_NO_KEEP") == null, X_NEXT = System.getenv("MCB_NO_NEXT") == null;
     /** Set while a search may put temporary blocks into a column's next cell (see scaffoldOk). */
     boolean relaxNext;
     /** The temporary block that lends a face to the placement in hand (see placeHelper), or -1. */
@@ -1119,8 +1069,6 @@ abstract class BuildState extends Body {
     abstract int scanColumn(int x, int fromY, int z);
     abstract boolean eligible(int x, int z);
     abstract void setNext(int x, int z, int y);
-    /** TBRIDGE: a cell of the build was put in on the way (not through doCell): book it as doCell's caller would. */
-    abstract void cellBuilt(int i);
     abstract int pickNext();
     abstract void work(int i);
     abstract int doCell(int i);

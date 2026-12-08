@@ -76,8 +76,8 @@ public final class BuildRun {
         // every build uses the same site; it is wiped clean after each run
         int[] sxz = siteXZ(); int ox = sxz[0], oz = sxz[1];
         long ta = System.currentTimeMillis();
-        // (hugefix: MCB_QUARRY) a capped depot (finite supply) digs ground for loose blocks: dirt first, wider ground margin
-        int qm = mcb.bot.Sw.env("MCB_QUARRY") != null && looseSupply >= 0 ? Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MARGIN", "20")) : 0;
+        // (hugefix quarry) a capped depot (finite supply) digs ground for loose blocks: dirt first, wider ground margin
+        int qm = looseSupply >= 0 ? Integer.parseInt(System.getenv().getOrDefault("MCB_QUARRY_MARGIN", "20")) : 0;
         Site.QUARRY_DIRT = qm > 0;
         Site site;
         try { site = new Site(target, ox, Depot.groundTop(env, ox, oz), oz); } finally { Site.QUARRY_DIRT = false; }
@@ -105,7 +105,7 @@ public final class BuildRun {
         client.clearChanges();
         int depotDepth = Site.ROW_GAP + site.depotRows * Site.ROW_PITCH + 2;
         int marginX = Math.max(6, site.depotCols * 2 - target.sx + 4);
-        // (hugefix: MCB_QUARRY) a wider margin of ground round the build to dig loose blocks from (qm above)
+        // (hugefix quarry) a wider margin of ground round the build to dig loose blocks from (qm above)
         marginX = Math.max(marginX, qm);
         int ground = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
         int top = Math.min(8, env.level.getMaxY() - (site.oy + target.sy));
@@ -134,7 +134,6 @@ public final class BuildRun {
         out.navStats = b.navStats();
         lastProf = b.profStr();
         out.metrics = b.metrics();
-        if (System.getenv("MCB_GAP_PROF") != null) System.out.println("PROF ticks=" + b.ticks + " use=" + b.tickUse + " moves=" + java.util.Arrays.toString(b.moveTicks) + " counts=" + java.util.Arrays.toString(b.moveCount) + " travel=" + b.travelTicks + "/" + b.travels);
         out.ticks = b.ticks; out.placed = b.placed; out.broken = b.broken; out.skipped = b.skippedCells; out.trips = b.trips;
         out.scaffoldLeft = b.scaffoldLeft(); out.scaffoldPlaced = b.scaffoldPlaced; out.replans = b.replans;
         if (System.getenv("MCB_MTRACE") != null) System.err.println("BRK " + b.BREAK_LOG + " placed=" + b.placed + " broken=" + b.broken + " misplaced=" + b.misplaced + " failedClicks=" + b.failedClicks);

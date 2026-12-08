@@ -41,7 +41,7 @@ public final class Ckpt {
     static long checkAt = -1, wantFp;
     /** "" / "ok@T" / "MISMATCH@T" (resume), "saved@T". */
     public static String verdict = "";
-    /** The bot's activity and cell, for the runner's on-demand lost-item log (MCB_LOSTLOG). */
+    /** The bot's activity and cell, for a runner's on-demand lost-item log. */
     public static volatile String act = ""; public static volatile int botX, botY, botZ; public static volatile long botTick;
     /** Set by the runner: a fingerprint of world state the bot does not hold (item entities, level random ...). */
     public static java.util.function.LongSupplier worldFp = () -> 0L;

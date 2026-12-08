@@ -48,14 +48,9 @@ public final class Judge {
         return StateInfo.canon[target] == StateInfo.canon[world];
     }
 
-    static final boolean OLD_JUDGE = System.getenv("MCB_OLD_JUDGE") != null;
-
-    /**
-     * The impossible-cell rule (the owner's decision, 2026-11-20; sim `build::impossible_cells`): ON unless
-     * MCB_IMPOSSIBLE=0. Cells whose target cannot exist in survival count as standing right whatever stands there
-     * (in the section's count, never bad; second form of 2026-11-20).
-     */
-    static final boolean IMPOSSIBLE = !"0".equals(System.getenv("MCB_IMPOSSIBLE"));
+    // The impossible-cell rule (the owner's decision, 2026-11-20; sim `build::impossible_cells`): cells whose target
+    // cannot exist in survival count as standing right whatever stands there (in the section's count, never bad; second
+    // form of 2026-11-20).
 
     /** The ground the judged target stands on (the sim's GROUND_TOP: grass, two dirt, bedrock, air below). */
     static final int GROUND_TOP = -61;
@@ -251,7 +246,7 @@ public final class Judge {
     public static Result judge(Target t, char[] world, Survival survival) {
         StateInfo.init();
         Result r = new Result();
-        String[] imp = IMPOSSIBLE ? impossibleCells(t, survival) : null;
+        String[] imp = impossibleCells(t, survival);
         int nx = (t.sx + 15) >> 4, ny = (t.sy + 15) >> 4, nz = (t.sz + 15) >> 4;
         for (int cy = 0; cy < ny; cy++) for (int cz = 0; cz < nz; cz++) for (int cx = 0; cx < nx; cx++) {
             int tgt = 0, bad = 0, vol = 0, tgtW = 0, badW = 0;
@@ -271,8 +266,8 @@ public final class Judge {
                     }
                     // (exempt: decoration, and - from 2026-11-14, the owner's decision - the blocks only an operator in
                     // creative mode can place: command blocks, structure block, jigsaw, test blocks. Their cells are
-                    // neither missing nor part of what the 3 % is taken of. MCB_OLD_JUDGE=1 counts the latter as before.)
-                    if (a != 0 && (StateInfo.decorative(a) || (!OLD_JUDGE && StateInfo.gameMaster(a)))) { r.exemptCells++; continue; }
+                    // neither missing nor part of what the 3 % is taken of.)
+                    if (a != 0 && (StateInfo.decorative(a) || StateInfo.gameMaster(a))) { r.exemptCells++; continue; }
                     // (impossible cells, the owner's decision of 2026-11-20, second form: counted as standing right
                     // whatever stands there - part of the section's count, never bad - so the rule can only help)
                     if (a != 0 && imp != null && imp[i] != null) { r.exemptCells++; tgt++; continue; }

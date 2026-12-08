@@ -2,16 +2,15 @@ package mcb.bot;
 
 /**
  * GAP (gaps experiment, 2026-12-03): jumping across a gap of open columns onto ground at most one block higher, at
- * the same height or lower ("gap jumps", "sprint jumps", "jumping down"), as a route move ({@link Nav#GAP}).
+ * the same height or lower ("gap jumps", "sprint jumps", "jumping down"), as a route move ({@link Nav#GAP}): straight
+ * along x or z, 1+ open columns between take-off and landing. With fall damage on, only gaps where a missed jump would
+ * not hurt (the floor under every open column must be within a harmless fall).
  *
- * <p>Switches (through {@link Sw#env}; all off unless set):
+ * <p>Knobs (through {@link Sw#env}):
  * <ul>
- * <li>{@code MCB_GAP=1}: gap jumps in the route search (straight along x or z, 1+ open columns between take-off and
- *     landing);
- * <li>{@code MCB_GAP_WALK=1}: walking jumps only (the shorter table; no sprinting);
- * <li>{@code MCB_GAP_NODOWN=1}: no landings lower than the take-off;
  * <li>{@code MCB_GAP_MAX=n}: at most n open columns (default 4);
- * <li>{@code MCB_GAP_COST=n}: the extra route cost of a jump (risk; default 8; a step costs 5).
+ * <li>{@code MCB_GAP_COST=n}: the extra route cost of a jump (risk; default 8; a step costs 5);
+ * <li>{@code MCB_GAP_DOWNMAX=n}: the furthest drop a jump plans (default 6).
  * </ul>
  *
  * <p>The reach table was measured in the 26.2 server's own physics (the harness's BotPlayer, JumpTest in the
@@ -20,25 +19,9 @@ package mcb.bot;
  * 0.2 off the centre line and 4 degrees off, landing on scaffolding), then cut by one where landing on a single block
  * from a take-off up to 0.12 off the middle failed (CtlTest: +1 3 -> 2, -1 4 -> 3, -2 4 -> 3, -4 5 -> 4, -6 6 -> 5). Head room of 3
  * blocks over the whole way.
- * <li>{@code MCB_GAP_RISKY=1}: with fall damage on, also jumps over gaps where a missed jump would hurt (by default the
- *     floor under every open column must be within a harmless fall).
  */
 public final class Gap {
     private Gap() { }
-    public static final boolean ON = Sw.env("MCB_GAP") != null;
-    public static final boolean WALK_ONLY = Sw.env("MCB_GAP_WALK") != null;
-    public static final boolean DOWN = Sw.env("MCB_GAP_NODOWN") == null;
-    /** MCB_GAP_BACK=1: only jumps whose reverse jump is also possible (two-way gaps). */
-    public static final boolean BACK = Sw.env("MCB_GAP_BACK") != null;
-    /** MCB_GAP_OFFTEMP=1: also jump off scaffolding columns and the bot's own loose blocks (they are left standing). */
-    public static final boolean OFF_TEMP = Sw.env("MCB_GAP_OFFTEMP") != null;
-    /** MCB_GAP_RUN=1: a jump straight on from walking in line does not stop first (no standing start). */
-    public static final boolean RUN = Sw.env("MCB_GAP_RUN") != null;
-    /** MCB_GAP_CLEAN=1: gap jumps in the clean-up too (by default none: leftover scaffolding cost passes on lgfail57). */
-    public static final boolean CLEAN = Sw.env("MCB_GAP_CLEAN") != null;
-    /** MCB_GAP_MAIN=1: gap jumps only in the main pass. */
-    public static final boolean MAIN_ONLY = Sw.env("MCB_GAP_MAIN") != null;
-    public static final boolean RISKY = Sw.env("MCB_GAP_RISKY") != null;
     public static final int MAX = Integer.parseInt(envOr("MCB_GAP_MAX", "4"));
     public static final int COST = Integer.parseInt(envOr("MCB_GAP_COST", "8"));
     /** The furthest drop (blocks below the take-off) a gap jump plans. */
@@ -55,7 +38,7 @@ public final class Gap {
     /** The largest gap planned for this rise. */
     public static int maxGap(int dy) {
         if (dy > 1) return 0;
-        return Math.min(MAX, WALK_ONLY ? walkMax(dy) : sprintMax(dy));
+        return Math.min(MAX, sprintMax(dy));
     }
 
     /** Route cost of a jump over gap open columns (landing gap + 1 away), dy blocks up or down. Measured: 11-12 ticks
@@ -70,14 +53,10 @@ public final class Gap {
     public static long falls2, fallsHurt, fallDamage;
     public static double fallMax, hpLost;
     public static long deaths;
-    /** Probe (MCB_GAP_PROBE=1, gap jumps off): routes travelled in which a gap jump would have cut a stretch short. */
-    public static long probeRoutes, probeHits, probeStepsSaved, probeScafSaved, probeTowerSaved;
 
     public static void reset() {
         runs = planned = tried = landed = missed = fellShort = sprinted = jumpTicks = routesWithGap = 0;
         falls2 = fallsHurt = fallDamage = deaths = 0; fallMax = hpLost = 0;
-        probeRoutes = probeHits = probeStepsSaved = probeScafSaved = probeTowerSaved = 0;
-        Plan.reset();
     }
 
     /** The running builder's ticks by activity (gapsplan: reported in stats() for profiles). */
@@ -86,12 +65,11 @@ public final class Gap {
     public static String stats() {
         StringBuilder tu = new StringBuilder();
         if (tickUse != null) for (var e : tickUse.entrySet()) tu.append(";t_").append(e.getKey().replaceAll("[^A-Za-z]", "")).append('=').append(e.getValue());
-        return stats0() + Plan.stats() + (extra == null ? "" : extra.get()) + tu;
+        return stats0() + (extra == null ? "" : extra.get()) + tu;
     }
     static String stats0() {
         return "gr=" + runs + ";gp=" + planned + ";gt=" + tried + ";gl=" + landed + ";gm=" + missed + ";gs=" + sprinted + ";gtk=" + jumpTicks
-            + ";f2=" + falls2 + ";fh=" + fallsHurt + ";fd=" + fallDamage + ";fmax=" + String.format("%.1f", fallMax) + ";hp=" + String.format("%.0f", hpLost) + ";dead=" + deaths
-            + ";pr=" + probeRoutes + ";ph=" + probeHits + ";pst=" + probeStepsSaved + ";psc=" + probeScafSaved + ";ptw=" + probeTowerSaved;
+            + ";f2=" + falls2 + ";fh=" + fallsHurt + ";fd=" + fallDamage + ";fmax=" + String.format("%.1f", fallMax) + ";hp=" + String.format("%.0f", hpLost) + ";dead=" + deaths;
     }
 
     /** On the ground before the jump: press jump now? The next tick moves the body by v + the ground push (v is the

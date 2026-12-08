@@ -2,15 +2,14 @@ package mcb.bot;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** The orderings the stance search relies on: the ring of offsets it tries nearest first, the four lean directions,
- *  and the stance kinds and pick of the planner ({@link Plan}). */
+/** The orderings the stance search relies on: the ring of offsets it tries nearest first and the four lean
+ *  directions. */
 class StanceOrderTest {
     @Test void ringIsNearestFirstAndComplete() {
         int[][] ring = BuildState.RING;
@@ -43,30 +42,5 @@ class StanceOrderTest {
             d.add(BuildState.DXH[k] + "," + BuildState.DZH[k]);
         }
         assertEquals(4, d.size());
-    }
-
-    static BuildState.Stance stance(int lean, int column, boolean cap, int cost) {
-        BuildState.Stance s = new BuildState.Stance();
-        s.lean = lean; s.column = column; s.cap = cap; s.cost = cost;
-        return s;
-    }
-
-    @Test void stanceKinds() {
-        assertEquals('N', Plan.kind(stance(-1, 0, false, 0)));   // natural: stands on what is there
-        assertEquals('L', Plan.kind(stance(2, 0, false, 0)));    // leans over an edge
-        assertEquals('L', Plan.kind(stance(0, 3, false, 0)));    // (a lean wins over the column it stands on)
-        assertEquals('P', Plan.kind(stance(-1, 3, false, 0)));   // on a temporary column
-        assertEquals('P', Plan.kind(stance(-1, 0, true, 0)));    // on a block capping a column
-    }
-
-    @Test void defaultPickKeepsTheFirstPlan() {
-        // MCB_PLAN_PICK unset = "a": the planner's own stance, whatever the alternative costs
-        if (!"a".equals(Plan.PICK)) return;
-        BuildState.Stance a = stance(-1, 0, false, 50), b = stance(-1, 0, false, 1);
-        Plan.Rec r = new Plan.Rec();
-        assertSame(a, Plan.choose(null, a, b, r));
-        assertSame(a, Plan.choose(null, a, null, new Plan.Rec()));
-        assertTrue(!r.tookB);
-        Plan.reset();
     }
 }

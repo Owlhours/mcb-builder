@@ -5,20 +5,20 @@ package mcb.bot;
  * totally ordered and two equal entries are the same entry, so every correct priority queue hands them out in the same
  * order: how the queue is kept is a matter of speed only, never of the routes found.
  *
- * A 4-ary heap (MCB_NAVQ=bin: the binary heap Nav had before): half as many levels, and the four children of an entry
- * side by side in memory. On a corpus build under the client's rules (ClientGate, rows identical) it took 4-5 % less
- * CPU than the binary heap; one small min-heap of cells per key (a bucket queue) took 1.5 % less. MCB_NAVQ_CHECK keeps
- * a binary heap of everything alongside and compares every entry taken.
+ * A 4-ary heap: half as many levels as the binary heap Nav had before, and the four children of an entry side by
+ * side in memory. On a corpus build under the client's rules (ClientGate, rows identical) it took 4-5 % less CPU than
+ * the binary heap; one small min-heap of cells per key (a bucket queue) took 1.5 % less. MCB_NAVQ_CHECK keeps a binary
+ * heap of everything alongside and compares every entry taken.
  */
 final class NavQueue {
-    static final boolean BIN = "bin".equals(System.getenv("MCB_NAVQ")), CHECK = System.getenv("MCB_NAVQ_CHECK") != null;
+    static final boolean CHECK = System.getenv("MCB_NAVQ_CHECK") != null;
 
     private long[] heap = new long[256];
     private int size;
     private final boolean quad;
     private final NavQueue shadow;
 
-    NavQueue() { quad = !BIN; shadow = CHECK && quad ? new NavQueue(false) : null; }
+    NavQueue() { quad = true; shadow = CHECK ? new NavQueue(false) : null; }
     private NavQueue(boolean quad) { this.quad = quad; shadow = null; }
 
     int size() { return size; }

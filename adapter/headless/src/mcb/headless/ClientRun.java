@@ -166,13 +166,11 @@ public final class ClientRun {
         if (beforeSurvey != null) beforeSurvey.accept(client, reader);
         reader.survey();
         out.surveyFailures = reader.surveyFailures.size();
-        if (System.getenv("MCB_CLIENTRUN_DEBUG") != null) for (String f : reader.surveyFailures) System.out.println("SURVEY " + f + " (bot at " + client.x() + "," + client.y() + "," + client.z() + ")");
         Map<Integer, Integer> have = carried(client);
         for (Site.Stock s : site0.stock) if (s.count > 0) have.merge(s.item, s.count, Integer::sum);
         Site site = new Site(target, ox, oy, oz, have);
         site.stock.addAll(site0.stock);
         site.containerBlocks.addAll(site0.containerBlocks);
-        if (System.getenv("MCB_CLIENTRUN_DEBUG") != null) { long nl = 0; for (Site.Stock st : site.stock) if (st.item == site.scaffoldItem) nl += st.count; System.out.println("SITE loose=" + StateInfo.name(site.scaffoldState) + " item=" + site.scaffoldItem + " inChests=" + nl + " stacks=" + site.stock.size() + " scaffoldingInChests=" + site.stock.stream().filter(q -> q.item == mcb.build.ItemInfo.SCAFFOLDING).mapToInt(q -> q.count).sum() + " surveyFailures=" + out.surveyFailures + " carried=" + carried(client)); }
         // ---- build
         Builder[] cur = { null };
         boolean[] killed = { false };

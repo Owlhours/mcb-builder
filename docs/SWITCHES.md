@@ -1,0 +1,213 @@
+# Switches
+
+Every `MCB_*` environment variable the bot and its harness still read, one row each.
+
+How they work. A switch is an environment variable read when its class loads. The switches still under test with a
+baked-in default are listed in `core/src/mcb/bot/Sw.java` (`Sw.DEFAULTS`) and read through `Sw.env`: a variable that is
+set always wins, `MCB_<X>=off` turns one of them off, and `MCB_STOCK=1` turns every baked-in default off at once (each
+one's behaviour without it). Every other switch is off, or at the default shown here, unless it is set.
+
+The rule (checked by `tools/check-switches.sh` in CI): every switch the code reads has a row here (or a default in
+`Sw.DEFAULTS` and a row here), and no doc names a switch that no code reads. A new switch needs its row in this file or
+CI fails. A switch is temporary: a behaviour that proves itself becomes permanent code with no switch, and one that is
+rejected is removed together with its code.
+
+## Switches under test (baked-in default)
+
+The 13 entries of `Sw.DEFAULTS`. Turn one off with `MCB_<X>=off`, all of them with `MCB_STOCK=1`.
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_ANYFACE` | 1 | Any face within reach whose block can take the click will do (a back face, one behind a wall): the click is sent as a forced hit, for placements and breaks alike; no sight of the face is required. |
+| `MCB_ATTACHFIRST` | 1 | Choice of the next cell: a cell with nothing to attach to but a cell still to come beside or below it waits for that one (penalty `MCB_ATTACH_PEN`); only cells with no such neighbour start a new part on a temporary support. |
+| `MCB_ATTACH_PEN` | 1000 | `MCB_ATTACHFIRST`: the cost added to a cell that waits for its neighbour (300 when the variable is off). |
+| `MCB_ATTACH_MINH` | 3 | `MCB_ATTACHFIRST`: only cells with at least this many empty levels under them get the penalty (0 = all). |
+| `MCB_CATCH` | 1 | Where falls hurt: when the fall at landing would be `MCB_CATCH_MIN` or more, the bot sneaks and places scaffolding on the floor under it, which cancels the fall; the piece is booked as a temporary block. Also read by the client mod's safety check. |
+| `MCB_SAFEPUSH` | 1 | Where falls hurt: the unstuck push goes only if each of the next two cells that way is a wall or has footing no deeper than the planner's capped drop. |
+| `MCB_CLIMBH` | 12 | Route search estimate: height still to go costs this much a level (climbing a standing column) instead of the new-column cost, so a standing column is found when the goal is high up; `1` = the climb cost. |
+| `MCB_CLIMBH_SCOPE` | 1 | `MCB_CLIMBH` applies only with a finite supply where falls do not hurt (the capped depot); off = everywhere. |
+| `MCB_EAT` | 1 | Eat when the food bar is down to 14 (or below 20 while hurt) and something to eat is carried. |
+| `MCB_TOOLS` | 1 | Break with the kit tool that fits the block, when it is carried (and the survival harness clears the box at that tool's speed). |
+| `MCB_HUTNIGHT` | 1 | At nightfall into the supply hut, the doorway walled off from inside with two temporary blocks, the night waited out; in the morning the blocks come down and work goes on. |
+| `MCB_RECOVER` | 1 | Survival env: full item recovery after a death (off = walk back and pick up); items floating in water count as lying. |
+| `MCB_RECOVER_WAIT` | 1 | With `MCB_RECOVER`: before going back, wait in the hut while hostile mobs are near the death spot (as long as the despawn timer allows). |
+
+## Switches under test (off by default)
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_FASTUNDO` | off | Taking a pillar down: when the next piece lies right under the one just broken, attack stays held on it through the fall, as a player digging down holds the button. |
+
+## Planner numbers (for tuning)
+
+Values the planner reads at class load; each default is the value the code runs with.
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_CATCH_MIN` | 4 | `MCB_CATCH`: the shortest fall (blocks) the catch acts on - the shortest fall that costs health. |
+| `MCB_CATCH_RESERVE` | 2 | `MCB_CATCH`, where falls hurt: the last n scaffolding pieces carried are kept for the catch (left out of the planner's counts). |
+| `MCB_KEEP2_D` | 4 | Keep-near (finite supply): the rope stays when the next stance is at most this far across from the bot and not below it. |
+| `MCB_KEEP_MAX` | 160 | Keep-near: only while the rope is shorter than this. |
+| `MCB_ROPEKEEP_D` | 4 | Rope keep (client sites): the rope stays when the next stance is at most this far from the rope's end, at about its height. |
+| `MCB_ROPEKEEP_MAX` | 32 | Rope keep: only while the rope is shorter than this. |
+| `MCB_ROPESTAY_N` | 6000 | Rope stay: search budget of the plain way (no temporary block) to the next stance and back to the rope's top. |
+| `MCB_ROPESTAY_BACKN` | 20000 | Rope stay: search budget of the walk back to the top of the bot's own way once a rope has stayed (3000 before any has). |
+| `MCB_ROPESTAY_DOWN` | 1000 | Rope stay: the plain way may go at most this far below the rope's top (1000 = no limit). |
+| `MCB_ROPESTAY_DY` | 1000 | Rope stay: only while the bot and the stance are at most this far above the rope's top (1000 = no limit). |
+| `MCB_ROPESTAY_MAX` | 96 | Rope stay: only while the rope is shorter than this. |
+| `MCB_ROPESTAY_MIN` | 24 | Rope stay: with fewer loose blocks than this carried (finite supply), the rope comes down as before. |
+| `MCB_STEPOFF_FALL16` | 16 | Step-off: the extra fall (in 1/16 block) allowed to break a one-piece island from on top, at nearly full health. |
+| `MCB_GAP_MAX` | 4 | Gap jumps: the widest gap planned. |
+| `MCB_GAP_COST` | 8 | Gap jumps: the route cost of a jump. |
+| `MCB_GAP_DOWNMAX` | 6 | Gap jumps: the furthest drop (blocks below the take-off) planned. |
+| `MCB_DEPOT_PACE_MIN` | 1000 | A depot build of at least this many target cells counts as behind its pace from the start (the pace-gated speed-ups on throughout). |
+| `MCB_ROPE_LITTER` | 64 | Depot: while the bot takes a rope in, the build no longer counts as behind its pace once more than this many of its loose temporary blocks stand, so it walks back for its rope (-1 = off). |
+| `MCB_NEARCLEAN_W` | 4 | Clean-up behind pace: the next piece is the cheapest to walk to plus this many blocks for every level below the highest. |
+| `MCB_ROPEOUT_D` | 1000 | Rope out: a way outside the box is taken down now only within this distance of its far end (1000 = no limit). |
+| `MCB_ROPEOUT_H` | 8 | Rope out: counts rope pieces outside the box this high or more above its floor. |
+| `MCB_ROPEOUT_N` | 1 | Rope out: applies once this many rope pieces stand outside the box. |
+| `MCB_UNDOPICK_R` | 24 | Taking a pillar down: drops lying on its level within this radius are walked to and picked up first. |
+| `MCB_THRIFT_MIN` | 160 | Client sites: with fewer loose temporary blocks than this (carried and in the containers), drops are picked up whenever there is room. |
+| `MCB_PICKUP_MIN` | 1000 | With fewer temporary blocks than this in all (carried and in the supplies), the supply counts as finite and own drops are picked up whenever there is room (latched). |
+| `MCB_PICK_ROUNDS` | 48 | Pickup: items walked to in one go. |
+| `MCB_PICK_CLIMB_MIN` | 1 | Pickup: a heap of own drops up on the build is climbed to when it holds at least this many items. |
+| `MCB_PICK_ROOM` | 4 | Pickup: loading leaves the last n inventory slots free for the drops (0 = off). |
+| `MCB_BOUND_FRAC` | 0.4 | Bound: when this fraction of the temporary blocks stand, the bot takes down its own idle pieces nearby. |
+| `MCB_BOUND_LOW` | 0.2 | Bound: takes pieces down until this fraction stand (or none near is left). |
+| `MCB_BOUND_R` | 12 | Bound: pieces within this many blocks of the bot. |
+| `MCB_BOUND_GAP` | 1500 | Bound: checked every this many ticks. |
+| `MCB_BOUND_IDLE_D` | 4 | Bound: a piece is idle when no cell still to build lies within this distance across (8 below to 2 above). |
+| `MCB_DW_GAP` | 2500 | Drop watch: every this many ticks the bot looks for its own temporary drops and goes to collect them. |
+| `MCB_DW_R` | 96 | Drop watch: within this radius. |
+| `MCB_QUARRY_MIN` | 32 | Quarry (finite supply, no loose blocks in the containers): digs ground for loose blocks when it carries fewer than this. |
+| `MCB_QUARRY_N` | 192 | Quarry: at most this many blocks a trip. |
+| `MCB_QUARRY_GAP` | 4000 | Quarry: at most once every this many ticks. |
+| `MCB_QUARRY_MARGIN` | 20 | Headless runner, capped depot: the margin of ground round the build to dig from (0 = no quarry ground). |
+| `MCB_GIVE_COST` | 0 | All-kinds cheat: a fetch from storage at hand costs this many ticks standing still. |
+| `MCB_PICK_DY` | 0.4 | Choice of the next cell (armed from a checkpoint's tick): weight of the height difference. |
+| `MCB_PICK_UP` | 0 | Choice of the next cell (armed): extra weight per block for cells above the bot. |
+| `MCB_TS_PER` | 45 | Time check (armed): ticks reserved per standing temporary piece for the clean-up at the end. |
+| `MCB_RS_LOOSE` | -1 | Restock (armed): at most n stacks of loose blocks per load (-1 = no limit). |
+| `MCB_RS_TOWER` | -1 | Restock (armed): at most n stacks of scaffolding per load (-1 = no limit). |
+
+## Survival
+
+Behaviours that act only with what the survival env (or the client mod) hands the planner; off by default.
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_STRAYBOX` | off | Only blocks inside the build box can become strays (reconcile). |
+| `MCB_LAVAGUARD` | off | Lava is an obstacle with a one-cell margin: no stand with lava beside the feet, the head or the floor. |
+| `MCB_SNOWGUARD` | off | Powder snow is an obstacle (not walked into, not stood in). |
+| `MCB_SWIM` | off | Water is swum through at its surface. |
+| `MCB_SWIMUP` | off | With swimming: also exits onto a bank one block up (the jump out of water falls short in 26.2). |
+| `MCB_FLOODSEAL` | off | Water-bearing neighbours are sealed with a loose block before a break opens them; ice is broken with silk touch; water in a target cell is placed into. |
+| `MCB_FLOODGUARD` | off | Survival harness box clearing: a cell the target leaves empty, with water beside or above it, is not opened. |
+| `MCB_SNOWDIG` | off | Powder snow in the way is dug out with the shovel (route steps); `last` = snow steps only in a second search after one without them found no way. |
+| `MCB_SNOWDIG_COST` | 6 | `MCB_SNOWDIG`: route cost per powder-snow cell broken. |
+| `MCB_SNOWDIG_PIT` | 30 | `MCB_SNOWDIG`: extra cost for going down into a pit. |
+| `MCB_CELLCLEAR` | off | A target cell held by another block breakable by hand in reasonable time is cleared and then placed, instead of skipped. |
+| `MCB_CLEARSTOCK` | off | A trip to the containers before clearing the box, so the clearing has temporary blocks at hand to climb back out. |
+| `MCB_FLEE` | off | Hurt below 12 with a hostile mob within 6 blocks: into the hut, doorway walled, wait until healed (18) with no hostile within 16. |
+| `MCB_TORCHES` | off | Standing outside the box where block light is under 8, the bot puts a torch from the kit at its feet. |
+| `MCB_SLEEP` | off | At night go to the bed and sleep; if it cannot be used, wait beside it until day. |
+| `MCB_RECOVER_JUDGE` | off | With `MCB_RECOVER`: `kit` = kit items replaced from the spare-kit chest count as recovered; default (strict): every item must come back by pickup. |
+
+### The survival env (harness conditions)
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_SURV_TICKS` | 3456000 | Tick limit of a run (48 hours; the clock runs through deaths). |
+| `MCB_SURV_MAXDEATHS` | 12 | At most this many deaths, then the run stops. |
+| `MCB_SURV_MOBR` | 16 | Radius round the bot in which mobs count as encountered. |
+| `MCB_SURV_RELIEF` | 12 | Reject sites whose estimated ground range over the footprint exceeds this (0 = keep any). |
+| `MCB_SURV_TIME` | 1000 | Day time at the start. |
+| `MCB_SURV_TORCHES` | 0 | The kit carries n torches (for `MCB_TORCHES`). |
+| `MCB_SURV_BREAKABLE` | off | Breakable tools with mending plus a chest of experience bottles. |
+| `MCB_SURV_FORTUNE` | off | The kit's pickaxe has fortune III instead of silk touch. |
+| `MCB_SURV_SLACK` | off | Extra material (n + max(4, n/20) of each kind) instead of the exact bill. |
+| `MCB_SURV_MOAT` | off | A closed ring of still water, 2 wide and 2 deep, between the build and the hut (swimming test). |
+| `MCB_SURV_WATER` | off | Site list with water in and round the footprint (swimming test). |
+| `MCB_SURV_NOMOBS` | off | No mob spawning of any kind; everything else stays vanilla survival. |
+| `MCB_SURV_NOSKIP` | off | Sleeping never skips the night (as on a server with other players awake). |
+| `MCB_SURV_TERRAIN` | off | Directory: the generated terrain of a site is saved on its first run and put back exactly on later runs. |
+
+## Shulker boxes (logistics)
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_SHULKER` | off | n empty shulker boxes in the supply: a visit to the chests packs loads into boxes, and in the field a missing kind is unpacked from a box beside the bot; also turns drops on for the box break. |
+| `MCB_BOX_MIN` | 80000,16 | Boxes only on builds with at least this many blocks and kinds; smaller builds run exactly as without boxes. |
+| `MCB_BOX_R` | 10 | Unpacking a box: the kinds of the cells still to build within this radius of the bot are the ones taken out. |
+| `MCB_BOX_RELOAD` | 32 | A kind the boxes hold is not loaded again until they hold less than this of it. |
+| `MCB_BOX_FAR` | 1 | How far from the bot's own cell a box may be placed (0 = side cell at the same level, 1 = also diagonal, higher = also a level up or down). |
+| `MCB_BOX_STAND_R` | 10 | No spot for a box where the bot stands: the search for a stand that has one reaches this far across. |
+| `MCB_BOX_STAND_DOWN` | 10 | ... and this far down. |
+| `MCB_BOX_WALK` | on | After breaking a box the bot steps onto its cell to pick the drop up; `0` = off. |
+| `MCB_BOX_RIM` | off | `1`: a box is placed only where every side cell has a floor or is filled, so the drop cannot fall off an edge. |
+| `MCB_BOX_ALL` | off | Test switch: no load stays loose, every build kind comes out of a box. |
+| `MCB_BOXTOOL` | off | Harness depot: tools for breaking the boxes (`item[*n]`, e.g. `diamond_pickaxe*4`). |
+
+## Runs, checks and diagnostics
+
+Read by the harness or by measurement code; none of them changes a bot decision.
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_STOCK` | off | Every baked-in default of `Sw.DEFAULTS` off (each behaviour without it). |
+| `MCB_CHEAT` | off | Cheat ladder rungs, comma-separated (measurement only; see `core/src/mcb/bot/Cheat.java`). |
+| `MCB_SITE` | 64,64 | Build-site corner X,Z (each site is a different deterministic draw). |
+| `MCB_SEED` | 0 | The bot starts k blocks further along the front of the build: another course through the same run. |
+| `MCB_WORK` | harness work dir | Data directory of the harness. |
+| `MCB_VERBOSE` | off | The planner's log. |
+| `MCB_VERBOSE_FROM` | -1 | The planner's log only from this tick ... |
+| `MCB_VERBOSE_TO` | max | ... to this tick. |
+| `MCB_TRACE` | off | With the log: doors, cells blocked, stance adjustments and gates logged. |
+| `MCB_WATCH` | off | `x,y,z` (relative to the build origin): every change to that one cell logged. |
+| `MCB_PARANOID` | off | Logs (up to 3 times) the first cell after which the bot has no way out, with its surroundings. |
+| `MCB_MTRACE` | off | Multibot/headless trace: per-bot inventory and break log on stderr, crash stack traces. |
+| `MCB_TRACE2` | off | Prefix: where the ticks go, one line per route walked and per target cell event (`prefix.routes.tsv`, `prefix.cells.tsv`). |
+| `MCB_FOOTMEMO_CHECK` | off | Self-check of the route search's footing memo: every remembered answer is compared. |
+| `MCB_NAVQ_CHECK` | off | Self-check of the route search's 4-ary heap against a binary heap kept alongside. |
+| `MCB_HARNESS_FALLS` | off | The harness counts the bot player's falls as a real server does from its movement packets, so falls hurt. |
+| `MCB_CLIENT_FREEFALL` | off | Client env ceiling run: no fall damage and no cap on planned drops. |
+| `MCB_PINALL` | off | Sites wider than the view distance allows are pinned too (all chunks forced), so runs repeat. |
+| `MCB_DETRAND` | off | Runs with block drops on repeat exactly (needs the detrand java agent). |
+| `MCB_SURV_DET` | off | Survival env determinism (with the detrand agent): background tasks on the server thread, level randoms from fixed seeds. |
+| `MCB_SURV_DET_NOORDER` | off | `MCB_SURV_DET` without the insertion-ordered hash sets and maps. |
+| `MCB_SURV_DET_ORDERED` | (none) | `MCB_SURV_DET`: more classes whose hash sets and maps get insertion order (comma-separated). |
+| `MCB_DETPROBE` | off | Directory: a per-tick line of the world's hidden state, to find the first tick two runs part. |
+| `MCB_DETPROBE_DUMP` | off | With `MCB_DETPROBE`: also a gzipped dump of the site's blocks. |
+| `MCB_DET_HTRACE` | off | `owner#method,...`: identity hashes each traced call asked for. |
+| `MCB_TIMELINE` | off | File: a timeline TSV of the run, one line every `MCB_TL_EVERY` ticks. |
+| `MCB_TL_EVERY` | 2000 | Timeline interval. |
+| `MCB_CKPT_AT` | off | Write a checkpoint at this tick. |
+| `MCB_CKPT_SAVE` | ckpt.txt | The checkpoint file. |
+| `MCB_CKPT_STOP` | off | Stop at the checkpoint. |
+| `MCB_RESUME` | off | Resume from a checkpoint record. |
+| `MCB_FROM_TICK` | 0 | Checkpoint-armed knobs act from this tick on. |
+| `MCB_SCAFDUMP` | off | File: every `MCB_SCAFDUMP_EVERY` ticks one line per standing temporary block. |
+| `MCB_SCAFDUMP_EVERY` | 100000 | Interval of the temporary block dump. |
+| `MCB_CURDUMP` | off | File: the bot's picture of the grid and its body at tick `MCB_CURDUMP_AT`. |
+| `MCB_CURDUMP_AT` | -1 | Tick of that dump. |
+| `MCB_REPLAY` | off | Directory: write a replay trace of the run. |
+| `MCB_REPLAY_DETAIL` | full | Trace detail (`basic` or `full`). |
+| `MCB_REPLAY_ARM` | default | Trace header: run.arm. |
+| `MCB_REPLAY_BOX` | host name | Trace header: run.box. |
+| `MCB_REPLAY_CAMPAIGN` | from the runner | Trace header: run.campaign. |
+| `MCB_REPLAY_BRANCH` | build properties | Trace header: bot.branch. |
+| `MCB_REPLAY_SHA` | build properties | Trace header: bot.commit. |
+| `MCB_REPLAY_DIRTY` | build properties | Trace header: bot.dirty. |
+| `MCB_REPLAY_CLASSES` | classes dir | Trace header: bot.build. |
+| `MCB_REPLAY_HARNESS` | build properties | Trace header: harness.commit. |
+
+## Read outside this repository
+
+Read by the mcb-sim harness (its run and build scripts), not by code in this repository.
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_CLASSES` | harness/build/classes | The compiled bot classes a harness run uses. |
+| `MCB_SNAP` | off | The harness run takes a private copy of the classes. |
+| `MCB_OUT` | build/classes | Where the harness build puts the compiled classes. |
+| `MCB_BUILDER` | ../mcb-builder | The checkout of this repository the harness builds from. |

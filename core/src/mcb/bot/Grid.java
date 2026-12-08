@@ -59,16 +59,14 @@ public final class Grid {
         return cur[idx(x, y, z)];
     }
 
-    /** OUTSIDE_CACHE (MCB_NO_OUTSIDECACHE turns it off): what lies outside the grid (Grid.outside, the client's real
-     *  world: a chunk lookup and a state-to-id lookup each time) is read once per cell between two ticks of the body
+    /** Outside cache: what lies outside the grid (Grid.outside, the client's real world: a chunk lookup and a
+     *  state-to-id lookup each time) is read once per cell between two ticks of the body
      *  (Body.tick moves outsideEpoch on). The planner and the game take turns, so in the headless runs nothing changes
      *  in between; in the client, a change that arrives while the planner thinks is seen from its next tick on. */
-    static final boolean OUTSIDE_CACHE = System.getenv("MCB_NO_OUTSIDECACHE") == null;
     public int outsideEpoch = 1;
     private static final int OC_BITS = 14, OC_MASK = (1 << OC_BITS) - 1;
     private long[] ocKey; private int[] ocVal, ocStamp;
     private int outsideGet(int x, int y, int z) {
-        if (!OUTSIDE_CACHE) return outside.get(x, y, z);
         if (ocKey == null) { ocKey = new long[1 << OC_BITS]; ocVal = new int[1 << OC_BITS]; ocStamp = new int[1 << OC_BITS]; }
         long key = ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF);
         int h = (int) (key ^ (key >>> 29) ^ (key >>> 47)) * 0x9E3779B1;
@@ -86,20 +84,9 @@ public final class Grid {
     public boolean inBox(int x, int y, int z) { return x >= ox && x < ox + sx && y >= oy && y < oy + sy && z >= oz && z < oz + sz; }
 
     // ------------------------------------------------------------------ standing
-    /**
-     * Height of the player's feet above the bottom of cell (x,y,z) in 1/16 block when standing centred in that
-     * column with the feet inside the cell, or -1 if one cannot stand there.
-     */
-    static final boolean X_HAZ = System.getenv("MCB_NO_HAZ") == null, X_CARPET = System.getenv("MCB_NO_CARPET") == null;
-    /** MCB_HOPPERFLOOR, a measurement that is off (it lost passing builds on its decision set): a hopper counts as a full block to
-     *  stand on. Its top is a rim at 16 around a bowl at 11, and a player walks across a floor of hoppers like across
-     *  any other - but as an uneven top it was nowhere to stand, and a bot that came down on one (it took away the
-     *  chest it stood on) had no move left. */
-    static final boolean HOPPER_FLOOR = System.getenv("MCB_HOPPERFLOOR") != null;
     private static byte[] standCol, standAny;
     private static void standTops() {
         byte[] c = StateInfo.colTop.clone(), a = StateInfo.anyTop.clone();
-        if (HOPPER_FLOOR) for (int i = 0; i < c.length; i++) if (StateInfo.hopper[i]) { c[i] = 16; a[i] = 16; }
         standAny = a; standCol = c;
     }
     /** The top of a state's collision shape over its whole column / its highest point, in sixteenths, as the bot's
@@ -127,9 +114,13 @@ public final class Grid {
     /** The `distance` of a scaffolding state (0 for anything else). */
     static int scafDistance(int s) { if (hangPiece == null) scafTables(); return scafDist[s]; }
 
+    /**
+     * Height of the player's feet above the bottom of cell (x,y,z) in 1/16 block when standing centred in that
+     * column with the feet inside the cell, or -1 if one cannot stand there.
+     */
     public int stand16(int x, int y, int z) {
         int a = get(x, y, z), b = get(x, y - 1, z);
-        if (X_HAZ && (StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;   // (a lit campfire, magma, cactus ...: it would hurt)
+        if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;   // (a lit campfire, magma, cactus ...: it would hurt)
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
         // (survival) SWIM: no wading along the bottom with the head under water
         if (SWIM && StateInfo.water[a] && StateInfo.water[get(x, y + 1, z)]) return -1;
@@ -145,12 +136,12 @@ public final class Grid {
             h = ta;                                                 // a slab, carpet, snow layer ... in the feet cell
             // (a carpet on a fence: the fence reaches up through it, and that is what carries the feet)
             int over = colTopS(b) - 16;
-            if (X_CARPET && over > h) { if (anyTopS(b) != colTopS(b)) return -1; h = over; }
+            if (over > h) { if (anyTopS(b) != colTopS(b)) return -1; h = over; }
         } else return -1;
         // head room: the body occupies [h, h + 28.8] sixteenths above the cell bottom; anything solid in those cells is in the way
         int top = h + 29;
         int s1 = get(x, y + 1, z);
-        if (X_HAZ && StateInfo.hazard[s1]) return -1;
+        if (StateInfo.hazard[s1]) return -1;
         if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) return -1;
         if (top > 32) {
             int s2 = get(x, y + 2, z);

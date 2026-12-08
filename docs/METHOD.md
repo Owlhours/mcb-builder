@@ -221,7 +221,8 @@ in 1–6 sections. These overlap.
   never by adding a compensating behaviour. Without that rule, the work turned into an endless chain of fixes
   answering fixes.
 - **Attribution costs one build.** Because runs are deterministic, a build that got worse can be rerun once per
-  switch to name the part responsible. Every revision has a switch (`MCB_NO_*`, or `MCB_<X>=off` for the later ones) for this reason.
+  switch to name the part responsible. Every revision had a switch for this reason while it was under test; the ones
+  that proved themselves are now permanent code ([SWITCHES.md](SWITCHES.md) lists the switches still read).
 
 **What the model of failures said.** Fitted to an early full run, a build failed for size-independent reasons
 about 8.6 % of the time, and met a fatal event (shut in, wedged, a region never reached) about once per 167,000

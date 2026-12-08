@@ -55,7 +55,7 @@ public final class Site {
 
     /** A depot site whose first air layer is oy (oy - 1 is the ground); {@code mcb.env.Depot.setUp} sets up and fills
      *  its chests. */
-    /** (hugefix: MCB_QUARRY) loose material dirt first: set by a runner whose depot holds a finite supply. */
+    /** (hugefix quarry) loose material dirt first: set by a runner whose depot holds a finite supply. */
     public static boolean QUARRY_DIRT;
 
     public Site(Target target, int ox, int oy, int oz) {
@@ -68,7 +68,7 @@ public final class Site {
         // scaffold material: a quick-to-break full cube that the target itself does not use
         boolean[] used = usedBlocks(target);
         String chosen = DEPOT_LOOSE[0];
-        // (hugefix: MCB_QUARRY) dirt first, the block the ground gives when the bot digs it for more. Only where the
+        // (hugefix quarry) dirt first, the block the ground gives when the bot digs it for more. Only where the
         // supply is finite (the harness's capped depot sets QUARRY_DIRT); a plentiful depot keeps its loose block
         String[] order = QUARRY_DIRT ? new String[] {"dirt", "moss_block", "pale_moss_block", "dried_kelp_block", "hay_block", "cobblestone"} : DEPOT_LOOSE;
         for (String b : order) {
@@ -138,9 +138,6 @@ public final class Site {
     }
 
     /** Requirements for the cells that are not yet right in the world (what still has to be placed). */
-    /** (off with MCB_NO_SETRIGHT) See stillNeeded. */
-    static final boolean SET_RIGHT = System.getenv("MCB_NO_SETRIGHT") == null;
-
     public Map<Integer, Integer> stillNeeded(BlockView world) {
         Map<Integer, Integer> need = new LinkedHashMap<>();
         char[] now = snapshot(world);
@@ -149,7 +146,7 @@ public final class Site {
             if (t == 0 || StateInfo.itemCount[t] == 0) continue;
             if (Judge.rightCell(t, now[i])) continue;
             // there, only set otherwise (a door left open, a lever ...): the builder sets it right, no item needed
-            if (SET_RIGHT && now[i] != 0 && StateInfo.loose[now[i]] == StateInfo.loose[t]) continue;
+            if (now[i] != 0 && StateInfo.loose[now[i]] == StateInfo.loose[t]) continue;
             int it = StateInfo.item[t];
             if (it == ItemInfo.AIR) continue;
             need.merge(it, (int) StateInfo.itemCount[t], Integer::sum);

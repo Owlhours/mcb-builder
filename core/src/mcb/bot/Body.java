@@ -44,9 +44,9 @@ public class Body {
     public void tick() {
         if (ticks - freed >= maxTicks) throw new OutOfTime();
         if (CATCH && rules.fallDamage) catchBefore();
-        if (EDGEGUARD && rules.fallDamage) edgeGuard();
+        if (rules.fallDamage) edgeGuard();
         c.tick();
-        g.outsideEpoch++;   // (Grid.OUTSIDE_CACHE: the world outside the grid may have changed)
+        g.outsideEpoch++;   // (Grid's outside cache: the world outside the grid may have changed)
         ticks++;
         float hp = c.health();
         if (hp < lastHealth && lastHealth >= 0) { hurts++; Gap.hpLost += lastHealth - hp; if (hurtAt == null) hurtAt = String.format("%.1f,%.1f,%.1f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz); }
@@ -58,11 +58,6 @@ public class Body {
         trackFall();
         if (hp < hpBefore && hpBefore >= 0) noteHurt(hpBefore, hp);
         if (catchOn) catchAfter(hpBefore, hp);
-        if (TICKLOG != null && ticks >= TICKLOG[0] && ticks <= TICKLOG[1]) {
-            int fx = (int) Math.floor(c.x()), fy = (int) Math.floor(c.y() - 0.01), fz = (int) Math.floor(c.z());
-            System.out.println(String.format(java.util.Locale.ROOT, "TICK t%d %.2f,%.2f,%.2f v=%.2f,%.2f,%.2f gr=%s sn=%s hp=%.0f %s in=%s under=%s note=%s", ticks, c.x() - g.ox, c.y() - g.oy, c.z() - g.oz,
-                c.velocity().x, c.velocity().y, c.velocity().z, c.onGround(), c.sneaking(), hp, fallTag() + "/" + moveTag(), StateInfo.name(g.get(fx, fy + 1, fz)).replaceAll("\\[.*", ""), StateInfo.name(g.get(fx, fy, fz)), lastNote));
-        }
         if (c.dead()) { died = true; Gap.deaths++; if (Trace.sink != null) Trace.sink.event(ticks, "death", cx(), cy(), cz(), "health " + hp); throw new OutOfTime(); }
         sync();
     }
@@ -80,7 +75,6 @@ public class Body {
     /** Falls of 2+ and bounces, by what the bot was doing when it fell. */
     public final java.util.TreeMap<String, Long> fallsBy = new java.util.TreeMap<>(), bouncesBy = new java.util.TreeMap<>();
     protected String fallTag() { return "?"; }
-    static final boolean FALLLOG = System.getenv("MCB_FALLLOG") != null;
     private void descentStats() {
         double y = c.y();
         if (!Double.isNaN(lastY)) {
@@ -102,7 +96,6 @@ public class Body {
         if (free) { if (Double.isNaN(airPeak) || y > airPeak) airPeak = y; }
         else if (!Double.isNaN(airPeak)) {
             double f = airPeak - y;
-            if (FALLLOG && f >= 3) System.out.println(String.format("FALL t%d %.2f from %.2f to %.2f at %d,%d hp=%.1f landOn=%s", ticks, f, airPeak - g.oy, y - g.oy, fx - g.ox, fz - g.oz, c.health(), StateInfo.name(g.get(fx, fy - 1, fz))));
             if (f >= 2 && Trace.sink != null) Trace.sink.event(ticks, "fall", fx, fy, fz, String.format(java.util.Locale.ROOT, "%.2f blocks", f));
             if (f >= 2) { falls2++; fall2Dist += f; if (f > fallMax) fallMax = f; bouncePeak = airPeak; bounceAt = ticks; bounceTag = fallTag(); fallsBy.merge(bounceTag, 1L, Long::sum); } else if (f >= 1) fallsSmall++;
             airPeak = Double.NaN;
@@ -151,16 +144,15 @@ public class Body {
 
     /** (deaths experiment, measurement only) the real client's fall pause (mcbc Safety.check), modelled: in the air,
      *  falling, not in a climbable, and the fall so far plus the drop still to come over 3.9 blocks (a fluid or a climbable
-     *  below adds no drop; a scaffolding top is a floor unless sneaking with SLIDE or CATCH); not with CATCH while the bot
+     *  below adds no drop; a scaffolding top is a floor unless sneaking with CATCH); not with CATCH while the bot
      *  carries scaffolding (Safety leaves that fall to the catch). Counted once per airborne spell. With the hurts
      *  (Safety's stopOnDamage) this is what would pause a real-client job. */
     public long safetyPauses;
     private boolean safetyPaused;
-    static final boolean SLIDE_SW = Sw.env("MCB_SLIDE") != null;
     private boolean safetyWouldPause(double y) {
         if (CATCH && c.count(ItemInfo.SCAFFOLDING) > 0) return false;
         double fd = Double.isNaN(fallTop) ? 0 : Math.max(0, fallTop - y);   // (fallTop: the spell's highest point, reset in climbables/fluids)
-        double[] land = catchLanding(c.x(), y, c.z(), (SLIDE_SW || CATCH) && c.sneaking());
+        double[] land = catchLanding(c.x(), y, c.z(), CATCH && c.sneaking());
         double drop = land == null || !Double.isNaN(land[4]) ? 0 : Math.max(0, y - land[0]);   // (null: a fluid below)
         pausePred = fd + drop;
         return fd + drop > 3.9;
@@ -184,7 +176,6 @@ public class Body {
      */
     public static boolean CATCH = Sw.env("MCB_CATCH") != null;
     static final double CATCH_MIN = Double.parseDouble(Sw.env("MCB_CATCH_MIN") == null ? "4" : Sw.env("MCB_CATCH_MIN"));
-    static final boolean CATCH_LOG = System.getenv("MCB_CATCHLOG") != null;
     /** Counters: falls the catch took on (fires), pieces placed, falls caught without damage (saved), caught but hurt,
      *  missed (no piece placed in time), and why it could not act: no scaffolding in the hotbar, no floor to place on,
      *  landing on an edge of a neighbouring column. */
@@ -339,14 +330,11 @@ public class Body {
             catchClicks++;
         }
     }
-    private void catchLogLine(String what) {
-        if (CATCH_LOG) System.out.println(String.format(java.util.Locale.ROOT, "CATCH t%d %s fd=%.1f cell=%d,%d,%d at %.1f,%.1f,%.1f v=%.2f hp=%.0f %s", ticks, what, catchFd, catchX - g.ox, catchY - g.oy, catchZ - g.oz, c.x() - g.ox, c.y() - g.oy, c.z() - g.oz, c.velocity().y, c.health(), fallTag() + "/" + moveTag()));
-    }
     /** After a tick of an engaged catch: book the piece; on landing, the outcome. */
     private void catchAfter(float hpBefore, float hp) {
         if (catchSlot >= 0 && catchClicks > catchClicksBooked && StateInfo.scaffolding[c.blockAt(catchX, catchY, catchZ)] && !(catchBooked && catchX == catchBX && catchY == catchBY && catchZ == catchBZ)) {
             catchClicksBooked = catchClicks;
-            catchBooked = true; catchBX = catchX; catchBY = catchY; catchBZ = catchZ; catchPlaced++; catchPlaced(catchX, catchY, catchZ); catchLogLine("placed");
+            catchBooked = true; catchBX = catchX; catchBY = catchY; catchBZ = catchZ; catchPlaced++; catchPlaced(catchX, catchY, catchZ);
         }
         int fs = c.blockAt((int) Math.floor(c.x()), (int) Math.floor(c.y()), (int) Math.floor(c.z()));
         boolean held = StateInfo.scaffolding[fs] || StateInfo.climbable[fs] || StateInfo.fluid[fs];
@@ -369,7 +357,6 @@ public class Body {
             case "reach" -> catchMissed++;
             default -> { }
         }
-        catchLogLine(catchBooked ? (hurt ? "HURT" : "saved") : "landed " + catchWhy + (hurt ? " hurt" : ""));
         c.sneak(false);
         catchOn = false; catchBooked = false; catchSlot = -1;
     }
@@ -388,12 +375,9 @@ public class Body {
         return sb.toString();
     }
 
-    static final long[] TICKLOG = System.getenv("MCB_TICKLOG") == null ? null : java.util.Arrays.stream(System.getenv("MCB_TICKLOG").split(",")).mapToLong(Long::parseLong).toArray();
-    /** (deaths) What the bot last noted (c.note), for the tick log. */
-    public static String lastNote = "";
     // ------------------------------------------------------------------ EDGEGUARD (deaths experiment, client only)
     /**
-     * MCB_EDGEGUARD=1 (only where falls hurt): on the ground and moving, the bot's slide is projected with the floor's
+     * Edge guard (only where falls hurt): on the ground and moving, the bot's slide is projected with the floor's
      * friction (vanilla: horizontal speed x friction x 0.91 per tick; ice 0.98, blue ice 0.989, slime 0.8, else 0.6).
      * If the footprint would come over a drop deeper than the planner's capped fall on the way, sneak is held for this
      * tick: vanilla's edge back-off (Player.maybeBackOffFromEdge) then keeps the player on the block. Slippery floors
@@ -401,7 +385,6 @@ public class Body {
      * planned gap jump or slide. Found on 44bccc86: a step down onto ice at 0.22 blocks/tick slid past the turn and
      * off a 47-block edge.
      */
-    static final boolean EDGEGUARD = Sw.env("MCB_EDGEGUARD") != null;
     public long edgeGuards;
     private static float[] FRICTION;
     static float friction(int s) {
@@ -420,7 +403,7 @@ public class Body {
     private void edgeGuard() {
         if (!c.onGround() || c.screenOpen()) return;
         int m = moveCode();
-        if (m == Nav.GAP || m == Nav.SLIDE) return;
+        if (m == Nav.GAP) return;
         Vec3 v = c.velocity();
         double sp = Math.sqrt(v.x * v.x + v.z * v.z);
         if (sp < 0.002) return;
@@ -541,14 +524,6 @@ public class Body {
      */
     /** After a failed {@link #follow}: index of the path step that was not completed. */
     public int failedStep = -1;
-    /** SLIDE (Nav.SLIDE): follow holds sneak while airborne (see there). */
-    protected boolean slideSneak;
-
-    /** WALK_FAST (candidate "walkfast"; off, flips to System.getenv("MCB_NO_WALKFAST") == null on acceptance): see follow0. */
-    static final boolean WALK_FAST = System.getenv("MCB_WALKFAST") != null;
-
-    /** GAP_RUN: the next follow does not stop at its last cell (a gap jump follows straight on). */
-    public boolean runThrough;
 
     public boolean follow(int[] path, int from, int n) {
         boolean ok = follow0(path, from, n);
@@ -570,7 +545,7 @@ public class Body {
         c.holdAttack(false);
         while (i < n) {
             int wx = path[i * 3], wy = path[i * 3 + 1], wz = path[i * 3 + 2];
-            boolean last = i == n - 1 && !runThrough;   // (GAP_RUN: the end of the stretch is a take-off: no stop)
+            boolean last = i == n - 1;
             double tx = wx + 0.5, tz = wz + 0.5;
             double dx = tx - c.x(), dz = tz - c.z();
             double dist = Math.sqrt(dx * dx + dz * dz);
@@ -583,14 +558,6 @@ public class Body {
             if (Double.isNaN(feet)) { c.releaseKeys(); return false; }
             boolean atHeight = c.onGround() && Math.abs(c.y() - feet) < 0.02;
             if (atHeight && cx() == wx && cz() == wz && (last ? dist < 0.18 && hspeed() < 0.03 : dist < 0.38)) { i++; continue; }
-            // OM_NOSETTLE: the end of the route, coasting with nothing held: where the body will come to rest (it slows to
-            // 0.546 of its speed each tick on the ground) is already within the stop's tolerance - arrived; the clicks
-            // that follow are aimed from wherever the eyes are at that tick
-            if (last && fastEnd && atHeight && cx() == wx && cz() == wz && hspeed() < 0.15) {
-                Vec3 v = c.velocity();
-                double px = c.x() + v.x * 1.2 - tx, pz = c.z() + v.z * 1.2 - tz;
-                if (px * px + pz * pz < 0.18 * 0.18 && Math.floor(c.x() + v.x * 1.2) == wx && Math.floor(c.z() + v.z * 1.2) == wz) { fastEnds++; i++; continue; }
-            }
             if (--budget < 0) { c.releaseKeys(); return false; }
             boolean fwd = true, jump = false, sneak = false;
             double rise = feet - c.y();
@@ -603,19 +570,9 @@ public class Body {
                     else if (dist < 0.45 && !onTower()) sneak = true; // fine approach (sneaking on scaffolding means sinking into it)
                 }
             }
-            // SLIDE: sneak held in the air, so that the column's top lets the player in; let go just above the level wanted
-            if (slideSneak && !c.onGround()) sneak = c.y() > feet + 0.155;
             // sprint along straight, level stretches (and stop sprinting well before the end or a turn)
             boolean sprint = false;
-            if (WALK_FAST) {
-                // WALK_FAST: sprint on any level run with two more steps beyond the next, turns and staircases too (not on the
-                // last two steps); the off-line test stays
-                int ddx = i + 1 < n ? path[(i + 1) * 3] - wx : 0, ddz = i + 1 < n ? path[(i + 1) * 3 + 2] - wz : 0;
-                sprint = fwd && !sneak && !jump && c.onGround() && i + 2 < n
-                        && path[(i + 1) * 3 + 1] == wy && feetOf(path[(i + 1) * 3], wy, path[(i + 1) * 3 + 2]) == feet
-                        && path[(i + 2) * 3 + 1] == wy && feetOf(path[(i + 2) * 3], wy, path[(i + 2) * 3 + 2]) == feet
-                        && !(Math.abs(dx) > 0.3 && ddx == 0 || Math.abs(dz) > 0.3 && ddz == 0);
-            } else if (fwd && !sneak && !jump && c.onGround() && i + 3 < n) {
+            if (fwd && !sneak && !jump && c.onGround() && i + 3 < n) {
                 sprint = true;
                 int ddx = path[(i + 1) * 3] - wx, ddz = path[(i + 1) * 3 + 2] - wz;
                 for (int k = i; k < i + 3 && sprint; k++) {
@@ -624,12 +581,9 @@ public class Body {
                 // only when already heading that way (not while turning into the stretch)
                 if (sprint && (Math.abs(dx) > 0.3 && ddx == 0 || Math.abs(dz) > 0.3 && ddz == 0)) sprint = false;
             }
-            if (!walkTick(path, i, n, yawTo(dx, dz), fwd, jump, sneak, sprint)) {
-                c.look(yawTo(dx, dz), c.pitch());
-                c.keys(fwd, false, false, false, jump, sneak, sprint);
-                tick();
-            }
-            if (walkStop) { c.releaseKeys(); return true; }   // (ONMOVE OM_STOP: what the route was for got placed on the way)
+            c.look(yawTo(dx, dz), c.pitch());
+            c.keys(fwd, false, false, false, jump, sneak, sprint);
+            tick();
             double moved = Math.abs(c.x() - lastX) + Math.abs(c.z() - lastZ) + Math.abs(c.y() - lastY);
             if (moved < 1e-4) { if (++stuck > 25) { c.releaseKeys(); return false; } } else stuck = 0;
             lastX = c.x(); lastZ = c.z(); lastY = c.y();
@@ -640,36 +594,6 @@ public class Body {
         if (pi >= 0) { int kd = pi == n - 1 ? 3 : kindOf(path, pi); stepTicks[kd] += ticks - pt; stepCount[kd]++; }
         c.releaseKeys();
         return true;
-    }
-
-    /** ONMOVE (Placing.walkTick): one tick of a walk along a route, with the view turned elsewhere (a click on the way).
-     *  True when the hook ran the tick itself; false: follow0 looks along the way and ticks as before. */
-    protected boolean walkTick(int[] path, int i, int n, float walkYaw, boolean fwd, boolean jump, boolean sneak, boolean sprint) { return false; }
-
-    /** ONMOVE (OM_STOP): set by walkTick when the cell the route was going for got placed on the way: the walk ends there. */
-    protected boolean walkStop;
-    /** OM_NOSETTLE: set by travel() for the last walking stretch of a route to a stand for clicking: see follow0. */
-    protected boolean fastEnd;
-    public long fastEnds;
-
-    /** ONMOVE: the route travel() is walking now (set around the walking steps; null otherwise) and its length. */
-    protected int[] walkRoute; protected int walkRouteLen, walkRouteAt;
-
-    /** ONMOVE: looks at (lookYaw, lookPitch) for this tick and keeps walking towards walkYaw: of the eight key
-     *  combinations the one whose direction, relative to the new view, is nearest the way (within 22.5 degrees). */
-    protected void keysLookingAway(float lookYaw, float lookPitch, float walkYaw, boolean fwd, boolean jump, boolean sneak, boolean sprint) {
-        c.look(lookYaw, lookPitch);
-        if (!fwd) { c.keys(false, false, false, false, jump, sneak, false); return; }
-        double wx = -Math.sin(Math.toRadians(walkYaw)), wz = Math.cos(Math.toRadians(walkYaw));
-        double cl = Math.cos(Math.toRadians(lookYaw)), sl = Math.sin(Math.toRadians(lookYaw));
-        int bf = 1, bs = 0; double best = -9;
-        for (int f = -1; f <= 1; f++) for (int s = -1; s <= 1; s++) {
-            if (f == 0 && s == 0) continue;
-            double vx = s * cl - f * sl, vz = f * cl + s * sl, len = Math.sqrt(vx * vx + vz * vz);
-            double dot = (vx * wx + vz * wz) / len;
-            if (dot > best) { best = dot; bf = f; bs = s; }
-        }
-        c.keys(bf > 0, bf < 0, bs > 0, bs < 0, jump, sneak, sprint && bf > 0);
     }
 
     private static int kindOf(int[] path, int i) {
@@ -706,7 +630,7 @@ public class Body {
     /** Inside a scaffolding column at (x,z): rise (jump held) until the feet are at level toY, on top of the block below it.
      *  ({@link Rules#timedClimb}) The jump is let go at a tick chosen so that the hop out of the top does not end a hair above the top
      *  of the column: a player that comes to rest there one tick before it lands (airborne, within a thousandth of a
-     *  block of the surface) is set back by the server. The vanilla climbing physics are simulated for that (CLIMB_SIM). */
+     *  block of the surface) is set back by the server. The vanilla climbing physics are simulated for that. */
     public boolean climb(int x, int toY, int z) {
         c.note("climb>" + toY);
         c.holdAttack(false);
@@ -716,7 +640,7 @@ public class Body {
             boolean drift = dx * dx + dz * dz > 0.01;
             if (drift) c.look(yawTo(dx, dz), c.pitch());
             boolean jump = true;
-            if (rules.timedClimb && CLIMB_SIM && !nearTouch(c.y(), c.velocity().y, c.onGround(), false, toY) && nearTouch(c.y(), c.velocity().y, c.onGround(), true, toY)) { jump = false; climbGaps++; }
+            if (rules.timedClimb && !nearTouch(c.y(), c.velocity().y, c.onGround(), false, toY) && nearTouch(c.y(), c.velocity().y, c.onGround(), true, toY)) { jump = false; climbGaps++; }
             c.keys(drift, false, false, false, jump, false, false);
             tick();
         }
@@ -725,7 +649,6 @@ public class Body {
         return c.onGround() && cy() == toY && cx() == x && cz() == z;
     }
 
-    public static final boolean CLIMB_SIM = System.getenv("MCB_NO_CLIMBSIM") == null;
     public long climbGaps;
 
     /**
@@ -897,23 +820,15 @@ public class Body {
      *  (the exact block, face and point), placements and breaks alike. */
     public static final boolean ANYFACE = Sw.env("MCB_ANYFACE") != null;
     public long anyfaceClicks, anyfaceBreaks, anyfaceUses;
-    static final boolean BRK_STACK = System.getenv("MCB_BRKSTACK") != null;
-    int brkStacks;
-    /** ANYNEAR (MCB_ANYNEAR=1, with ANYFACE): the first aim point tried on a face is the one nearest the eye. */
-    public static final boolean ANYNEAR = ANYFACE && Sw.env("MCB_ANYNEAR") != null;
-    /** ANYLAST (MCB_ANYLAST=1, with ANYFACE): the last-resort placements too (from inside the cell, the fine search beside
-     *  it: Placing.insideClick / placeFromInside / closeAim) - no ray, no facing test, a forced hit. */
-    public static final boolean ANYLAST = ANYFACE && Sw.env("MCB_ANYLAST") != null;
     public boolean debugClick;
 
-    /** GATE_PLACE (MCB_NO_GATEPLACE turns it off; see Builder.doCell0): an open fence gate goes in with the facing of
-     *  its target, not merely along the right axis - in every placing path (doCell, sweeps, close, inside). */
-    static final boolean GATE_PLACE = System.getenv("MCB_NO_GATEPLACE") == null;
+    /** GATE_PLACE (see Builder.doCell0): an open fence gate goes in with the facing of its target, not merely along the
+     *  right axis - in every placing path (doCell, sweeps, close, inside). */
     /** GATE_PLACE: gate cells for which no such click was found by the end: they go in either way round, as before. */
     final it.unimi.dsi.fastutil.ints.IntOpenHashSet gateLoose = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     /** GATE_PLACE: may the click that gives state st go into cell (x,y,z) on the way to `want`? */
     boolean gateOk(int st, int want, int x, int y, int z) {
-        if (!GATE_PLACE || !StateInfo.fenceGate[want] || StateInfo.closedGate[want] || !StateInfo.fenceGate[st]) return true;
+        if (!StateInfo.fenceGate[want] || StateInfo.closedGate[want] || !StateInfo.fenceGate[st]) return true;
         int fw = Placing.gateDir(want);
         return fw < 0 || Placing.gateDir(st) == fw || (g.in(x, y, z) && gateLoose.contains(g.idx(x, y, z)));
     }
@@ -949,7 +864,7 @@ public class Body {
                     default: plane = nx + boxes[b + 3]; if (!ANYFACE && ex <= plane + 0.02) continue; u0 = boxes[b + 2]; u1 = boxes[b + 5]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
                 }
                 if (u1 - u0 < 0.05 || v1 - v0 < 0.05) continue;
-                for (int oi = ANYNEAR ? -1 : 0; oi < offs.length; oi++) {
+                for (int oi = ANYFACE ? -1 : 0; oi < offs.length; oi++) {
                     // offsets are given for a unit face; keep the aim point inside this (possibly smaller) rectangle
                     // (ANYFACE: first the point of the face nearest the eye - the most reach for the click)
                     double ou, ov;
@@ -1043,12 +958,10 @@ public class Body {
         return px + 0.3 > x && px - 0.3 < x + 1 && pz + 0.3 > z && pz - 0.3 < z + 1 && py + 1.8 > y && py < y + 1;
     }
 
-    /** NO_STAND (revision "nostand", taken 2026-11-20 on the owner's direction; off with MCB_NO_NOSTAND): the bot keeps the block
-     *  under its feet when it would come down where it cannot stand - a floor of hoppers or cauldrons, where from the first
-     *  step on no search had a move. Part 1: breakBlock (below). Part 2: the push-about in Moves (unstuck). */
-    static final boolean NO_STAND = System.getenv("MCB_NO_NOSTAND") == null;
-
-    /** NO_STAND: the bot stands on the block at (x,y,z), has footing there, and with the block gone would come down in a cell
+    /** NO_STAND (revision "nostand", taken 2026-11-20 on the owner's direction): the bot keeps the block under its feet
+     *  when it would come down where it cannot stand - a floor of hoppers or cauldrons, where from the first step on no
+     *  search had a move. Part 1: breakBlock (below). Part 2: the push-about in Moves (unstuck).
+     *  Here: the bot stands on the block at (x,y,z), has footing there, and with the block gone would come down in a cell
      *  where its footing table has nowhere to stand (by the bot's picture of the world). */
     boolean noFootingUnder(int x, int y, int z) {
         if (!c.onGround() || cx() != x || cy() != y + 1 || cz() != z || !g.in(x, y, z)) return false;
@@ -1080,10 +993,7 @@ public class Body {
     protected void beforeBreak(int x, int y, int z, int before) { }
     public boolean breakBlock(int x, int y, int z, double ax, double ay, double az, int maxTicks) {
         c.note("break " + x + "," + y + "," + z);
-        if (TICKLOG != null) lastNote = "t" + ticks + " break " + (x - g.ox) + "," + (y - g.oy) + "," + (z - g.oz) + " " + StateInfo.name(g.get(x, y, z)).replaceAll("\\[.*", "");
         int before = g.get(x, y, z);
-        if (BRK_STACK && g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0 && before != 0 && mcb.build.StateInfo.block[g.tgt[g.idx(x, y, z)]] == mcb.build.StateInfo.block[before] && brkStacks++ < 40)
-            System.out.println("BRKSTACK " + mcb.build.StateInfo.name(before) + " want " + mcb.build.StateInfo.name(g.tgt[g.idx(x, y, z)]) + " " + StackWalker.getInstance().walk(st -> st.skip(1).limit(8).map(f -> f.getMethodName()).toList()));
         if (before == 0) return true;
         // (Rules.ownBlocksOnly) only cells of the build box and the bot's own temporary blocks are ever broken
         if (!mayBreak(x, y, z)) { refusedBreaks++; return false; }
@@ -1091,7 +1001,7 @@ public class Body {
         if (dangerousBreak(x, y, z)) { fallBreaksRefused++; return false; }
         // NO_STAND: not the block the bot stands on, when it would come down where it has no footing (a hopper's rim, a
         // cauldron). The block stays: a temporary one for the clean-up or for a stand beside it.
-        if (NO_STAND && noFootingUnder(x, y, z)) return false;
+        if (noFootingUnder(x, y, z)) return false;
         // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
         if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
@@ -1114,9 +1024,6 @@ public class Body {
 
     /** (survival) MCB_TOOLS: break with the kit tool that fits the block (StateInfo.tool), when it is carried. */
     static final boolean TOOLS = Sw.env("MCB_TOOLS") != null;
-    /** (int3) MCB_SILK (on by default, acts only with MCB_TOOLS and the kit's tools): silk-only blocks with no tool of their
-     *  own are broken with the silk-touch pickaxe. */
-    static final boolean SILK = Sw.env("MCB_SILK") != null;
     /** (survival) Item ids of the pickaxe, axe, shovel, hoe and shears (index = StateInfo.tool - 1); null = none. */
     public int[] tools;
     public long toolSwaps;
@@ -1130,7 +1037,7 @@ public class Body {
         // (int3, owner: silk touch on every tool where it applies) a block that drops itself only with silk touch and has no
         // tool of its own (glass, glowstone, sea lanterns ...) is broken with the pickaxe (the kit's tools all carry silk
         // touch), not by hand
-        if (k == 0 && mcb.build.StateInfo.silk[state] && SILK) k = 1;
+        if (k == 0 && mcb.build.StateInfo.silk[state]) k = 1;
         if (k <= 0 || k > tools.length) return;
         int item = tools[k - 1];
         if (heldItem() == item || count(item) == 0) return;

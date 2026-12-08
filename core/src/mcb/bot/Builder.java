@@ -36,50 +36,9 @@ public final class Builder extends Supplies {
     boolean looseAsked, lowAsked;
     /** Few loose blocks left and none in the containers: the owner is asked now, while the bot can still get down
      *  (once per such stretch). */
-    /** RECYCLE (MCB_RECYCLE=1; scaffold experiment): with a finite supply, the bot's scaffolding ends up standing as columns
-     *  (columns from the ground are kept as lifts) and, with none left in hand or in the chests, every way up after that is a
-     *  pillar of loose blocks, put up and ridden down again. Instead: the nearest columns of its own that it does not stand
-     *  on are brought down by their foot - the whole column (and anything hanging on it) comes down in a tick per piece and
-     *  its drops fall round the foot, where the pickup collects them - until some 16 pieces are in hand again. */
-    static final boolean RECYCLE = Sw.env("MCB_RECYCLE") != null;
-    /** (descent experiment) MCB_RECYCLE=<n>, n > 1: recycle already when fewer than n pieces are in hand and in the chests. */
-    static final int RECYCLE_AT = RECYCLE ? Integer.parseInt(Sw.env("MCB_RECYCLE")) : 0;
-    long lastRecycle = Long.MIN_VALUE / 2;
-    public long recycledColumns, recycledPieces;
-
-    void recycleColumns() {
-        lastRecycle = ticks;
-        int had = count(towerItem);
-        for (int round = 0; round < 4 && count(towerItem) < Math.max(16, RECYCLE_AT); round++) {
-            int best = -1; long bestD = Long.MAX_VALUE;
-            int bx = cx(), by = cy(), bz = cz();
-            for (int i : scaffold) {
-                if (!StateInfo.scaffolding[g.cur[i]]) continue;
-                int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
-                if (scaffold.contains(i - g.nx * g.nz) && StateInfo.scaffolding[g.cur[i - g.nx * g.nz]]) continue;   // the foot only
-                if (x == bx && z == bz) continue;                                                                   // not the bot's own column
-                if (Grid.scafDistance(g.cur[i]) != 0) continue;                                                     // (a hanging piece: goes with its column)
-                long d = Math.abs(x - bx) + Math.abs(z - bz) + 2L * Math.abs(y - by);
-                if (d > 40 || d >= bestD) continue;
-                int top = y; while (g.isTower(x, top + 1, z)) top++;
-                if (top - y < 1) continue;                                                                          // (worth a trip: two or more pieces)
-                best = i; bestD = d;
-            }
-            if (best < 0) break;
-            String old = enter("recycle");
-            boolean ok;
-            try { ok = removeScaffold(best); } finally { activity = old; }
-            if (!ok) break;
-            recycledColumns++;
-            collectFresh();
-        }
-        recycledPieces += Math.max(0, count(towerItem) - had);
-        checkScaffold();
-    }
-
     /** (scaffold experiment) counters for the run's row. */
     long downAtBuilt = -1, upAtBuilt = -1;
-    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + "boxPacks:" + boxPacks + ",boxUnpacks:" + boxUnpacks + ",boxFails:" + boxFails + ",boxLost:" + boxLost + ",boxTicks:" + boxTicks + ",boxPackTicks:" + boxPackTicks + ",boxNoSpot:" + boxNoSpot + ",boxNoOpen:" + boxNoOpen + ",boxRetry:" + boxBreakRetries + ",boxWalkPick:" + boxWalkPicks + ",boxSearchPick:" + boxSearchPicks + ",boxTool:" + boxToolBreaks + ",boxDefer:" + boxDeferred + ",boxRoom:" + boxRoomMoves + ",boxStand:" + boxStandMoves + ",boxAtDepot:" + boxAtDepot + ",boxRefused:" + boxUnpackRefused + ",boxFlush:" + boxFlushes + "/" + boxFlushedStacks + "," + hugeCounters(); }
+    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",climbSweeps:" + climbSweeps + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + "boxPacks:" + boxPacks + ",boxUnpacks:" + boxUnpacks + ",boxFails:" + boxFails + ",boxLost:" + boxLost + ",boxTicks:" + boxTicks + ",boxPackTicks:" + boxPackTicks + ",boxNoSpot:" + boxNoSpot + ",boxNoOpen:" + boxNoOpen + ",boxRetry:" + boxBreakRetries + ",boxWalkPick:" + boxWalkPicks + ",boxSearchPick:" + boxSearchPicks + ",boxTool:" + boxToolBreaks + ",boxDefer:" + boxDeferred + ",boxRoom:" + boxRoomMoves + ",boxStand:" + boxStandMoves + ",boxAtDepot:" + boxAtDepot + ",boxRefused:" + boxUnpackRefused + ",boxFlush:" + boxFlushes + "/" + boxFlushedStacks + "," + hugeCounters(); }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -328,24 +287,10 @@ public final class Builder extends Supplies {
             // over every cell and whatever temporary blocks its partners left standing (soloRepair answers that)
             // (multibot round 2) tail=own: each bot first repairs its own columns; tail=split: the bots wait for one
             // another, then split what is still bad by column (MultiRun.splitTail) and repair their parts side by side
-            if (REPAIR) {
-                if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "repair");
-                if (ownRepair) { long r0 = ticks; repair(); repairTicks += ticks - r0; }
-                if (tailSplit != null && tailSplit.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; splitRepairs++; }
-                if (soloRepair == null || soloRepair.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; soloRepairTicks += ticks - r0; }
-            }
-            // OWN_DOWN: the last word on the scaffolding is had from the ground. The rounds above can end with the bot
-            // up on the build, on what it put up to get there - and from up there it cannot take its own way down
-            // away. It goes back to the chests, by whatever that takes, and takes down what can be had from there with
-            // nothing new put up. (OD_FINAL: off, see Scaffolds.)
-            if (Scaffolds.OWN_DOWN && Scaffolds.OD_FINAL && !scaffold.isEmpty() && !timeShort()) {
-                comeDown();
-                unreachable.clear();
-                badStand.clear();
-                noScaffoldNav = true;
-                try { cleanup(); } finally { noScaffoldNav = false; }
-                undoRope();
-            }
+            if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "repair");
+            if (ownRepair) { long r0 = ticks; repair(); repairTicks += ticks - r0; }
+            if (tailSplit != null && tailSplit.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; splitRepairs++; }
+            if (soloRepair == null || soloRepair.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; soloRepairTicks += ticks - r0; }
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "finish");
             for (int cell : deferred) if (needs(cell)) skip(cell, "no way to place");
             if (verbose && !scaffold.isEmpty()) {
@@ -364,7 +309,6 @@ public final class Builder extends Supplies {
                 for (int dy = 2; dy >= -1; dy--) { sb.append(" | y").append(dy >= 0 ? "+" : "").append(dy).append(':'); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) sb.append(' ').append(StateInfo.name(g.get(cx() + dx, cy() + dy, cz() + dz))); }
                 log(sb.toString());
             }
-            if (Plan.TEMPLOG && verbose) for (int i : scaffold.toIntArray()) log("LEFT " + rel(g.xOf(i), g.yOf(i), g.zOf(i)) + " " + StateInfo.name(g.cur[i]) + " placed " + tempOrigin.get(i));
             status = "done";
         } catch (OutOfTime e) {
             status = died ? "died" : ticks - freed >= maxTicks ? "out of time" : "wall limit";
@@ -503,7 +447,7 @@ public final class Builder extends Supplies {
     /** COVER_TOUR (Rust `cover_on`): the main pass of a build behind its pace. The terms in the Rust order, behindPace()
      *  last (it latches); Rust's ckpt::armed has no Java counterpart. */
     boolean coverOn() {
-        return COVER_TOUR && !mainDone && !cleaning && colNext != null && behindPace();
+        return !mainDone && !cleaning && colNext != null && behindPace();
     }
 
     /** COVER_TOUR: scratch click for coverAt (Rust saves and restores `self.click` around its looks instead). */
@@ -610,9 +554,7 @@ public final class Builder extends Supplies {
         return false;
     }
 
-    /** (experiment onmove) One field for the result row: ticks by activity, by phase (main pass / end game), travel
-     *  by move kind, and the ONMOVE counters. */
-    public long omStops;
+    /** One field for the result row: ticks by activity, by phase (main pass / end game), travel by move kind. */
     public String profStr() {
         StringBuilder b = new StringBuilder();
         tickUse.forEach((k, v) -> b.append(k.replace(' ', '_').replace(':', '_')).append('=').append(v).append(','));
@@ -621,8 +563,7 @@ public final class Builder extends Supplies {
         b.append(",routes=").append(travels).append(",travelT=").append(travelTicks);
         b.append("|mv=");
         for (int k = 0; k < 16; k++) if (moveTicks[k] > 0) b.append("WJDPBdcMCSTGLH?R".charAt(k)).append(moveTicks[k]).append(';');
-        b.append("|om=").append(omTicks).append('/').append(omOpp).append('/').append(omOppCells).append('/').append(omPlaced).append('/').append(omFail).append('/').append(omWrong).append('/').append(omSealed);
-        b.append("|settle=").append(settleTicks).append(",fastEnds=").append(fastEnds).append(",omStops=").append(omStops);
+        b.append("|settle=").append(settleTicks);
         b.append("|sweeps=").append(sweeps).append(",cover=").append(coverMoves).append('/').append(coverPlaced);
         return b.toString();
     }
@@ -648,7 +589,6 @@ public final class Builder extends Supplies {
             reconcile();
             cleanup();
             egStageEnd("eg0", m0);
-            egInRounds = true;
             for (int round = 0; round < 3 && (!scaffold.isEmpty() || anyDeferred()) && !timeShort(); round++) {
                 long[] mr = egMark();
                 // what is left is walled in: go in through the build, then put back what was taken out
@@ -667,18 +607,17 @@ public final class Builder extends Supplies {
                 cleanup();
                 long needR = egNeed();
                 boolean bestR = egStageEnd("egR", mr);
-                // EG_CAP=best (as first written): stop at the first round with no new best in (cells to do + pieces
-                // standing). That stopped right after a round that broke a cell out to get at a piece (need 0 -> 1,
-                // standing 3 -> 2: no new best), before the next round's pass with traps accepted put it back - the cell
-                // stayed missing and the pieces standing (gate hut, client hut). EG_CAP=1: the same, except after a round
-                // that left more cells to do and no more pieces standing - it broke them out on the way, and the next
-                // round (its pass with traps accepted) mends them. (Going on after any round that merely changed
-                // something was too much: a repair's end game went 3 -> 2 cells, 4 -> 11 pieces, then 11 -> 28 in the
-                // round that "only best" would not have run, and the final turns could not take those down - 081651c2.)
+                // EG_CAP (endgame experiment): the rounds stop at the first one with no new best in (cells to do +
+                // pieces standing) - they ran 3 times while anything was put off, whether or not anything came of
+                // them - except after a round that left more cells to do and no more pieces standing: it broke them
+                // out on the way, and the next round (its pass with traps accepted) mends them. (Stopping there too,
+                // as first written, left the cell missing and the pieces standing: gate hut, client hut. Going on
+                // after any round that merely changed something was too much: a repair's end game went 3 -> 2 cells,
+                // 4 -> 11 pieces, then 11 -> 28 in the round that "only best" would not have run, and the final turns
+                // could not take those down - 081651c2.)
                 boolean brokeOut = needR > mr[1] && scaffold.size() <= mr[2];
-                if (EG_CAP && !bestR && (EG_CAP_BEST || !brokeOut)) break;
+                if (!bestR && !brokeOut) break;
             }
-            egInRounds = false;
             long[] mt = egMark();
             if (!scaffold.isEmpty()) {
                 // the last cells may have been placed from somewhere the bot cannot leave: out it comes (breaking
@@ -741,15 +680,6 @@ public final class Builder extends Supplies {
                 // passes), with nothing new put up for it (scaffolding for this would stand at the end: in three
                 // builds one to five pieces left became 40 to 112) and without breaking out again to get anywhere
                 // (that broke more than was mended; nothing follows this pass, so the bot need not get back).
-                if (EG_HOPE_LAST && !scaffold.isEmpty() && !timeShort()) {
-                    hopeLast++;
-                    egHopeOff = true;
-                    forceMine = true;
-                    unreachable.clear();
-                    badStand.clear();
-                    try { cleanup(); } finally { forceMine = false; egHopeOff = false; }
-                    undoRope();
-                }
                 if (brokenToMend() > 0 && !timeShort()) {
                     int missing = brokenToMend();
                     unreachable.clear();
@@ -766,15 +696,6 @@ public final class Builder extends Supplies {
     }
 
     // ------------------------------------------------------------------------------------------------ the repair pass
-    /** On unless MCB_NO_REPAIR is set (simulator revision "repair", bot/repair.rs): when the programme is over and sections still fail by the bot's own picture, it
-     *  takes them up again with its own routines. Up to three rounds: if more than six sections fail and more than
-     *  150,000 ticks are left the whole build goes back into the main programme (the bot had stopped early);
-     *  otherwise the failing sections with the fewest bad cells, up to 24, sections with machine parts left alone.
-     *  Their bad cells are forgotten as "given up" and built again by the main loop, then tried with the helper rules
-     *  and with the trap rules; then the whole end game runs again. A round that does not lower the bad cells is the
-     *  last. */
-    static final boolean REPAIR = System.getenv("MCB_NO_REPAIR") == null;
-
     /** What the judge would say of a cell, by the bot's picture: 0 right or not judged, 1 missing, 2 wrong, 3 left over. */
     int badKind(int i) {
         if (mine != null && !mine.test(i)) return 0;
@@ -829,10 +750,6 @@ public final class Builder extends Supplies {
         }
         return n;
     }
-
-    /** On unless MCB_NO_EXCAVATE is set: in the repair pass, cells still bad and shut in by standing blocks are reached
-     *  by a short shaft (excavate). */
-    static final boolean EXCAVATE = System.getenv("MCB_NO_EXCAVATE") == null;
 
     boolean inBuild(int x, int y, int z) { return x >= g.ox && x < g.ox + g.sx && y >= g.oy && y < g.oy + g.sy && z >= g.oz && z < g.oz + g.sz; }
 
@@ -970,6 +887,13 @@ public final class Builder extends Supplies {
         return fixed;
     }
 
+    /** (simulator revision "repair", bot/repair.rs) When the programme is over and sections still fail by the bot's own
+     *  picture, it takes them up again with its own routines. Up to three rounds: if more than six sections fail and
+     *  more than 150,000 ticks are left the whole build goes back into the main programme (the bot had stopped early);
+     *  otherwise the failing sections with the fewest bad cells, up to 24, sections with machine parts left alone.
+     *  Their bad cells are forgotten as "given up" and built again by the main loop, then tried with the helper rules
+     *  and with the trap rules; then the whole end game runs again. A round that does not lower the bad cells is the
+     *  last. */
     void repair() {
         inRepair = true;
         for (int round = 0; round < 3; round++) {
@@ -1009,17 +933,15 @@ public final class Builder extends Supplies {
                 undoRope();
                 reconcile();
                 // what is still bad in the sections taken up (the 24 with the fewest bad cells) and shut in by standing blocks
-                if (EXCAVATE) {
-                    if (whole) secs.sort((p, q) -> Integer.compare(p[0], q[0]));
-                    it.unimi.dsi.fastutil.ints.IntArrayList cells = new it.unimi.dsi.fastutil.ints.IntArrayList();
-                    for (int n = 0; n < secs.size() && n < 24; n++) {
-                        int[] sc = secs.get(n);
-                        if (sc[2] != 0 || sc[1] == 0) continue;
-                        for (int y = sc[4]; y <= sc[7]; y++) for (int z = sc[5]; z <= sc[8]; z++) for (int x = sc[3]; x <= sc[6]; x++) { int i = g.idx(x, y, z), k = badKind(i); if (k == 1 || k == 2) cells.add(i); }
-                    }
-                    int fixed = excavate(cells.toIntArray());
-                    if (verbose) log("repair round " + round + ": " + cells.size() + " cells still bad in those sections, " + fixed + " put right through a shaft");
+                if (whole) secs.sort((p, q) -> Integer.compare(p[0], q[0]));
+                it.unimi.dsi.fastutil.ints.IntArrayList cells = new it.unimi.dsi.fastutil.ints.IntArrayList();
+                for (int n = 0; n < secs.size() && n < 24; n++) {
+                    int[] sc = secs.get(n);
+                    if (sc[2] != 0 || sc[1] == 0) continue;
+                    for (int y = sc[4]; y <= sc[7]; y++) for (int z = sc[5]; z <= sc[8]; z++) for (int x = sc[3]; x <= sc[6]; x++) { int i = g.idx(x, y, z), k = badKind(i); if (k == 1 || k == 2) cells.add(i); }
                 }
+                int fixed = excavate(cells.toIntArray());
+                if (verbose) log("repair round " + round + ": " + cells.size() + " cells still bad in those sections, " + fixed + " put right through a shaft");
                 lateToo = lateWas; layerNow = layerWas;
             }
             endGame();   // the clean-up again in full
@@ -1029,18 +951,6 @@ public final class Builder extends Supplies {
             if (verbose) log("repair round " + round + ": bad cells " + before[0] + " -> " + after[0]);
             if (after[0] >= before[0]) break;
         }
-    }
-
-    /** OWN_DOWN: back to the chests, unless the bot can simply walk there from where it is. */
-    void comeDown() {
-        if (!c.onGround()) settle();
-        int x = cx(), y = cy(), z = cz();
-        if (g.in(x, y, z) && plainWayOut(x, y, z)) return;
-        Stance st = new Stance();
-        Site.Stock first = stock.get(0);
-        st.x = standX(first); st.y = standY(first); st.z = standZ(first);
-        goTo(st);
-        undoRope();
     }
 
     /** (huge round 2) TS_PER (MCB_TS_PER=n, armed from a checkpoint's tick): ticks reserved per standing temporary piece
@@ -1055,8 +965,6 @@ public final class Builder extends Supplies {
         return n;
     }
 
-    static final boolean SAME_FAIL = System.getenv("MCB_NO_SAMEFAIL") == null;
-    static final boolean SF_EARLY = Boolean.getBoolean("sfEarly");
     final java.util.HashMap<Integer, Long> failedAs = new java.util.HashMap<>();
     /** set when the repair pass begins (the build fails by the bot's own picture) */
     boolean inRepair;
@@ -1073,31 +981,14 @@ public final class Builder extends Supplies {
         return h * 31 + (count(StateInfo.item[g.tgt[i]]) > 0 ? 1 : 0);
     }
 
-    /** EG_SF2 (endgame experiment, MCB_EG_SF2; implies -DsfEarly): a cell that failed with "no face to click from
-     *  anywhere" (no stance, pillar stances included, gives a click: geometry only) is not tried again under other rules
-     *  (traps, breaking through ...) either, until something within two cells of it changes. */
-    static final boolean EG_SF2 = Sw.env("MCB_EG_SF2") != null;
-    /** EG_HOPE (endgame experiment, MCB_EG_HOPE): a piece of scaffolding that a clean-up allowed to break through left
-     *  standing is not gone for again by the next such clean-up while nothing within two cells of it has changed (the
-     *  end game's rounds ran that clean-up up to five times; on a few hopeless pieces each time ~4k ticks of breaking in,
-     *  getting stuck and mending). Plain clean-ups still try them. */
-    static final boolean EG_HOPE = System.getenv("MCB_EG_HOPE") != null;
-    /** EG_HOPE_R (MCB_EG_HOPE=r): only in the end game's three rounds; the turns after them (the last word on what stands) try all */
-    static final boolean EG_HOPE_R = "r".equals(System.getenv("MCB_EG_HOPE"));
-    boolean egInRounds;
-    /** EG_HOPE_LAST (MCB_EG_HOPE=last): as EG_HOPE, and when pieces still stand after the end game's last turns, one more
-     *  clean-up that may break through goes for all of them (the pieces left standing fail the build) */
-    static final boolean EG_HOPE_LAST = "last".equals(System.getenv("MCB_EG_HOPE"));
-    boolean egHopeOff;
-    public long hopeLast;
-    final java.util.HashMap<Integer, Long> hopeAs = new java.util.HashMap<>();
-    public long hopeSkipped;
+    /** EG_SF2 (endgame experiment): a cell that failed with "no face to click from anywhere" (no stance, pillar stances
+     *  included, gives a click: geometry only) is not tried again under other rules (traps, breaking through ...)
+     *  either, until something within EG_SF2_R cells of it changes. */
     final java.util.HashMap<Integer, Long> noFaceAs = new java.util.HashMap<>();
     public long sf2Skips, egSwept;
-    /** EG_SF2 radius (MCB_EG_SF2=<n>, n >= 3: the cells within n count; any other value: 2, as the samefail signature).
-     *  Clicks are had from up to ~5 blocks away, so what makes a face reachable can stand further off than 2. */
-    static final int EG_SF2_R = EG_SF2 && Sw.env("MCB_EG_SF2").matches("[0-9]+") && Integer.parseInt(Sw.env("MCB_EG_SF2")) >= 3 ? Integer.parseInt(Sw.env("MCB_EG_SF2")) : 2;
-    long failSig0(int i) { return failSig0(i, 2); }
+    /** EG_SF2 radius: clicks are had from up to ~5 blocks away, so what makes a face reachable can stand further off
+     *  than the 2 of the samefail signature. */
+    static final int EG_SF2_R = 5;
     long failSig0(int i, int r) {
         long h = 17;
         int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
@@ -1108,10 +999,9 @@ public final class Builder extends Supplies {
         }
         return h * 31 + (count(StateInfo.item[g.tgt[i]]) > 0 ? 1 : 0);
     }
-    /** EG_SWEEP (endgame experiment, MCB_EG_SWEEP): after a put-off cell's try, the other put-off cells within reach of
+    /** EG_SWEEP (endgame experiment): after a put-off cell's try, the other put-off cells within reach of
      *  where the bot stands go in from here, with nothing new put up (plain blocks only: no falling, multi, potted,
      *  scaffolding or door-order cells; the pass's own rules for late, cobweb and mend-only cells kept). */
-    static final boolean EG_SWEEP = Sw.env("MCB_EG_SWEEP") != null;
     void egSweep(int[] cells, boolean[] done, boolean traps) {
         if (!c.onGround()) return;
         boolean again = true;
@@ -1124,9 +1014,8 @@ public final class Builder extends Supplies {
                 if (Math.abs(x - bx) > 4 || Math.abs(z - bz) > 4 || y > by + 5 || y < by - 4) continue;
                 if (!needs(i) || g.cur[i] != 0 || bodyIn(x, y, z)) continue;
                 if (climbSweeping && sweepAvoid.contains(i)) continue;
-                if (ROPE_SEAL && !rope.isEmpty() && onRopeTop(i)) continue;
                 if (!lateToo && isLate(i)) continue;
-                if (WEB_LATE && !websToo && isCobweb(g.tgt[i])) continue;
+                if (!websToo && isCobweb(g.tgt[i])) continue;
                 if (mendOnly && !brokenOut.contains(i)) continue;
                 if (waitsForDoor(i)) continue;
                 int t = g.tgt[i];
@@ -1144,11 +1033,10 @@ public final class Builder extends Supplies {
         }
     }
 
-    /** RETRY_SCAF (client sites; MCB_NO_RETRYSCAF turns it off): a cell skipped because the bot's own scaffolding stood
+    /** RETRY_SCAF (client sites): a cell skipped because the bot's own scaffolding stood
      *  in it and would not come away then is taken up again once the clean-up has had it away. (The walk-way pieces
      *  of a client build behind its pace can stand in cells of the build: the shortage check's glass tower ended one
      *  glass short with nothing left standing.) */
-    static final boolean RETRY_SCAF = System.getenv("MCB_NO_RETRYSCAF") == null;
     final IntOpenHashSet skipScaffold = new IntOpenHashSet();
     public long scafRetried;
 
@@ -1170,50 +1058,32 @@ public final class Builder extends Supplies {
             int[] cells = deferred.toIntArray();
             boolean[] done = new boolean[cells.length];
             egCellsNow = cells; egDoneNow = done;
-            // OFF_STOCK_B (candidate "offstock", part b): the cells whose block the bot holds come first, nearest first as ever; a
-            // cell of a kind it does not hold (which means a trip) is taken only when no cell is left that the load in hand serves
-            boolean offs = Supplies.OFF_STOCK_B && mainDone;
-            int[] kind = null;
-            java.util.List<Integer> kinds = new java.util.ArrayList<>();
-            if (offs) {
-                kind = new int[cells.length];
-                for (int j = 0; j < cells.length; j++) {
-                    int it = StateInfo.item[g.tgt[cells[j]]];
-                    int p = kinds.indexOf(it);
-                    if (p < 0) { kinds.add(it); p = kinds.size() - 1; }
-                    kind[j] = p;
-                }
-            }
             for (int n = 0; n < cells.length; n++) {
                 boundCheck(); dropWatch();   // (hugefix: BOUND, DROPWATCH in the passes over put-off cells too)
-                int bx = cx(), by = cy(), bz = cz(), k = -1, kh = -1;
-                long best = Long.MAX_VALUE, bestH = Long.MAX_VALUE;
-                boolean[] held = null;
-                if (offs) { held = new boolean[kinds.size()]; for (int q = 0; q < held.length; q++) held[q] = kinds.get(q) == ItemInfo.AIR || count(kinds.get(q)) > 0; }
+                int bx = cx(), by = cy(), bz = cz(), k = -1;
+                long best = Long.MAX_VALUE;
                 for (int j = 0; j < cells.length; j++) {
                     if (done[j]) continue;
                     long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + 2L * Math.abs(g.yOf(cells[j]) - by);
                     if (d < best) { best = d; k = j; }
-                    if (offs && d < bestH && held[kind[j]]) { bestH = d; kh = j; }
                 }
-                if (offs && kh >= 0) k = kh;
                 if (k < 0) break;
                 done[k] = true;
                 int cell = cells[k];
                 if (timeShort()) break;
                 if (!needs(cell)) { deferred.remove(cell); continue; }
                 if (!lateToo && isLate(cell)) continue;
-                if (WEB_LATE && !websToo && isCobweb(g.tgt[cell])) continue;   // (revision "weblate")
+                if (!websToo && isCobweb(g.tgt[cell])) continue;   // (revision "weblate")
                 if (mendOnly && !brokenOut.contains(cell)) continue;
                 // (revision "samefail") in the repair pass: a cell that failed under these rules with these surroundings is
                 // not tried again until something within two cells of it has changed (scaffolding not counted)
-                // (multibot round 2, -DsfEarly=true: from the end of the main programme on, not only in the repair pass)
-                boolean sf = SAME_FAIL && mainDone && (inRepair || SF_EARLY || EG_SF2);
+                // (from the end of the main programme on, not only in the repair pass: EG_SF2 needs it there)
+                boolean sf = mainDone;
                 if (sf) {
                     Long was = failedAs.get(cell);
                     if (was != null && was == failSig(cell, traps)) continue;
                     // (EG_SF2) found with no face to click from anywhere: under any rules, until something nearby changes
-                    if (EG_SF2 && !helperChainNow) { Long nf = noFaceAs.get(cell); if (nf != null && nf == failSig0(cell, EG_SF2_R)) { sf2Skips++; continue; } }
+                    if (!helperChainNow) { Long nf = noFaceAs.get(cell); if (nf != null && nf == failSig0(cell, EG_SF2_R)) { sf2Skips++; continue; } }
                 }
                 long eT0 = ticks, eS0 = scaffoldPlaced; boolean eLate = isLate(cell);
                 int r = doCell(cell);
@@ -1221,9 +1091,9 @@ public final class Builder extends Supplies {
                 if (r == PLACED) egRoundPlaced++;
                 egRoundTries++;
                 if (sf) { if (r == PLACED) failedAs.remove(cell); else failedAs.put(cell, failSig(cell, traps)); }
-                if (sf && EG_SF2) { if (r == DEFER && "no face to click from anywhere".equals(deferWhy) && !helperChainNow) noFaceAs.put(cell, failSig0(cell, EG_SF2_R)); else noFaceAs.remove(cell); }
+                if (sf) { if (r == DEFER && "no face to click from anywhere".equals(deferWhy) && !helperChainNow) noFaceAs.put(cell, failSig0(cell, EG_SF2_R)); else noFaceAs.remove(cell); }
                 // (EG_SWEEP) from where the bot is now: the other put-off cells it can place without a step
-                if (EG_SWEEP && mainDone) egSweep(cells, done, traps);
+                if (mainDone) egSweep(cells, done, traps);
                 if (r != DEFER) deferred.remove(cell);
             }
         } finally {
@@ -1267,7 +1137,7 @@ public final class Builder extends Supplies {
         return "post=" + (ticks - mainTicksAt) + ";main=" + mainTicksAt + ";built=" + buildTicks + ";rounds=" + egRounds + ";empty=" + egRoundsEmpty
             + ";cells=" + egCell.size() + ";ok=" + okCells + ";never=" + never + ";multi=" + multi + ";tries=" + tries + ";tTry=" + tTry + ";sTry=" + sTry
             + ";trNever=" + trNever + ";tNever=" + tNever + ";sNever=" + sNever + ";late=" + late + ";lateNever=" + lateNever + ";tLate=" + tLate + ";sLate=" + sLate
-            + ";cleans=" + egCleanCalls + ";tClean=" + egCleanTicks + ";sClean=" + egCleanScaf + ";tClean1=" + egClean1T + ";sClean1=" + egClean1S + ";stand1=" + egClean1St + ";standRest=" + egCleanRestSt + ";cleanEmpty=" + egCleanEmpty + ";scafMain=" + scaffoldAtMain + ";scafPost=" + (scaffoldPlaced - egScafAtMain) + ";repairT=" + repairTicks + ";why=" + w + ";sf2=" + sf2Skips + ";swept=" + egSwept + ";kept=" + ropeKept + ";hope=" + hopeSkipped + ";hopeLast=" + hopeLast + ";stepoff=" + stepOffs + "/" + stepOffTries + "/" + stepOffFalls + ";st=" + egStageStr();
+            + ";cleans=" + egCleanCalls + ";tClean=" + egCleanTicks + ";sClean=" + egCleanScaf + ";tClean1=" + egClean1T + ";sClean1=" + egClean1S + ";stand1=" + egClean1St + ";standRest=" + egCleanRestSt + ";cleanEmpty=" + egCleanEmpty + ";scafMain=" + scaffoldAtMain + ";scafPost=" + (scaffoldPlaced - egScafAtMain) + ";repairT=" + repairTicks + ";why=" + w + ";sf2=" + sf2Skips + ";swept=" + egSwept + ";kept=" + ropeKept + ";stepoff=" + stepOffs + "/" + stepOffTries + "/" + stepOffFalls + ";st=" + egStageStr();
     }
     long egScafAtMain;
     @Override long egScafAtMain0() { return egScafAtMain; }
@@ -1292,10 +1162,6 @@ public final class Builder extends Supplies {
         if (!useful) { a[1] += dt; a[3]++; }
         return useful;
     }
-    /** EG_CAP (endgame experiment, MCB_EG_CAP): the end game's rounds stop at the first one that placed no cell and left
-     *  no fewer pieces standing (they ran 3 times while anything was put off, whether or not anything came of them) */
-    static final boolean EG_CAP = Sw.env("MCB_EG_CAP") != null;
-    static final boolean EG_CAP_BEST = "best".equals(Sw.env("MCB_EG_CAP"));
 
     /** Marks the start of a stage of the run in the log (with the tick, so that what each stage costs can be read off). */
     void phase(String what) { if (verbose) log("PHASE " + what + " | scaffold blocks standing: " + scaffold.size()); }
@@ -1343,10 +1209,8 @@ public final class Builder extends Supplies {
     /** ATTACHFIRST (MCB_ATTACHFIRST, bridging experiment): see pickNext. */
     static final boolean ATTACH_FIRST = Sw.env("MCB_ATTACHFIRST") != null;
     static final int ATTACH_PEN = Integer.parseInt(java.util.Objects.requireNonNullElse(Sw.env("MCB_ATTACH_PEN"), "300"));
-    /** ATTACHFIRST with MCB_ATTACH_PER=k > 0: the penalty is k per empty level under the cell (the column it would take). */
     /** ATTACHFIRST: only cells with at least this many empty levels under them (MCB_ATTACH_MINH, default 0 = all). */
     static final int ATTACH_MINH = Integer.parseInt(java.util.Objects.requireNonNullElse(Sw.env("MCB_ATTACH_MINH"), "0"));
-    static final int ATTACH_PER = Integer.parseInt(java.util.Objects.requireNonNullElse(Sw.env("MCB_ATTACH_PER"), "0"));
     int airBelow(int x, int y, int z) {
         int n = 0;
         for (int yy = y - 1; yy >= g.y0 && g.isAir(x, yy, z); yy--) n++;
@@ -1405,7 +1269,7 @@ public final class Builder extends Supplies {
                         // ATTACHFIRST: a cell with nothing to attach to but a cell of the build still to come beside or
                         // below it gets something to attach to once that one stands: it waits for it (only cells with no
                         // such neighbour start a new part of the build, on a temporary support)
-                        if (!attached && ATTACH_FIRST && laterAttach(x, y, z)) cost += ATTACH_PER > 0 ? ATTACH_PER * airBelow(x, y, z) : airBelow(x, y, z) >= ATTACH_MINH ? ATTACH_PEN : 0;
+                        if (!attached && ATTACH_FIRST && laterAttach(x, y, z)) cost += airBelow(x, y, z) >= ATTACH_MINH ? ATTACH_PEN : 0;
                         if (!carried.contains(StateInfo.item[g.tgt[i]]) && !(Cheat.ALL_KINDS && armed)) cost += 400;
                         if (TRACE && verbose) { if (attached) { pnAtt++; } else pnUn++; }
                         if (cost < bestCost) { bestCost = cost; best = i; }
@@ -1452,13 +1316,6 @@ public final class Builder extends Supplies {
             }
         }
         return sb.toString();
-    }
-
-    @Override void cellBuilt(int i) {
-        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
-        blocked.remove(i); tries.remove(i);
-        if (colNext[col(x, z)] == y) setNext(x, z, scanColumn(x, y + 1, z));
-        doorsReady();
     }
 
     long progressMark = -1, progressTick;
@@ -1520,7 +1377,6 @@ public final class Builder extends Supplies {
         }
     }
 
-    static final boolean MONITOR = System.getenv("MCB_NO_MONITOR") == null;
     private long lastMonitor = -100000;
     private boolean wasShut;
 
@@ -1530,7 +1386,7 @@ public final class Builder extends Supplies {
      * the searches it makes leave no trace in what the bot remembers (checked: same ticks with and without).
      */
     void monitorExit() {
-        if (!MONITOR || ticks - lastMonitor < 600 || !c.onGround() || !g.in(cx(), cy(), cz()) || g.stand16(cx(), cy(), cz()) < 0) return;
+        if (ticks - lastMonitor < 600 || !c.onGround() || !g.in(cx(), cy(), cz()) || g.stand16(cx(), cy(), cz()) < 0) return;
         lastMonitor = ticks;
         int tc = (int) trapChecks;
         int level = exitLevel(cx(), cy(), cz());
@@ -1744,7 +1600,7 @@ public final class Builder extends Supplies {
         }
         // MAGMA_SNEAK (revision "magmasneak"): no safe spot was reached and the bot still stands on the hot floor - crouch while
         // it waits (a sneaking player takes no harm from magma) instead of standing on it until the wait kills it
-        boolean crouch = MAGMA_SNEAK && !holdSneak && (StateInfo.hot[g.get(cx(), cy() - 1, cz())] || StateInfo.hot[g.get(cx(), cy(), cz())]);
+        boolean crouch = !holdSneak && (StateInfo.hot[g.get(cx(), cy() - 1, cz())] || StateInfo.hot[g.get(cx(), cy(), cz())]);
         if (crouch) c.keys(false, false, false, false, false, true, false);
         for (int n = 0; n < 500 && c.health() < 18 && !c.dead(); n++) tick();
         if (crouch) c.releaseKeys();
@@ -1810,15 +1666,6 @@ public final class Builder extends Supplies {
     @Override void cleanup() {
         if (!scaffold.isEmpty()) askForLoose(cy());
         long eT0 = ticks, eS0 = scaffoldPlaced; int eSt = scaffold.size();
-        if (EG_HOPE && forceMine && mainDone && leaveAlone == null && (egInRounds || !EG_HOPE_R) && !egHopeOff) {
-            // (EG_HOPE) pieces a clean-up that could break through has already given up on, with nothing around them changed since
-            IntOpenHashSet skip = new IntOpenHashSet();
-            for (int i : scaffold) { Long h = hopeAs.get(i); if (h != null && h == failSig0(i)) skip.add(i); }
-            hopeSkipped += skip.size();
-            leaveAlone = skip;
-            try { super.cleanup(); } finally { leaveAlone = null; }
-            for (int i : scaffold) if (!skip.contains(i)) hopeAs.put(i, failSig0(i));
-        } else
         super.cleanup();
         if (mainDone) {
             egCleanCalls++; egCleanTicks += ticks - eT0; egCleanScaf += scaffoldPlaced - eS0;
@@ -1831,16 +1678,14 @@ public final class Builder extends Supplies {
     long cellsPlaced, cellsTotal = -1;
     boolean behind;
 
-    /** CLIENT_PACE (client sites; MCB_CLIENT_PACE=off restores the old way): a client site has no tick budget (maxTicks
-     *  unbounded), so the pace-gated speed-ups (ROPE_FAR, WALK_WAY, COVER_TOUR, NEAR_CLEAN, TOWER_SERVE, HUNG_BACK) never
-     *  came on there. A client build counts as behind its pace from the start. */
-    static final boolean CLIENT_PACE = !"off".equals(System.getenv("MCB_CLIENT_PACE"));
-
-    /** DEPOT_PACE (MCB_NO_DEPOT_PACE turns it off): a depot build of at least DEPOT_PACE_MIN target cells counts as
+    /** CLIENT_PACE (client sites): a client site has no tick budget (maxTicks unbounded), so the pace-gated speed-ups
+     *  (ROPE_FAR, WALK_WAY, COVER_TOUR, NEAR_CLEAN, TOWER_SERVE, HUNG_BACK) never came on there. A client build counts as
+     *  behind its pace from the start.
+     *
+     *  <p>DEPOT_PACE: a depot build of at least DEPOT_PACE_MIN target cells counts as
      *  behind its pace from the start, as client builds do (CLIENT_PACE), so the pace-gated speed-ups (cover tour, far
      *  rope, walk-way wings, near clean ...) are on throughout. Full tier: ticks -20%; on the builds under 1000 cells
      *  the few ticks won came with lost builds (6be96f44, 012c962d), hence the floor. */
-    static final boolean DEPOT_PACE = System.getenv("MCB_NO_DEPOT_PACE") == null;
     static final long DEPOT_PACE_MIN = Long.parseLong(System.getenv().getOrDefault("MCB_DEPOT_PACE_MIN", "1000"));
 
     /** ROPE_LITTER (depot builds; MCB_ROPE_LITTER=<n>, default 64, -1 turns it off): far rope (Scaffolds, ROPE_FAR)
@@ -1873,14 +1718,14 @@ public final class Builder extends Supplies {
         if (undoingRope && ropeLitterHigh()) return false;
         if (behind) return true;
         if (cellsTotal < 0) { long n = 0; for (int t : g.tgt) if (t != 0) n++; cellsTotal = n; }
-        if (!depot && CLIENT_PACE) return behind = true;
-        if (depot && DEPOT_PACE && cellsTotal >= DEPOT_PACE_MIN) return behind = true;
+        if (!depot) return behind = true;
+        if (depot && cellsTotal >= DEPOT_PACE_MIN) return behind = true;
         if (cellsPlaced < Math.max(300, cellsTotal / 50)) return false;
         behind = (double) ticks * cellsTotal / cellsPlaced > maxTicks * 0.60;
         return behind;
     }
 
-    /** GATE_PLACE (MCB_NO_GATEPLACE turns it off): an open fence gate is placed with the facing its target has (a
+    /** GATE_PLACE: an open fence gate is placed with the facing its target has (a
      *  closed gate takes the facing of the look that places it), not merely along the right axis. Opening a gate that
      *  faces the target's way takes a click from any side but its back; one placed the other way round needs a click
      *  looking the target's way, which against a wall no stand gives (decor-loss: gates-corridor, 4 of 8 gates shut and
@@ -1904,7 +1749,6 @@ public final class Builder extends Supplies {
         if (WATCH != null && g.xOf(i) - g.ox == WATCH[0] && g.yOf(i) - g.oy == WATCH[1] && g.zOf(i) - g.oz == WATCH[2]) log("WATCH doCell: waitsForDoor=" + waitsForDoor(i) + " acceptTraps=" + acceptTraps + " deferred=" + deferred.contains(i));
         if (waitsForDoor(i)) { deferWhy = "door order"; return DEFER; }
         checkScaffold();
-        if (RECYCLE && (RECYCLE_AT <= 1 ? !haveTower : count(towerItem) + (stranded ? 0 : inDepot(towerItem)) < RECYCLE_AT) && !cleaning && !mainDone && rope.isEmpty() && c.onGround() && pickupMode() && ticks - lastRecycle > 600) recycleColumns();
         int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
         reclaimLoose(); collectDrops();
         askForLoose(y);
@@ -1920,7 +1764,7 @@ public final class Builder extends Supplies {
         }
         int w = g.cur[i];
         if (w != 0 && !(FLOOD_SEAL && StateInfo.water[w])) {
-            if (scaffold.contains(i)) { long kept = keptForExit; if (!removeScaffold(i)) { if (keptForExit > kept) { deferWhy = "own way out stands in the cell"; return DEFER; } skip(i, "scaffold in the way"); if (!depot && RETRY_SCAF) skipScaffold.add(i); return SKIP; } }
+            if (scaffold.contains(i)) { long kept = keptForExit; if (!removeScaffold(i)) { if (keptForExit > kept) { deferWhy = "own way out stands in the cell"; return DEFER; } skip(i, "scaffold in the way"); if (!depot) skipScaffold.add(i); return SKIP; } }
             else if (sp.multi && StateInfo.block[w] == StateInfo.block[t]) { deferWhy = "top-up failed"; return topUp(x, y, z, t, sp) ? PLACED : DEFER; }
             else if (sp.content != ItemInfo.NONE && w == sp.first) { fillPot(x, y, z, t, sp); if (matches(g.get(x, y, z), t)) return PLACED; skip(i, "pot could not be filled"); return SKIP; }
             else if (StateInfo.loose[w] == StateInfo.loose[t]) {
@@ -1943,10 +1787,7 @@ public final class Builder extends Supplies {
             else if (CELL_CLEAR && cellClearable(w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }   // (cleared: placed below)
             else { skip(i, "occupied by another block"); return SKIP; }
         }
-        // ROPE_SEAL (with ROPE_STAY; on with MCB_ROPESEAL=1): the cell is where the top of the bot's own rope is
-        // stood on (or the head room over it) - built, it seals the rope in under the build: the rope comes down first
-        if (ROPE_SEAL && !rope.isEmpty() && onRopeTop(i)) { ropeSeals++; undoRope(); }
-        int looseNow = LOOSE_ALL ? looseCarried() : count(scaffoldItem);
+        int looseNow = looseCarried();
         if (looseNow < 12 && !stranded && !looseInStock()) askLow();
         if (count(sp.item) == 0 && shulkerOn()) {
             unpack(sp.item);   // (huge round 2: SHULKER)
@@ -2004,8 +1845,8 @@ public final class Builder extends Supplies {
             int below = g.get(x, y - 1, z);
             if (below == 0 || StateInfo.walkThrough[below] || StateInfo.replaceable[below] || (g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z)))) { deferWhy = "gravity block without support"; return DEFER; }
         }
-        // GATE_PLACE: an open fence gate goes in already facing the target's way (see the switch)
-        boolean gateCell = GATE_PLACE && StateInfo.fenceGate[t] && !StateInfo.closedGate[t] && gateDir(t) >= 0 && !gateLoose.contains(i);
+        // GATE_PLACE: an open fence gate goes in already facing the target's way (see gateStrictPlaced)
+        boolean gateCell = StateInfo.fenceGate[t] && !StateInfo.closedGate[t] && gateDir(t) >= 0 && !gateLoose.contains(i);
         int r = attempt(x, y, z, t, sp, true);
         if (gateCell && r == DEFER) {
             // (from beside a gate against a wall only a spot off the middle of a block will do)
@@ -2057,27 +1898,6 @@ public final class Builder extends Supplies {
         return r;
     }
 
-    /** PLAN (gapsplan): planStance with the option (gap jumps) weighed against the plan without it; see {@link Plan}. */
-    Stance planWeighed(int x, int y, int z, Spec sp) {
-        Stance a = planStance(x, y, z, sp, false);
-        if (a == null || !nav.gapOn || nav.gapMoves == 0) { Plan.last = null; return a; }
-        Plan.Rec r = new Plan.Rec();
-        r.aKind = Plan.kind(a); r.aCost = a.cost; r.aGaps = nav.gapMoves; r.aTower = nav.towerMoves; r.aScaf = nav.scaffoldMoves;
-        r.aDist = Math.abs(a.x - cx()) + Math.abs(a.z - cz()); r.aDy = a.y - cy();
-        // the same plan without the option (the caches that hold answers of searches are cleared around it: they
-        // were found with the option on)
-        unreachable.clear(); nav.dropKept();
-        nav.gapOn = false;
-        Stance b;
-        int dS = dbgStand, dC = dbgClick, dN = dbgNav, dP = dbgPillar, dPC = dbgPillarClick, dU = dbgUnsafe;
-        try { b = planStance(x, y, z, sp, false); } finally { nav.gapOn = true; unreachable.clear(); nav.dropKept(); }
-        dbgStand = dS; dbgClick = dC; dbgNav = dN; dbgPillar = dP; dbgPillarClick = dPC; dbgUnsafe = dU;
-        if (b != null) { r.bKind = Plan.kind(b); r.bCost = b.cost; r.bTower = nav.towerMoves; r.bScaf = nav.scaffoldMoves; r.same = b.x == a.x && b.y == a.y && b.z == a.z && b.lean == a.lean; r.bDist = Math.abs(b.x - cx()) + Math.abs(b.z - cz()); r.bDy = b.y - cy(); }
-        Stance pick = Plan.choose(this, a, b, r);
-        Plan.last = r;
-        return pick;
-    }
-
     /** Tries to place the cell from here or from a planned stance. */
     int attempt(int x, int y, int z, int t, Spec sp, boolean mayEscape) {
         wantHeld = sp.item;
@@ -2092,7 +1912,7 @@ public final class Builder extends Supplies {
         try {
         for (int attempt = 0; attempt < 3; attempt++) {
             avoidSeal = sealRefused && !acceptTraps ? sp.first : 0;
-            Stance st = Plan.ON ? planWeighed(x, y, z, sp) : planStance(x, y, z, sp, false);
+            Stance st = planStance(x, y, z, sp, false);
             if (mayEscape && st == null && dbgClick + dbgPillarClick > 0 && dbgNav == 0 && g.stand16(cx(), cy(), cz()) > 0 && escapeBudget-- > 0 && escapeFromHalfFloor()) {
                 unreachable.clear();
                 st = planStance(x, y, z, sp, false);
@@ -2103,7 +1923,7 @@ public final class Builder extends Supplies {
             // (FLOOD_SEAL) in water with no way anywhere: drained, the stance is looked for again
             if (st == null && FLOOD_SEAL && ticks - lastUnstrand > 200 && StateInfo.water[g.get(cx(), cy(), cz())]) {
                 lastUnstrand = ticks;
-                if (unstrand()) st = Plan.ON ? planWeighed(x, y, z, sp) : planStance(x, y, z, sp, false);
+                if (unstrand()) st = planStance(x, y, z, sp, false);
             }
             if (st == null) {
                 planFails++;
@@ -2126,25 +1946,10 @@ public final class Builder extends Supplies {
                 deferWhy = sealRefused ? "would shut the bot in" : dbgClick + dbgPillarClick == 0 ? "no face to click from anywhere" : "no way to a spot";
                 return DEFER;
             }
-            if (TRACE && verbose && nav.towerMoves >= 8 && System.getenv("MCB_ALTROUTE") != null) {
-                int tp = nav.towerPenalty, tm = nav.towerMoves, gc = nav.goalCost;
-                nav.towerPenalty = 60;
-                boolean ok2 = search(st.x, st.cap ? st.y - 1 : st.y, st.z, 40000);
-                StringBuilder sb = new StringBuilder("ALTROUTE ok=" + ok2 + " towers " + tm + " -> " + nav.towerMoves + " loose=" + nav.scaffoldMoves + " cost " + gc + " -> " + nav.goalCost + ":");
-                if (ok2) for (int k = 1; k < nav.length; k++) sb.append(' ').append("WJDPBdcMCSTGLHKXRGwn".charAt(nav.move[k]));
-                log(sb.toString());
-                nav.towerPenalty = tp;
-                search(st.x, st.cap ? st.y - 1 : st.y, st.z, 40000);
-            }
             if (TRACE && verbose && nav.towerMoves >= 8) log("BIGTOWER cell " + rel(x, y, z) + " stance " + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " towers=" + nav.towerMoves + " | standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()) + " pick att/un/blocked=" + pnAtt + "/" + pnUn + "/" + pnBlocked + colDump(x, y, z));
-            long goT0 = ticks, goTw0 = nTowerBlocks;
             if (Trace.sink != null) Trace.sink.stand(ticks, x, y, z, st.x, st.y, st.z, st.lean, st.column, st.cap, st.cost);
-            boolean gone;
-            omGoal = g.idx(x, y, z); omStopped = false;
-            try { gone = !goTo(st); } finally { omGoal = -1; }
-            if (Plan.ON) Plan.went(this, st, !gone, ticks - goT0, (int) (nTowerBlocks - goTw0));
-            if (omStopped) { omStopped = false; if (matches(g.get(x, y, z), t)) { badStand.clear(); omStops++; return PLACED; } }
-            if (CLIMB_SWEEP && (finiteSupply() || CLIMB_SWEEP_DEPOT) && matches(g.get(x, y, z), t)) { badStand.clear(); endLean(); return PLACED; }   // (placed on the way up)
+            boolean gone = !goTo(st);
+            if (finiteSupply() && matches(g.get(x, y, z), t)) { badStand.clear(); endLean(); return PLACED; }   // (placed on the way up)
             if (gone) { replans++; badStand.add(g.idx(st.x, st.y, st.z)); deferWhy = "could not get to the spot"; if (Trace.sink != null) Trace.sink.event(ticks, "replan", x, y, z, deferWhy); continue; }
             if (bodyIn(x, y, z)) { if (selfPlace(x, y, z, t, sp)) { badStand.clear(); return PLACED; } }
             else if (placeFromHere(x, y, z, t, sp)) { badStand.clear(); endLean(); return PLACED; }
