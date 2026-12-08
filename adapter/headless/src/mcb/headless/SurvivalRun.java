@@ -86,12 +86,12 @@ public final class SurvivalRun {
     /** (survival) MCB_FLOODGUARD: see clearable. */
     static final boolean FLOOD_GUARD = mcb.bot.Sw.env("MCB_FLOODGUARD") != null;
     /** MCB_SURV_SLACK: the client env's extra material (n + max(4, n/20) of each kind) instead of the exact bill. */
-    static final boolean SLACK = System.getenv("MCB_SURV_SLACK") != null;
+    static final boolean SLACK = mcb.bot.Sw.env("MCB_SURV_SLACK") != null;
     /** (survival3) MCB_SURV_SLACK=<p>%[,<min>]: spare stock of p percent of each kind (at least min, default 1) instead of
      *  the round-1 formula; plain MCB_SURV_SLACK=1 keeps n + max(4, n/20). */
     static final double SLACK_PCT; static final int SLACK_MIN;
     static {
-        String v = System.getenv("MCB_SURV_SLACK"); double p = -1; int m = 1;
+        String v = mcb.bot.Sw.env("MCB_SURV_SLACK"); double p = -1; int m = 1;
         if (v != null && v.contains("%")) { String[] a = v.split(","); p = Double.parseDouble(a[0].replace("%", "").trim()); if (a.length > 1) m = Integer.parseInt(a[1].trim()); }
         SLACK_PCT = p; SLACK_MIN = m;
     }

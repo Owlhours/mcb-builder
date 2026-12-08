@@ -10,6 +10,7 @@ import java.util.Map;
  * ANYLAST and RECYCLE stay off.
  * The climb experiment (2026-12-03) adds ROPESTAY, SAFEUNDO, CLIMBSWEEP and MINEFIX; ROPESEAL and COLREUSE stay off.
  * int2 (2026-12-06) adds the deaths fixes (client only) and the hugefix supply upkeep (finite supply only).
+ * default3 (2026-12-08) adds survival3's recommended survival set (round 2's best set + survival3's switches).
  */
 public final class Sw {
     private Sw() { }
@@ -55,7 +56,18 @@ public final class Sw {
         // hands the planner (food items, kit tools, the hut, a death to recover from); without it they do nothing, so the
         // depot and client lists are unchanged. MCB_EAT on in the client mod by the owner's decision (12-06).
         Map.entry("MCB_EAT", "1"), Map.entry("MCB_TOOLS", "1"), Map.entry("MCB_HUTNIGHT", "1"),
-        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"), Map.entry("MCB_SILK", "1"));
+        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"), Map.entry("MCB_SILK", "1"),
+        // default3 2026-12-08 (owner: "Make it default now"): survival3's recommended survival set (survival3 REPORT.md:
+        // 98 survival runs 71 pass / 40 deaths with round 2's set -> 80 / 0). Round 2's best set (survival2, no SLEEP: 9b9t
+        // has none):
+        Map.entry("MCB_STRAYBOX", "1"), Map.entry("MCB_LAVAGUARD", "1"), Map.entry("MCB_SNOWGUARD", "1"),
+        Map.entry("MCB_SWIM", "1"), Map.entry("MCB_CLEARSTOCK", "1"), Map.entry("MCB_FLOODSEAL", "1"),
+        Map.entry("MCB_CELLCLEAR", "1"), Map.entry("MCB_SNOWDIG", "last"),
+        // survival3: sword fights, rope down at nightfall, kit slack (harness kit), tilling, eat when hurt,
+        // harvest natural blocks when out of stock, dirt for grass under a grass killer, level the dips under the footprint
+        Map.entry("MCB_FIGHT", "1"), Map.entry("MCB_ROPENIGHT", "1"), Map.entry("MCB_SURV_SLACK", "3%,1"),
+        Map.entry("MCB_TILL", "1"), Map.entry("MCB_EAT_HP", "18"), Map.entry("MCB_HARVEST", "1"),
+        Map.entry("MCB_GRASSDIRT", "1"), Map.entry("MCB_LEVEL", "4"));
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }
