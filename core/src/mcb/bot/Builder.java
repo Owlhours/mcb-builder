@@ -304,6 +304,20 @@ public final class Builder extends Supplies {
             downAtBuilt = downTicks; upAtBuilt = upTicks;
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "end game");
             endGame();
+            // FREE_LOOK=5: the pistons no real look gave. Everything else stands and the clean-up is through: the put-off
+            // pass once more with free look allowed for them, again for what rests on them, then the clean-up again
+            if (FREE_LOOK == 5 && !timeShort() && requeuePistons() > 0) {
+                if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "free-look pistons");
+                flPistons = true;
+                unreachable.clear();
+                badStand.clear();
+                long had = cellsPlaced;
+                deferredPass(false);
+                undoRope();
+                reconcile();
+                if (cellsPlaced > had) { deferredPass(false); undoRope(); reconcile(); }
+                endGame();
+            }
             // (multibot round 2, -Dhelp=true) through with its own clean-up: take over part of a partner's standing
             // scaffolding (whole columns of it, away from where the partner is) and clean that up too, again and again
             if (helpClean != null) for (int h = 0; h < 40 && !timeShort() && helpClean.getAsBoolean(); h++) {
@@ -1076,6 +1090,23 @@ public final class Builder extends Supplies {
     final java.util.HashMap<Integer, Long> failedAs = new java.util.HashMap<>();
     /** set when the repair pass begins (the build fails by the bot's own picture) */
     boolean inRepair;
+    /** FREE_LOOK=5: the end game is over; a piston may now be placed with a free look (Builder.attempt). */
+    boolean flPistons;
+    /** FREE_LOOK=5: the pistons still missing are taken up again as put-off cells, whatever they failed with before
+     *  (as the repair pass takes up a failing section); how many. */
+    int requeuePistons() {
+        int n = 0;
+        for (int i = 0; i < g.tgt.length; i++) {
+            int st = g.tgt[i];
+            if (st == 0 || !StateInfo.pistonBase[st] || matches(g.cur[i], st)) continue;
+            if (skipped.get(i)) { skipped.clear(i); skippedCells--; }
+            if (!needs(i)) continue;
+            tries.remove(i); blocked.remove(i); failedAs.remove(i); noFaceAs.remove(i);
+            deferred.add(i);
+            n++;
+        }
+        return n;
+    }
 
     /** The rules in force, the blocks within two cells (scaffolding counted as nothing) and whether the block is in the inventory. */
     long failSig(int i, boolean traps) {
@@ -2141,7 +2172,7 @@ public final class Builder extends Supplies {
                 }
                 // FREE_LOOK: no stance gives the click with a real look, and the look decides this part's state: once more
                 // with any look allowed for a click on a face in reach
-                if (FREE_LOOK != 0 && (FREE_LOOK != 3 || mainDone) && (FREE_LOOK != 4 || mainDone || !StateInfo.pistonBase[sp.first]) && !freeLook && !sealRefused && dbgClick + dbgPillarClick == 0 && lookDecides(sp) >= (FREE_LOOK == 2 ? 1 : 2)) {
+                if (FREE_LOOK != 0 && (FREE_LOOK != 3 || mainDone) && (FREE_LOOK != 4 || mainDone || !StateInfo.pistonBase[sp.first]) && (FREE_LOOK != 5 || flPistons || inRepair || !StateInfo.pistonBase[sp.first]) && !freeLook && !sealRefused && dbgClick + dbgPillarClick == 0 && lookDecides(sp) >= (FREE_LOOK == 2 ? 1 : 2)) {
                     freeLook = true;
                     int r;
                     try { r = attempt(x, y, z, t, sp, mayEscape); } finally { freeLook = false; }

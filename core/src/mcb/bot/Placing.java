@@ -47,9 +47,10 @@ abstract class Placing extends Moves {
     /** FREE_LOOK (MCB_FREELOOK=1: parts whose state the look's pitch decides - dropper, dispenser, observer, piston ...;
      *  =2: any state the look decides, stairs and furnaces too; =3: as 1 but only as a last resort, once the main pass is
      *  over, so every real look gets its chance first and the part keeps its place in the order; =4: as 1 but only
-     *  pistons wait for the end of the main pass). See Body.freeLook and
+     *  pistons wait for the end of the main pass; =5: as 1 but a piston waits for the end of the end game (one more put-off pass
+     *  then, if a piston is still missing) - a piston placed while the sand it pushes is still to come sets the machine running). See Body.freeLook and
      *  Builder.attempt. */
-    static final int FREE_LOOK = Sw.env("MCB_FREELOOK") == null ? 0 : "2".equals(Sw.env("MCB_FREELOOK")) ? 2 : "3".equals(Sw.env("MCB_FREELOOK")) ? 3 : "4".equals(Sw.env("MCB_FREELOOK")) ? 4 : 1;
+    static final int FREE_LOOK = Sw.env("MCB_FREELOOK") == null ? 0 : "2".equals(Sw.env("MCB_FREELOOK")) ? 2 : "3".equals(Sw.env("MCB_FREELOOK")) ? 3 : "4".equals(Sw.env("MCB_FREELOOK")) ? 4 : "5".equals(Sw.env("MCB_FREELOOK")) ? 5 : 1;
     static final boolean FREE_LOOK_LOG = System.getenv("MCB_FREELOOK_LOG") != null;
     public final java.util.TreeMap<String, Integer> freeLookKinds = new java.util.TreeMap<>();
     private final java.util.HashMap<Integer, Integer> lookDec = new java.util.HashMap<>();
