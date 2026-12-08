@@ -44,6 +44,33 @@ abstract class Placing extends Moves {
      *  to do, not only once everything else stands. (Temporary blocks never go into a cell a piston pushes into:
      *  scaffoldOk.) */
     static final int HELP_EARLY = Sw.env("MCB_HELPEARLY") == null ? 0 : Integer.parseInt(Sw.env("MCB_HELPEARLY"));
+    /** FREE_LOOK (MCB_FREELOOK=1: parts whose state the look's pitch decides - dropper, dispenser, observer, piston ...;
+     *  =2: any state the look decides, stairs and furnaces too). See Body.freeLook and Builder.attempt. */
+    static final int FREE_LOOK = Sw.env("MCB_FREELOOK") == null ? 0 : "2".equals(Sw.env("MCB_FREELOOK")) ? 2 : 1;
+    static final boolean FREE_LOOK_LOG = System.getenv("MCB_FREELOOK_LOG") != null;
+    public final java.util.TreeMap<String, Integer> freeLookKinds = new java.util.TreeMap<>();
+    private final java.util.HashMap<Integer, Integer> lookDec = new java.util.HashMap<>();
+    /** 0 = the click's face alone decides the state; 1 = the look's direction does; 2 = its pitch does (a part that can
+     *  face up or down by the look). */
+    int lookDecides(Spec sp) {
+        if (sp.table == null) return 0;
+        Integer known = lookDec.get(sp.first);
+        if (known != null) return known;
+        int want = StateInfo.loose[sp.first], dec = 0;
+        for (int f = 0; f < 6 && dec < 2; f++) for (int q = 0; q < 4 && dec < 2; q++) for (int sn = 0; sn < 2 && dec < 2; sn++) {
+            int yes = 0, no = 0;
+            for (int yc = 0; yc < Oracle.NYAW && dec < 2; yc++) {
+                int py = 0, pn = 0;
+                for (int pc = 0; pc < Oracle.NPITCH; pc++) { int e = sp.table[Oracle.index(f, q, yc, pc, sn == 1)]; if (e != 0 && StateInfo.loose[e] == want) py++; else pn++; }
+                yes += py; no += pn;
+                if (py > 0 && pn > 0) dec = 2;
+            }
+            if (dec < 2 && yes > 0 && no > 0) dec = 1;
+        }
+        lookDec.put(sp.first, dec);
+        return dec;
+    }
+
     int placeHelper(int x, int y, int z, Spec sp) {
         if (!haveScaffold || count(scaffoldItem) == 0 || !oracle.floats(sp.first)) return -1;
         Spec ss = spec(scaffoldState);
@@ -240,6 +267,7 @@ abstract class Placing extends Moves {
             }
             if (sp.chest && StateInfo.canon[pred] != StateInfo.canon[chestWant(x, y, z, t)]) continue;
             c.look(click.yaw, click.pitch);
+            boolean freeClick = click.free;
             if (force && ANYFACE && !click.air) anyfaceClicks++;
             if (force) { c.forceHit(hit); if (ANYFACE && !click.air) { } else if (click.air) { if (isTempState(sp.first)) Cheat.airScaf++; else Cheat.airTarget++; } else Cheat.sightClicks++; }
             c.clickUse();
@@ -248,6 +276,12 @@ abstract class Placing extends Moves {
             int now = g.get(x, y, z);
             if (now == 0 || (FLOOD_SEAL && StateInfo.water[now])) { failedClicks++; continue; }
             placed++;
+            if (freeClick) {
+                freeLookClicks++;
+                freeLookKinds.merge(StateInfo.blockName[sp.first], 1, Integer::sum);
+                if (Trace.sink != null) Trace.sink.event(ticks, "free_look", x, y, z, StateInfo.name(sp.first));
+                if (FREE_LOOK_LOG) System.out.println("FREELOOK " + rel(x, y, z) + " " + StateInfo.name(sp.first) + " from " + rel(cx(), cy(), cz()) + " yaw=" + click.yaw + " pitch=" + click.pitch + " face=" + click.face + " t=" + ticks);
+            }
             if (!sameKind(now, t) && StateInfo.loose[now] != StateInfo.loose[sp.first] && !shootFor(now, t)) {
                 // not what was meant to go here (should not happen): take it out again
                 misplaced++;

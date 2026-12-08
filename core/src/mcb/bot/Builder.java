@@ -81,7 +81,7 @@ public final class Builder extends Supplies {
     long downAtBuilt = -1, upAtBuilt = -1;
     @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",rides:" + rides + ",rideLv:" + rideLevels + ",rideFails:" + rideFails + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + ",slides:" + slides + ",slideLv:" + slideLevels + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",recycledColumns:" + recycledColumns + ",recycledPieces:" + recycledPieces + ",colReused:" + colReused + ",climbSweeps:" + climbSweeps + ",ropeSeals:" + ropeSeals + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",tbridges:" + tbridges + ",tbridgeFails:" + tbridgeFails + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + "boxPacks:" + boxPacks + ",boxUnpacks:" + boxUnpacks + ",boxFails:" + boxFails + ",boxLost:" + boxLost + ",boxTicks:" + boxTicks + ",boxPackTicks:" + boxPackTicks + ",boxNoSpot:" + boxNoSpot + ",boxNoOpen:" + boxNoOpen + ",boxRetry:" + boxBreakRetries + ",boxWalkPick:" + boxWalkPicks + ",boxSearchPick:" + boxSearchPicks + ",boxTool:" + boxToolBreaks + ",boxDefer:" + boxDeferred + ",boxRoom:" + boxRoomMoves + ",boxStand:" + boxStandMoves + ",boxAtDepot:" + boxAtDepot + ",boxRefused:" + boxUnpackRefused + ",boxFlush:" + boxFlushes + "/" + boxFlushedStacks + "," + hugeCounters() + reachCounters(); }
     /** (reach experiment) counters of the reach switches for the run's row. */
-    String reachCounters() { return ",sweepBacks:" + sweepBacks + ",lowCols:" + lowCols; }
+    String reachCounters() { return ",sweepBacks:" + sweepBacks + ",lowCols:" + lowCols + ",freeLooks:" + freeLookClicks + ",freeLookKinds:" + freeLookKinds.toString().replace(", ", "/"); }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -2138,6 +2138,16 @@ public final class Builder extends Supplies {
                             debugClick = false;
                         }
                     }
+                }
+                // FREE_LOOK: no stance gives the click with a real look, and the look decides this part's state: once more
+                // with any look allowed for a click on a face in reach
+                if (FREE_LOOK != 0 && !freeLook && !sealRefused && dbgClick + dbgPillarClick == 0 && lookDecides(sp) >= (FREE_LOOK == 2 ? 1 : 2)) {
+                    freeLook = true;
+                    int r;
+                    try { r = attempt(x, y, z, t, sp, mayEscape); } finally { freeLook = false; }
+                    if (r == PLACED) return PLACED;
+                    deferWhy = "no face to click from anywhere";
+                    return DEFER;
                 }
                 deferWhy = sealRefused ? "would shut the bot in" : dbgClick + dbgPillarClick == 0 ? "no face to click from anywhere" : "no way to a spot";
                 return DEFER;
