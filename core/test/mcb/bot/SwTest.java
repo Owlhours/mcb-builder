@@ -69,6 +69,14 @@ class SwTest {
         assertEquals("3%,1", Sw.resolve("MCB_SURV_SLACK", null, false));
         assertEquals("18", Sw.resolve("MCB_EAT_HP", null, false));
         assertEquals("4", Sw.resolve("MCB_LEVEL", null, false));
+        // ... in a survival world only: elsewhere (depot, client) they stay off unless set, and set they act everywhere
+        for (String k : Sw.SURVIVAL_ONLY) {
+            assertNotNull(Sw.DEFAULTS.get(k), k);
+            assertNull(Sw.resolve(k, null, false, false), k + " is survival-only");
+            assertEquals("1", Sw.resolve(k, "1", false, false), k);
+        }
+        for (String k : new String[] {"MCB_EAT", "MCB_TOOLS", "MCB_HUTNIGHT", "MCB_RECOVER", "MCB_SILK", "MCB_ANYFACE"})
+            assertNotNull(Sw.resolve(k, null, false, false), k + " stays on outside survival");
         // and each one still turns off (MCB_X=off) or with MCB_STOCK=1
         assertNull(Sw.resolve("MCB_FIGHT", "off", false));
         assertNull(Sw.resolve("MCB_LEVEL", null, true));
