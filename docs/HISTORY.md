@@ -1,7 +1,7 @@
 # History
 
 How the bot got from nothing to 963 / 1,000 in ten days, what each named revision does, how to read the git log,
-and what changed for 1.1.0.
+and what changed for 1.1.0 and 1.2.0.
 
 ## The git history
 
@@ -139,6 +139,26 @@ then under overload (16 processes on 8 cores: baseline 1 in 16, new code 2 in 16
 version differences in two small per-version classes; see [../adapter/versions/README.md](../adapter/versions/README.md).
 On 26.3 the gate passes with its own expected rows: 29 of 31 builds take exactly the 26.2 course; two differ by a
 rounding difference that comes from the 26.3 test world's ground being at another height.
+
+## 1.2.0 (2026-12-07): builder 1.2.0, client 0.4.0
+
+One integration of three experiments on top of 1.1.0, measured the same way (real game code, `MCB_DETRAND`, paired
+against 1.1.0 at three build sites), plus a fourth kind of world:
+- **survival:** natural terrain, hunger, mobs, deaths, a starting kit and no depot chests, on the 44 builds of the
+  130-build set with at most 2,500 blocks (`MCB_SURV_DET` makes these runs repeatable: 42-43 of 44 rows exact).
+
+| what | measured (paired, same builds, sites and seeds) |
+|---|---|
+| Survival round 2 on by default where survival data exists: eating (`EAT`, now also in the client mod), tools (`TOOLS`), a shelter at night (`HUTNIGHT`), getting everything back after a death (`RECOVER`, `RECOVER_WAIT`), silk touch on every tool where it applies (`SILK`). Off and survival-only: `STRAYBOX`, `LAVAGUARD`, `SNOWGUARD`, `SWIM`, `FLOODSEAL`, `SNOWDIG`, `CELLCLEAR`, `CLEARSTOCK`. | survival, vs the round-2 experiment's own tree: seed 0 32 → 33 of 44, deaths 8 → 8; seed 1 30 → 34, deaths 17 → 7; silk touch 8/10 vs 7/10 on grass/ice/glass builds |
+| Shulker boxes for material logistics on huge builds (`SHULKER=n`, off: opt-in), gated to builds of 80,000+ blocks. | with 12 boxes: the gated 5 builds 15/15 at 3 sites, 11-14 % fewer ticks; one 109k-block build 23,685 missing → 108; but one huge build loses its pass (0 → 5 missing), so it stays off |
+| Repeatable survival runs (`MCB_SURV_DET`, `MCB_SURV_NOMOBS`); the survival world on 26.3; an items stream in replay traces. | — |
+| Unchanged elsewhere: | depot 130 × 3 sites 384 → 384 (rows identical), large 57 141 → 141, `MCB_STOCK=1` identical; capped 20 builds 20 → 21 of 60; client 306 → 311 of 390 (within the client world's run-to-run noise) |
+
+**Defaults.** The new defaults act only where survival data exists (a kit, hunger, deaths), so depot rows are
+identical to 1.1.0; `MCB_<X>=off` and `MCB_STOCK=1` work as before.
+
+**Known.** Eating in the client mod was checked headless, not yet in a live game. The extra survival switches change
+5 of 130 depot rows, so they stay off until they are inert outside survival.
 
 ## 1.1.0 (2026-12-06): builder 1.1.0, client 0.3.0
 

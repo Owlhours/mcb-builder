@@ -142,7 +142,7 @@ None of the runs changed anything outside the box. It hasn't been tested on publ
 
 ```
 cd client
-./build.sh 0.3.0      # -> client/build/mcb-client-0.3.0.jar
+./build.sh 0.4.0      # -> client/build/mcb-client-0.4.0.jar
 ```
 
 You need a JDK 25, `curl`, `unzip` and `python3`. The script downloads into `.deps/` at the top of the repository

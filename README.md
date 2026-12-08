@@ -34,7 +34,9 @@ the real game tick for tick on the builds checked in both; [docs/METHOD.md](docs
 measured. The 1,000-build sample has not been re-run for 1.1.0. Release 1.1.0 was measured in the real game code
 (headless, repeatable runs, three sites) on smaller development sets: on a 130-build set it passes at least as often and
 takes about half the game time of the first tree after 1.0.0 (12-02), and it does much better where temporary blocks
-are limited or falls hurt (see [docs/HISTORY.md](docs/HISTORY.md), "1.1.0").
+are limited or falls hurt (see [docs/HISTORY.md](docs/HISTORY.md), "1.1.0"). Release 1.2.0 adds survival behaviours
+(eating, tools, a shelter at night, recovery after a death, silk touch) that act only in survival, with depot results
+identical to 1.1.0 ("1.2.0").
 
 ## Two mods
 

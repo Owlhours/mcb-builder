@@ -84,7 +84,7 @@ When the build starts, the mod:
 
 ```
 cd builder
-./build.sh 1.1.0      # -> builder/build/mcb-builder-1.1.0.jar
+./build.sh 1.2.0      # -> builder/build/mcb-builder-1.2.0.jar
 ```
 
 You need a JDK 25, `curl` and `unzip`. Minecraft 26.2 is not obfuscated, so the mod compiles directly against
