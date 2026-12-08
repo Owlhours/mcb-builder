@@ -247,9 +247,12 @@ public final class Builder extends Supplies {
      *  run (MCB_LEVEL_MAX, 512). The fill sits outside the box: the judge does not count it, the clean-up leaves it. Off by default. */
     static final int LEVEL = Sw.envInt("MCB_LEVEL", 0);
     static final int LEVEL_MAX = Sw.envInt("MCB_LEVEL_MAX", 512), LEVEL_KEEP = Sw.envInt("MCB_LEVEL_KEEP", 64);
+    /** MCB_LEVEL_CARRY (32): loose blocks the bot always keeps on itself while levelling (its own way out and to the chests:
+     *  levelling down to 0 carried left it stranded in the footprint, 8e4b187c / afc8571f on s3-c17). */
+    static final int LEVEL_CARRY = Sw.envInt("MCB_LEVEL_CARRY", 32);
     static final String[] LEVEL_FILLERS = {"dirt", "coarse_dirt", "rooted_dirt", "cobblestone", "cobbled_deepslate", "stone", "andesite", "diorite",
         "granite", "tuff", "deepslate", "netherrack", "blackstone", "calcite", "mud", "packed_mud", "moss_block"};
-    public static long levelCells, levelFilled, levelFails, levelDeep, levelLoose, levelOwn;
+    public static long levelCells, levelFilled, levelFails, levelDeep, levelLoose, levelOwn, levelStrands;
     boolean levelFillable(int s) { return s == 0 || StateInfo.air[s] || (StateInfo.replaceable[s] && !StateInfo.lava[s]) || (StateInfo.water[s] && !StateInfo.lava[s]); }
 
     public void levelSite() {
@@ -275,6 +278,7 @@ public final class Builder extends Supplies {
         int[] fillers = new int[LEVEL_FILLERS.length];
         for (int k = 0; k < fillers.length; k++) fillers[k] = StateInfo.defaultState(LEVEL_FILLERS[k]);
         String old = enter("level");
+        boolean wasStranded = stranded;
         if (Trace.sink != null) Trace.sink.event(ticks, "level", Trace.NO, 0, 0, cells.size() + " dip cells, " + levelDeep + " columns too deep");
         try {
             int done = 0, trips = 0;
@@ -303,8 +307,8 @@ public final class Builder extends Supplies {
                     }
                     // (the reserve counts the containers too: a restock fetches loose blocks 64 and more at a time)
                     boolean looseOk = StateInfo.fullCube[scaffoldState] && !StateInfo.gravity[scaffoldState] && count(scaffoldItem) + inDepot(scaffoldItem) > LEVEL_KEEP;
-                    if (state < 0 && looseOk && count(scaffoldItem) == 0 && trips < 3 && !stranded) { trips++; restock(g.oy); }
-                    if (state < 0 && looseOk && count(scaffoldItem) > 0) { state = scaffoldState; loose = true; }
+                    if (state < 0 && looseOk && count(scaffoldItem) <= LEVEL_CARRY && trips < 3 && !stranded) { trips++; restock(g.oy); }
+                    if (state < 0 && looseOk && count(scaffoldItem) > LEVEL_CARRY) { state = scaffoldState; loose = true; }
                     if (state < 0) { if (Trace.sink != null) Trace.sink.event(ticks, "level_end", x, y, z, "no filler"); return; }
                     int r = attempt(x, y, z, state, spec(state), false);
                     if (r == PLACED) { done++; levelFilled++; if (loose) levelLoose++; else levelOwn++; }
@@ -314,6 +318,8 @@ public final class Builder extends Supplies {
         } finally {
             enter(old);
             undoRope();
+            // (a restock for the fill that could not reach the chests must not strand the build itself: the main loop tries again)
+            if (stranded && !wasStranded) { stranded = false; levelStrands++; }
         }
     }
 
