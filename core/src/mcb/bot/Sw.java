@@ -10,6 +10,7 @@ import java.util.Map;
  * ANYLAST and RECYCLE stay off.
  * The climb experiment (2026-12-03) adds ROPESTAY, SAFEUNDO, CLIMBSWEEP and MINEFIX; ROPESEAL and COLREUSE stay off.
  * int2 (2026-12-06) adds the deaths fixes (client only) and the hugefix supply upkeep (finite supply only).
+ * The reach experiment (2026-12-08) adds HOPPERFLOOR, SWEEPBACK, SEALGROUND and FREELOOK=5; AIMX, LOWCOL and HELPEARLY stay off.
  */
 public final class Sw {
     private Sw() { }
@@ -55,7 +56,15 @@ public final class Sw {
         // hands the planner (food items, kit tools, the hut, a death to recover from); without it they do nothing, so the
         // depot and client lists are unchanged. MCB_EAT on in the client mod by the owner's decision (12-06).
         Map.entry("MCB_EAT", "1"), Map.entry("MCB_TOOLS", "1"), Map.entry("MCB_HUTNIGHT", "1"),
-        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"), Map.entry("MCB_SILK", "1"));
+        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"), Map.entry("MCB_SILK", "1"),
+        // reach experiment 2026-12-08 (/work/REPORT.md): a hopper is a floor (a bot on a field of hoppers was stranded for
+        // the rest of the run), a cell a sweep started but did not finish stays its column's next cell, the "would this
+        // shut me in?" check is asked after landing, and a free-look click (the owner, 12-07: allowed on 9b9t; on a
+        // server that checks the look against the clicked block set MCB_FREELOOK=off) where no stance gives a dropper /
+        // dispenser / observer / piston its facing with a real look - =5: a piston only after the end game.
+        // MCB_AIMX stays off (it cost a dev130 build in the capped depot), MCB_LOWCOL and MCB_HELPEARLY stay off.
+        Map.entry("MCB_HOPPERFLOOR", "1"), Map.entry("MCB_SWEEPBACK", "1"), Map.entry("MCB_SEALGROUND", "1"),
+        Map.entry("MCB_FREELOOK", "5"));
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }

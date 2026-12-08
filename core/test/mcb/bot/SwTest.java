@@ -53,13 +53,19 @@ class SwTest {
                 "MCB_ROPESTAY", "MCB_SAFEUNDO", "MCB_CLIMBSWEEP", "MCB_MINEFIX", "MCB_NO_TAKEBACK",
                 // int2 (2026-12-06): CATCH on by measurement, the deaths fixes (client only), the hugefix supply upkeep
                 // (finite supply only), CLIMBH=12 scoped to the capped depot
-                "MCB_CATCH", "MCB_SAFEPUSH", "MCB_EDGEGUARD", "MCB_BOUND", "MCB_QUARRY", "MCB_UNDOPICK", "MCB_CLIMBH_SCOPE"})
+                "MCB_CATCH", "MCB_SAFEPUSH", "MCB_EDGEGUARD", "MCB_BOUND", "MCB_QUARRY", "MCB_UNDOPICK", "MCB_CLIMBH_SCOPE",
+                // reach (2026-12-08): stand on hoppers, finish cells started in passing, seal check after landing
+                "MCB_HOPPERFLOOR", "MCB_SWEEPBACK", "MCB_SEALGROUND"})
             assertNotNull(Sw.resolve(on, null, false), on + " should be on by default");
         for (String off : new String[] {"MCB_FASTUNDO", "MCB_ONMOVE", "MCB_TBRIDGE", "MCB_RIDE", "MCB_SLIDE", "MCB_EG_HOPE",
                 "MCB_ANYLAST", "MCB_RECYCLE", "MCB_ROPESEAL", "MCB_COLREUSE", "MCB_REACHDOWN",
-                "MCB_ROPEROOF", "MCB_FALLGUARD", "MCB_FUTILE", "MCB_STARVE"})
+                "MCB_ROPEROOF", "MCB_FALLGUARD", "MCB_FUTILE", "MCB_STARVE",
+                // reach (2026-12-08): AIMX cost a dev130 build in the capped depot; LOWCOL and HELPEARLY gave nothing
+                "MCB_AIMX", "MCB_LOWCOL", "MCB_HELPEARLY"})
             assertNull(Sw.resolve(off, null, false), off + " should be off by default");
         assertEquals("12", Sw.resolve("MCB_CLIMBH", null, false));
+        // reach (2026-12-08): free look on (the owner's answer of 12-07: allowed on 9b9t), pistons only after the end game
+        assertEquals("5", Sw.resolve("MCB_FREELOOK", null, false));
     }
 
     @Test void defaultsAreWellFormed() {
