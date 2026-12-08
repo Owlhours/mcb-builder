@@ -54,7 +54,7 @@ public final class Judge {
 
     /** (owner 2026-12-06, "accept dirt") Target cell i (layer y) is a grass block that the target's block above kills
      *  (StateInfo.killsGrass), and the world has dirt or grass there. */
-    static boolean grassAsDirt(Target t, int i, int y, int a, int w) {
+    public static boolean grassAsDirt(Target t, int i, int y, int a, int w) {
         if (GRASS < 0) { GRASS = StateInfo.block[StateInfo.defaultState("grass_block")]; DIRT = StateInfo.block[StateInfo.defaultState("dirt")]; }
         if (StateInfo.block[a] != GRASS || (StateInfo.block[w] != GRASS && StateInfo.block[w] != DIRT)) return false;
         if (y + 1 >= t.sy || StateInfo.killsGrass == null) return false;
