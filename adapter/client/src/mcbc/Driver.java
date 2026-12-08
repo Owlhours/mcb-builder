@@ -72,17 +72,12 @@ public final class Driver {
         if (f.forced != null) mc.hitResult = f.forced;
         boolean instant = false;
         if (f.attackEntity >= 0 && mc.level != null && mc.gameMode != null) {
-            // (survival3, MCB_FIGHT) the vanilla client's attack on an entity within the interaction range
+            // (MCB_FIGHT) the vanilla client's attack, on what the real crosshair is on: Minecraft.startAttack with the
+            // hit the game's own pick found this tick; dropped when that is not the entity the bot means
             net.minecraft.world.entity.Entity e = mc.level.getEntity(f.attackEntity);
-            double rr = mc.player.entityInteractionRange();
-            if (e != null && e.isAlive() && e.getBoundingBox().distanceToSqr(mc.player.getEyePosition()) <= rr * rr) {
-                // through Minecraft.startAttack with the entity as the crosshair's hit: gameMode.attack and the version's own
-                // swing (26.2 swing(hand); 26.3 swing(hand, animation, false) + punch), as the vanilla client does
-                var was = mc.hitResult;
-                mc.hitResult = new net.minecraft.world.phys.EntityHitResult(e);
+            if (e != null && e.isAlive() && mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult eh && eh.getEntity() == e)
                 acc.mcbc$startAttack();
-                mc.hitResult = was;
-            }
+            else j.client.attackMisses++;
         }
         if (f.attackClick) {
             // (too soon after the last break: the held attack begins it once the gap has passed)

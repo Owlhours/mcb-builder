@@ -150,7 +150,7 @@ public final class LocalClient implements mcb.game.Client {
     // (survival) hunger, time of day, sleep, eating: what MCB_EAT / MCB_SLEEP read (all synced to the client by vanilla)
     @Override public int food() { return player.getFoodData().getFoodLevel(); }
     // (survival3, MCB_FIGHT / MCB_REPAIR) what the client sees of hostile mobs; the attack is the vanilla client's own
-    // (MultiPlayerGameMode.attack + swing), only within the entity interaction range
+    // (MultiPlayerGameMode.attack + swing), only on the entity the game's own crosshair pick hits
     @Override public double[] hostiles(double r) {
         java.util.List<net.minecraft.world.entity.Entity> es = new java.util.ArrayList<>();
         for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r) es.add(e);
@@ -165,6 +165,11 @@ public final class LocalClient implements mcb.game.Client {
     }
     private int pendingAttack = -1;
     @Override public boolean attackEntity(int id) { pendingAttack = id; return true; }
+    /** (MCB_FIGHT) attack clicks Driver dropped because the crosshair was not on the entity. */
+    public long attackMisses;
+    @Override public int crosshairEntity() {
+        return mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult eh ? eh.getEntity().getId() : -1;
+    }
     @Override public float attackStrength() { return player.getAttackStrengthScale(0.5f); }
     @Override public int[] durability(int slot) {
         ItemStack st = slot == 40 ? player.getOffhandItem() : slot < 36 ? player.getInventory().getItem(slot)

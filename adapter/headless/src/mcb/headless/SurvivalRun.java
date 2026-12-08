@@ -443,7 +443,7 @@ public final class SurvivalRun {
         c.put("hut_nights", "" + st.hutNights);
         c.put("repairs", "" + Builder.repairs); c.put("bottles", "" + Builder.bottlesThrown);
         c.put("tills", "" + Builder.tills); c.put("night_retries", "" + Builder.nightRetries); c.put("harvested", "" + Builder.harvested); c.put("harvest_fails", "" + Builder.harvestFails);
-        c.put("fights", "" + Builder.fights); c.put("fight_ticks", "" + Builder.fightTicks); c.put("attacks", "" + Builder.attacksMade); c.put("fight_giveups", "" + Builder.fightGiveUps); c.put("level_cells", "" + Builder.levelCells); c.put("level_filled", "" + Builder.levelFilled); c.put("level_fails", "" + Builder.levelFails); c.put("level_deep", "" + Builder.levelDeep); c.put("level_loose", "" + Builder.levelLoose); c.put("level_own", "" + Builder.levelOwn); c.put("level_strands", "" + Builder.levelStrands);
+        c.put("fights", "" + Builder.fights); c.put("fight_ticks", "" + Builder.fightTicks); c.put("attacks", "" + Builder.attacksMade); c.put("fight_giveups", "" + Builder.fightGiveUps); c.put("attack_misses", "" + client.attackMisses); c.put("aim_turns", "" + Builder.aimTurns); c.put("level_cells", "" + Builder.levelCells); c.put("level_filled", "" + Builder.levelFilled); c.put("level_fails", "" + Builder.levelFails); c.put("level_deep", "" + Builder.levelDeep); c.put("level_loose", "" + Builder.levelLoose); c.put("level_own", "" + Builder.levelOwn); c.put("level_strands", "" + Builder.levelStrands);
         c.put("torches", "" + st.torches);
         c.put("flees", "" + st.flees); c.put("flee_ticks", "" + st.fleeTicks);
         c.put("rec_full", "" + st.recFull); c.put("rec_part", "" + st.recPart); c.put("rec_none", "" + st.recNone);

@@ -1,5 +1,8 @@
 package mcb.env;
 
+import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.core.component.DataComponents;
@@ -217,6 +220,9 @@ public final class BotClient implements mcb.game.Client {
     private int pendingAttack = -1;
     public long attacks;
     @Override public boolean attackEntity(int id) { pendingAttack = id; return true; }
+    /** (MCB_FIGHT) keep the crosshair's entity up to date (only while fighting: the entity pick costs a little). */
+    private boolean wantCrosshair;
+    @Override public void trackCrosshair(boolean on) { wantCrosshair = on; }
     @Override public float attackStrength() { return player.getAttackStrengthScale(0.5f); }
     @Override public int[] durability(int slot) {
         ItemStack st = slot == 40 ? player.getOffhandItem() : slot < 36 ? player.getInventory().getItem(slot) : player.getItemBySlot(new EquipmentSlot[] {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD}[slot - 36]);
@@ -224,9 +230,26 @@ public final class BotClient implements mcb.game.Client {
         return new int[] {st.getDamageValue(), st.getMaxDamage()};
     }
     /** The vanilla client's entity attack range check: the eye within entityInteractionRange of the box. */
-    private boolean attackInRange(net.minecraft.world.entity.Entity e) {
-        return e.getBoundingBox().distanceToSqr(player.getEyePosition()) <= player.entityInteractionRange() * player.entityInteractionRange();
+    /** (MCB_FIGHT) The entity under the crosshair, as the vanilla client's GameRenderer.pick finds it: the view ray from the
+     *  eye, out to the larger of the two interaction ranges, stopped by the first block it meets; the entity hit counts
+     *  only within the entity interaction range and in front of that block. null if none. */
+    private net.minecraft.world.entity.Entity pickEntity() {
+        double br = player.blockInteractionRange(), er = player.entityInteractionRange(), max = Math.max(br, er);
+        net.minecraft.world.phys.Vec3 eye = player.getEyePosition(1f), view = player.getViewVector(1f);
+        net.minecraft.world.phys.HitResult bh = player.pick(max, 1f, false);
+        double maxSq = bh.getType() != HitResult.Type.MISS ? bh.getLocation().distanceToSqr(eye) : max * max;
+        net.minecraft.world.phys.Vec3 end = eye.add(view.scale(max));
+        net.minecraft.world.phys.AABB box = player.getBoundingBox().expandTowards(view.scale(max)).inflate(1.0);
+        EntityHitResult eh = ProjectileUtil.getEntityHitResult(player, eye, end, box,
+            EntitySelector.CAN_BE_PICKED, maxSq);
+        if (eh == null || eh.getLocation().distanceToSqr(eye) > er * er) return null;
+        return eh.getEntity();
     }
+    @Override public int crosshairEntity() { var e = crosshairEntity0; return e == null ? -1 : e.getId(); }
+    /** The crosshair's entity as of the last tick's pick. */
+    private net.minecraft.world.entity.Entity crosshairEntity0;
+    /** (MCB_FIGHT) attack clicks dropped because the crosshair was not on the entity. */
+    public long attackMisses;
     @Override public void allowItemUse(boolean on) { itemUse = on; }
     /** (survival) A use click that hits no block uses the held item (Minecraft.startUseItem's item branch). */
     boolean itemUse;
@@ -381,12 +404,14 @@ public final class BotClient implements mcb.game.Client {
         wantSlot = -1;
         if (!screenOpen()) {
             hit = player.pick(player.blockInteractionRange(), 1.0f, false);
+            crosshairEntity0 = pendingAttack >= 0 || wantCrosshair ? pickEntity() : null;
             hitForced = forcedHit != null;
             if (forcedHit != null) { hit = forcedHit; forcedHit = null; }
             handleKeybinds();
             if (missTime > 0) missTime--;
         } else {
             hit = null;
+            crosshairEntity0 = null;
             missTime = 10000;
             handleScreen();
         }
@@ -418,7 +443,9 @@ public final class BotClient implements mcb.game.Client {
         if (pendingAttack >= 0) {
             net.minecraft.world.entity.Entity e = env.level.getEntity(pendingAttack);
             pendingAttack = -1;
-            if (e != null && e.isAlive() && attackInRange(e) && !isDestroying) {
+            // (MCB_FIGHT) the vanilla client attacks what its crosshair is on: only when this tick's pick hits that entity
+            if (e != null && e != crosshairEntity0) attackMisses++;
+            if (e != null && e.isAlive() && e == crosshairEntity0 && !isDestroying) {
                 env.noteAction();
                 net.handleAttack(new ServerboundAttackPacket(e.getId()));
                 ClientProtocol.attackSwing(net);

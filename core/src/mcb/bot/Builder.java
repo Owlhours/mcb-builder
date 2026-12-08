@@ -1859,8 +1859,61 @@ public final class Builder extends Supplies {
         return true;
     }
 
+    /** MCB_FIGHT_TURN: the most the view turns in one tick while fighting (degrees of yaw; pitch 0.6 of it), default 25:
+     *  a turn toward a mob takes a few ticks, as with a mouse, instead of a snap. */
+    static final double FIGHT_TURN = Sw.envDouble("MCB_FIGHT_TURN", 25);
+    /** MCB_FIGHT_JITTER: an attack waits a random 0..n ticks after the cooldown is full (default 3). */
+    static final int FIGHT_JITTER = Math.max(0, Sw.envInt("MCB_FIGHT_JITTER", 3));
+    /** The entity interaction range the crosshair must reach the mob within (the vanilla 3.0, less a margin). */
+    static final double FIGHT_REACH = 2.95;
+    /** Aim and timing variation; seeded, so a run repeats exactly (MCB_SURV_DET). */
+    private final java.util.Random fightRng = new java.util.Random(0x6d63622d66L);
+    private int aimId = -1, attackWait = -1;
+    private double aimDx, aimDz, aimFy;
+    public static long aimTurns;
+
+    /** One tick's turn of the view toward (tx, ty, tz): a share of the remaining angle (55-75 %), at most FIGHT_TURN
+     *  degrees of yaw (varied +-20 %) and 0.6 of that in pitch, plus a little noise; small rests are closed at once. */
+    void turnToward(double tx, double ty, double tz) {
+        mcb.game.Vec3 e = c.eye();
+        double dx = tx - e.x, dy = ty - e.y, dz = tz - e.z, h = Math.sqrt(dx * dx + dz * dz);
+        float wantYaw = h < 1e-6 ? c.yaw() : yawTo(dx, dz), wantPitch = (float) -Math.toDegrees(Math.atan2(dy, h));
+        double ry = wrapDeg(wantYaw - c.yaw()), rp = wantPitch - c.pitch();
+        double share = 0.55 + fightRng.nextDouble() * 0.2, maxY = FIGHT_TURN * (0.8 + fightRng.nextDouble() * 0.4), maxP = maxY * 0.6;
+        double sy = Math.abs(ry) < 1.5 ? ry : Math.max(-maxY, Math.min(maxY, ry * share));
+        double sp = Math.abs(rp) < 1.5 ? rp : Math.max(-maxP, Math.min(maxP, rp * share));
+        if (Math.abs(ry) >= 1.5) sy += (fightRng.nextDouble() - 0.5) * 0.6;
+        if (Math.abs(rp) >= 1.5) sp += (fightRng.nextDouble() - 0.5) * 0.4;
+        if (sy != 0 || sp != 0) aimTurns++;
+        c.look((float) (c.yaw() + sy), (float) Math.max(-90, Math.min(90, c.pitch() + sp)));
+    }
+    static double wrapDeg(double a) { a %= 360; if (a >= 180) a -= 360; if (a < -180) a += 360; return a; }
+    /** The view direction (vanilla Entity.calculateViewVector) as of the last look. */
+    double[] viewDir() {
+        double yr = Math.toRadians(c.yaw()), pr = Math.toRadians(c.pitch());
+        return new double[] { -Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr) };
+    }
+    /** Distance along the view ray from the eye to the box (x0..x1, y0..y1, z0..z1), -1 if the ray misses it (slab test). */
+    double viewHit(mcb.game.Vec3 e, double x0, double y0, double z0, double x1, double y1, double z1) {
+        double[] v = viewDir(), o = {e.x, e.y, e.z}, lo = {x0, y0, z0}, hi = {x1, y1, z1};
+        double tmin = 0, tmax = 1e9;
+        for (int a = 0; a < 3; a++) {
+            if (Math.abs(v[a]) < 1e-12) { if (o[a] < lo[a] || o[a] > hi[a]) return -1; continue; }
+            double t1 = (lo[a] - o[a]) / v[a], t2 = (hi[a] - o[a]) / v[a];
+            tmin = Math.max(tmin, Math.min(t1, t2)); tmax = Math.min(tmax, Math.max(t1, t2));
+            if (tmin > tmax) return -1;
+        }
+        return tmin;
+    }
+    /** No block in the view ray's first t blocks. */
+    boolean clearAlongView(mcb.game.Vec3 e, double t) {
+        double[] v = viewDir();
+        return clearTo(e, e.x + v[0] * t, e.y + v[1] * t, e.z + v[2] * t);
+    }
+
     void fight() {
         inFight = true;
+        c.trackCrosshair(true);
         fights++;
         long t0 = ticks;
         int idle = 0;
@@ -1882,15 +1935,31 @@ public final class Builder extends Supplies {
                     if (d < bd) { bd = d; best = k; }
                 }
                 if (best < 0) break;
-                double tx = hs[best + 2], ty = hs[best + 3] + hs[best + 6] * 0.6, tz = hs[best + 4];
-                lookAt(tx, ty, tz);
+                if ((int) hs[best] != aimId) {   // a new target: a new point to aim at, somewhere on its upper body
+                    aimId = (int) hs[best];
+                    aimDx = (fightRng.nextDouble() - 0.5) * 0.3; aimDz = (fightRng.nextDouble() - 0.5) * 0.3;
+                    aimFy = 0.55 + fightRng.nextDouble() * 0.25;
+                    attackWait = -1;
+                }
+                double hw = hs[best + 5] / 2;
+                double tx = hs[best + 2] + aimDx * hs[best + 5], ty = hs[best + 3] + hs[best + 6] * aimFy, tz = hs[best + 4] + aimDz * hs[best + 5];
+                turnToward(tx, ty, tz);
                 double d = mobDist(hs, best, e);
-                if (d <= 2.95 && c.attackStrength() >= 0.95) {
-                    if (heldItem() != swordItem) hold(swordItem, false);
-                    c.attackEntity((int) hs[best]);
-                    attacksMade++;
-                    idle = 0;
-                } else if (++idle > 60) {   // (it does not come closer): leave it alone for a while
+                // attack only when the crosshair (the view ray after this turn) is on the mob within reach, nothing in front;
+                // the client checks it again with the game's own pick and drops the click otherwise
+                double t = viewHit(e, hs[best + 2] - hw, hs[best + 3], hs[best + 4] - hw, hs[best + 2] + hw, hs[best + 3] + hs[best + 6], hs[best + 4] + hw);
+                boolean onIt = t >= 0 && t <= FIGHT_REACH && clearAlongView(e, t);
+                if (d <= 2.95 && onIt && c.attackStrength() >= 0.95) {
+                    // human-like timing: a few ticks' random wait after the cooldown is full, new for each swing
+                    if (attackWait < 0) attackWait = fightRng.nextInt(FIGHT_JITTER + 1);
+                    if (attackWait-- == 0) {
+                        if (heldItem() != swordItem) hold(swordItem, false);
+                        c.attackEntity((int) hs[best]);
+                        attacksMade++;
+                        attackWait = -1;
+                        idle = 0;
+                    }
+                } else if (++idle > 60) {   // (only an attack resets it: a mob the crosshair never gets onto is given up too)   // (it does not come closer): leave it alone for a while
                     long[] v = fightIgnore.computeIfAbsent((int) hs[best], q -> new long[] {0, FIGHT_IGNORE / 2});
                     v[1] = Math.min(v[1] * 2, 48000); v[0] = ticks + v[1];
                     fightGiveUps++;
@@ -1900,6 +1969,8 @@ public final class Builder extends Supplies {
             }
         } finally {
             c.releaseKeys();
+            c.trackCrosshair(false);
+            aimId = -1; attackWait = -1;
             inFight = false;
             lastFightTicks = ticks - t0;
             fightTicks += ticks - t0;
