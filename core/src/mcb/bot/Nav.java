@@ -1556,6 +1556,42 @@ public final class Nav {
 
     /** GAP: nothing in the cell that would stop, catch, slow or hurt a player flying through it. */
     private boolean clear(int x, int y, int z) {
+        if (PFCL) return clearPfc(x, y, z);
+        return clearOld(x, y, z);
+    }
+    /** MCBX_PFCLEAR: clear with the grid bounds tested once and the scaffold memo read by index (not g.in twice and
+     *  memoCell). Same reads in the same order, same memo writes; =check compares with clear worked out without the
+     *  memo. */
+    static final boolean PFCL = PerfSw.PFCLEAR != PerfSw.OFF, PFCL_CHECK = PerfSw.PFCLEAR == PerfSw.CHECK;
+    private boolean clearPfc(int x, int y, int z) {
+        int dx = x - gx0, dy = y - gy0, dz = z - gz0;
+        boolean in = (dx | dy | dz) >= 0 && dx < gnx && dy < gny && dz < gnz;
+        boolean r;
+        if (!in && y >= gy0) r = g.get(x, y, z) == 0;
+        else {
+            int s = g.get(x, y, z);
+            r = StateInfo.walkThrough[s] && !StateInfo.scaffolding[s] && !StateInfo.climbable[s] && !StateInfo.cobweb[s] && !StateInfo.fluid[s]
+                && !StateInfo.hazard[s] && StateInfo.doorEdges[s] == 0 && !StateInfo.closedGate[s] && StateInfo.rung[s] == 0;
+            if (r && in) r = !(footOn ? scafMemo(memoAt((dy * gnz + dz) * gnx + dx), x, y, z) : isScaffold0(x, y, z));
+        }
+        if (PFCL_CHECK) clearCheck(x, y, z, r);
+        return r;
+    }
+    /** isScaffold's memo for a memo cell i (>= 0) */
+    private boolean scafMemo(int i, int x, int y, int z) {
+        int v = foot[i];
+        if ((v & K_SCAF) == 0) { v |= K_SCAF | (isScaffold0(x, y, z) ? F_SCAF : 0); foot[i] = v; }
+        return (v & F_SCAF) != 0;
+    }
+    private void clearCheck(int x, int y, int z, boolean r) {
+        boolean o;
+        if (!g.in(x, y, z) && y >= g.y0) o = g.get(x, y, z) == 0;
+        else { int s = g.get(x, y, z);
+            o = StateInfo.walkThrough[s] && !StateInfo.scaffolding[s] && !StateInfo.climbable[s] && !StateInfo.cobweb[s] && !StateInfo.fluid[s]
+                && !StateInfo.hazard[s] && StateInfo.doorEdges[s] == 0 && !StateInfo.closedGate[s] && StateInfo.rung[s] == 0 && !(g.in(x, y, z) && isScaffold0(x, y, z)); }
+        if (o != r) throw new IllegalStateException("MCBX_PFCLEAR=check: clear " + x + "," + y + "," + z);
+    }
+    private boolean clearOld(int x, int y, int z) {
         if (!g.in(x, y, z) && y >= g.y0) return g.get(x, y, z) == 0;
         int s = g.get(x, y, z);
         return StateInfo.walkThrough[s] && !StateInfo.scaffolding[s] && !StateInfo.climbable[s] && !StateInfo.cobweb[s] && !StateInfo.fluid[s]

@@ -43,6 +43,8 @@ final class PerfSw {
     static final int PFUNK = mode("MCBX_PFUNK");
     /** MCBX_PFOCACHE: Grid's outside cache in one array (see Grid.OC2). */
     static final int PFOCACHE = mode("MCBX_PFOCACHE");
+    /** MCBX_PFCLEAR: Nav.clear by index (see Nav.PFCL). */
+    static final int PFCLEAR = mode("MCBX_PFCLEAR");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */
