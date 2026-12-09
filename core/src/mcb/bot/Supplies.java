@@ -1189,7 +1189,7 @@ abstract class Supplies extends Scaffolds {
                 // (FLOOD_SEAL) standing in water it cannot climb out of: drain it, then once more
                 if (!ok && FLOOD_SEAL && unstrand()) { ok = search(ax, ay, az, 200000) && travel(); }
                 // (survmid) MCB_PITESCAPE: shut in below the site's floor: climb out on a pillar first, then the way again
-                if (!ok && PIT_ESCAPE && !depot && pitEscape(ax, ay, az)) { ok = search(ax, ay, az, 200000) && travel(); }
+                if (!ok && PIT_ESCAPE && !depot && pitEscape(ax, ay, az)) continue;   // (out of the pit: this container's whole way once more)
                 // (survmid) MCB_SUPPLYFIX: the stand registered for this container cannot be reached (the hut burned,
                 // the way is blocked, the floor in front of the chest is gone): another stand in reach of it, waiting
                 // and trying again; a container that is gone is dropped from the list (its items are drops now)

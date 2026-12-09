@@ -1930,51 +1930,60 @@ abstract class Moves extends BuildState {
         int y00 = cy();
         if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape", cx(), cy(), cz(), "below the floor at " + rel(cx(), cy(), cz()) + ", goal " + rel(gx, gy, gz));
         String old = enter("climb");
+        String why = "";
         try {
             for (int step = 0; step < PIT_ESCAPE_MAX; step++) {
                 int x = cx(), y = cy(), z = cz();
-                if (y >= g.oy - 1 && search(gx, gy, gz, 200000)) {
-                    pitEscapes++;
-                    if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape_end", x, y, z, "out after " + step + " blocks, " + (y - y00) + " up");
-                    return true;
+                // out: a route, or at floor level and no longer shut in (the caller's full search, with its last-resort
+                // break-through, takes it from here)
+                if (y >= g.oy - 1) {
+                    boolean route = search(gx, gy, gz, 200000);
+                    if (route || (y >= g.oy && !enclosed())) {
+                        pitEscapes++;
+                        if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape_end", x, y, z, "out after " + step + " blocks, " + (y - y00) + " up" + (route ? "" : ", no route yet"));
+                        return true;
+                    }
                 }
                 // (no loose block left: a scaffolding block goes under the feet instead)
                 boolean useTower = count(scaffoldItem) == 0 && count(towerItem) > 0;
-                if (count(scaffoldItem) == 0 && !useTower) break;
+                if (count(scaffoldItem) == 0 && !useTower) { why = "no blocks"; break; }
                 // the cell the pillar's block goes into: never a cell of the build
-                if (g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0) break;
+                if (g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0) { why = "pillar cell is a build cell"; break; }
                 // head room for the jump: y+2 clear (falling blocks: broken as they land)
                 boolean clear = false;
                 for (int k = 0; k < 8 && !clear; k++) {
                     int w = g.get(x, y + 2, z);
                     if (w == 0 || StateInfo.walkThrough[w] && !StateInfo.water[w] && !StateInfo.hazard[w]) { clear = true; break; }
-                    if (StateInfo.hazard[w] || StateInfo.water[w] || StateInfo.hazard[g.get(x, y + 3, z)]) break;
+                    if (StateInfo.hazard[w] || StateInfo.water[w] || StateInfo.hazard[g.get(x, y + 3, z)]) { why = "hazard/water over the head"; break; }
                     // a finished cell of the build over the pit (the bot laid the floor over itself): borrowed, put back later
                     // (brokenOut + deferred, as the last-resort searches do); never a container
                     int hi = g.in(x, y + 2, z) ? g.idx(x, y + 2, z) : -1;
-                    if (hi >= 0 && g.tgt[hi] != 0 && (StateInfo.chest[w] || StateInfo.interactive[w])) break;
+                    if (hi >= 0 && g.tgt[hi] != 0 && (StateInfo.chest[w] || StateInfo.interactive[w])) { why = "container over the head"; break; }
                     settle();
                     var e = c.eye();
                     double ax = x + 0.5, ay = y + 2.0, az = z + 0.5;
                     if (findBreak(x, y + 2, z, e.x, e.y, e.z, click)) { ax = click.ax; ay = click.ay; az = click.az; }
                     pitAllow = new int[] {x, y + 2, z};
-                    boolean broke;
-                    try { broke = breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, breakTicks(w) + 40)); } finally { pitAllow = null; }
-                    if (!broke) { if (verbose) log("pit escape: break refused at " + rel(x, y + 2, z) + " " + StateInfo.name(w) + " natural=" + naturalGround(w) + " mayBreak=" + mayBreak(x, y + 2, z)); break; }
+                    boolean broke; String diag = "";
+                    try {
+                        if (verbose) diag = " mayBreak=" + mayBreak(x, y + 2, z) + " dangerous=" + dangerousBreak(x, y + 2, z) + " noFooting=" + noFootingUnder(x, y + 2, z) + " ticks=" + breakTicks(w) + " inGrid=" + g.in(x, y + 2, z);
+                        broke = breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, breakTicks(w) + 40));
+                    } finally { pitAllow = null; }
+                    if (!broke) { why = "break failed: " + StateInfo.name(w) + " natural=" + naturalGround(w) + diag + " now=" + StateInfo.name(g.get(x, y + 2, z)); break; }
                     if (hi >= 0 && g.tgt[hi] != 0) { deferred.add(hi); brokenOut.add(hi); pitBorrowed++; }
                     for (int q = 0; q < 12; q++) tick();   // (sand or gravel above comes down now)
                 }
-                if (!clear) break;
+                if (!clear) { if (why.isEmpty()) why = "head not cleared"; break; }
                 int si = scaffoldItem; boolean up;
                 if (useTower) scaffoldItem = towerItem;
                 try { up = pillar(x, y, z); } finally { scaffoldItem = si; }
-                if (!up) break;
+                if (!up) { why = "pillar failed" + (useTower ? " (scaffolding)" : ""); break; }
                 pitEscapeSteps++;
             }
         } finally { activity = old; }
         pitEscapeFails++;
-        if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape_end", cx(), cy(), cz(), "failed at " + rel(cx(), cy(), cz()));
-        if (verbose) log("pit escape failed at " + rel(cx(), cy(), cz()) + " head=" + StateInfo.name(g.get(cx(), cy() + 2, cz())));
+        if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape_end", cx(), cy(), cz(), "failed at " + rel(cx(), cy(), cz()) + ": " + why);
+        if (verbose) log("pit escape failed at " + rel(cx(), cy(), cz()) + " (" + (cy() - y00) + " up): " + why + "; head=" + StateInfo.name(g.get(cx(), cy() + 2, cz())));
         return false;
     }
 }
