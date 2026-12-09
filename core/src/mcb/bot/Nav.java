@@ -1057,6 +1057,57 @@ public final class Nav {
         return landingOld(x, ty, z);
     }
 
+    // ------------------------------------------------------------------ (MCBX_STAT diagnostics) open-air flood
+    private long[] dfMark; private int[] dfQ;
+    /** At the switch to "every place once": from the open entries that are open-air cells (air, air below, neither the
+     *  cell nor the one above in the scaffold set), the closure over PILLAR (always) and BRIDGE (only when no tower
+     *  move can exist) with the conditions under which expand surely makes those moves; its size is a lower bound on
+     *  the cells the search will expand before it could run dry (design: /work/designs/planner3-budget.md). Counted only. */
+    private void diagFlood(CellRule scaffoldOk, int maxExpand, int start) {
+        if (scaffoldOk == null || snowOn || mine != null || !blockedEdges.isEmpty()) { NavDiag.floodSkip++; return; }
+        boolean towers = NavDiag.towersPossible;   // (BuildState.towerOk is false everywhere unless haveTower && !towersOff && !noScaffoldNav)
+        int n = g.cur.length;
+        if (dfMark == null || dfMark.length < (n + 63) >>> 6) { dfMark = new long[(n + 63) >>> 6]; dfQ = new int[1024]; }
+        java.util.Arrays.fill(dfMark, 0);
+        int qh = 0, qt = 0, visits = 0;
+        int open = heap.size();
+        for (int k = 0; k < open; k++) {
+            int c = (int) heap.peekAt(k);
+            if (c != start && openAir(c)) { if (qt == dfQ.length) dfQ = java.util.Arrays.copyOf(dfQ, qt * 2); if (dfMarkSet(c)) dfQ[qt++] = c; }
+        }
+        int seeds = qt;
+        long t0 = System.nanoTime();
+        char[] cur = g.cur;
+        while (qh < qt && qt <= maxExpand + 1) {
+            int u = dfQ[qh++]; visits++;
+            if (!openAir(u)) continue;
+            int ry = u / gnxz, r = u - ry * gnxz, rz = r / gnx, x = gx0 + (r - rz * gnx), y = gy0 + ry, z = gz0 + rz;
+            // PILLAR up: own cell air (open-air), the cell above walk-through, head room two up, rule at the own cell
+            if (ry + 1 < gny && StateInfo.walkThrough[cur[u + gnxz]] && StateInfo.walkThrough[g.get(x, y + 2, z)] && scaffoldOk.ok(x, y, z)) {
+                int v = u + gnxz; if (dfMarkSet(v)) { if (qt == dfQ.length) dfQ = java.util.Arrays.copyOf(dfQ, qt * 2); dfQ[qt++] = v; }
+            }
+            if (towers) continue;
+            if (ry + 1 >= gny || cur[u + gnxz] != 0) continue;   // (doorway reads the own head cell)
+            for (int d = 0; d < 4; d++) {
+                int nx = x + DX[d], nz = z + DZ[d];
+                if (nx < gx0 || nx >= gx0 + gnx || nz < gz0 || nz >= gz0 + gnz || ry < 2) continue;
+                int v = u + DI[d] + DZ[d] * gnx;
+                if (cur[v] != 0 || cur[v + gnxz] != 0 || cur[v - gnxz] != 0 || cur[v - 2 * gnxz] != 0) continue;
+                if (scaffold.contains(v) || scaffold.contains(v + gnxz)) continue;
+                if (!scaffoldOk.ok(nx, y - 1, nz)) continue;
+                if (dfMarkSet(v)) { if (qt == dfQ.length) dfQ = java.util.Arrays.copyOf(dfQ, qt * 2); dfQ[qt++] = v; }
+            }
+        }
+        NavDiag.flood(seeds, qt, visits, maxExpand, towers, System.nanoTime() - t0);
+    }
+    private boolean dfMarkSet(int c) { long b = 1L << c; int w = c >>> 6; if ((dfMark[w] & b) != 0) return false; dfMark[w] |= b; return true; }
+    /** air, air below (inside the grid), neither it nor the cell above in the scaffold set: entered only by PILLAR,
+     *  BRIDGE, TOWER, WING or STILT (every other move needs a floor, a ladder, water or a block to take down) */
+    private boolean openAir(int c) {
+        if (c < gnxz || g.cur[c] != 0 || g.cur[c - gnxz] != 0) return false;
+        return !scaffold.contains(c) && !(c + gnxz < g.cur.length && scaffold.contains(c + gnxz));
+    }
+
     // ------------------------------------------------------------------ MCBX_PFUNK
     /** MCBX_PFUNK: a question whose caller takes "out of budget" like "found" (unknownOk: Moves.wayOut's second question
      *  without breaking: it reads only found || !exhausted) stops as out of budget as soon as it can no longer run dry.
@@ -1262,7 +1313,7 @@ public final class Nav {
             if (++expanded > maxExpand) { if (kept != null) { push((int) (top >>> 32), i); spent = true; } break; }
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
-            if (NavDiag.ON && NavDiag.watch != null) NavDiag.seen(i, expanded, once, heap.size(), maxExpand);
+            if (NavDiag.ON && NavDiag.watch != null) { NavDiag.seen(i, expanded, once, heap.size(), maxExpand); if (expanded == onceAfter) diagFlood(scaffoldOk, maxExpand, start); }
             if (UNK && unknownOk && once && kept == null && expanded + heap.size() > maxExpand && unkStop()) break;
             expand(i, x, y, z, c, start, wingOn, stiltOn, scaffoldOk);
         }

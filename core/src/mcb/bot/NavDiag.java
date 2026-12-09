@@ -48,6 +48,8 @@ final class NavDiag {
             else if (k == 0) q2HitFound++;
             else q2HitDry++;
         }
+        if (floodLastOver >= 0) { floodOutcome[floodLastOver][k]++; if (floodLastOver == 1 && k == 2) floodOverBudgetExp += expanded; }
+        floodLastOver = -1;
         if (boundFirst >= 0) { boundN[k]++; boundSaved[k] += expanded - boundFirst; }
         boundExp[k] += expanded;
         watch = null; watchFirst = -1; boundFirst = -1;
@@ -64,12 +66,27 @@ final class NavDiag {
     }
     static int q2Exp;   // cells expanded by q2 in the last wayOut (0: no q2)
 
+    // --- open-air flood at the once switch (q2): is its size alone > budget?
+    static boolean towersPossible = true;
+    static long floodN, floodSkip, floodTowers, floodOver, floodSeeds, floodCells, floodVisits, floodNs;
+    static int floodLastOver = -1;
+    static void flood(int seeds, int cells, int visits, int max, boolean towers, long ns) {
+        floodN++; if (towers) floodTowers++; floodSeeds += seeds; floodCells += cells; floodVisits += visits; floodNs += ns;
+        floodLastOver = cells > max ? 1 : 0; if (cells > max) floodOver++;
+    }
+    /** outcome of q2 by flood verdict: [over?][found, dry, budget]; dry with over = the bound is WRONG */
+    static final long[][] floodOutcome = new long[2][3];
+    static long floodOverBudgetExp;
+
     static String report() {
         StringBuilder sb = new StringBuilder();
         sb.append(" | q2 unwatched f/d/b=").append(java.util.Arrays.toString(q2[0])).append(" watched f/d/b=").append(java.util.Arrays.toString(q2[1]))
           .append(" hit: budget=").append(q2HitBudget).append(" found=").append(q2HitFound).append(" DRY=").append(q2HitDry)
           .append(" hitIdxSum=").append(q2HitIdxSum).append(" afterHitExp(budget)=").append(q2AfterHitExp).append(" budgetExp=").append(q2BudgetExp)
           .append(" | bound n f/d/b=").append(java.util.Arrays.toString(boundN)).append(" saved=").append(java.util.Arrays.toString(boundSaved)).append(" of exp=").append(java.util.Arrays.toString(boundExp))
+          .append(" | flood n=").append(floodN).append(" skip=").append(floodSkip).append(" towers=").append(floodTowers).append(" over=").append(floodOver)
+          .append(" seeds=").append(floodSeeds).append(" cells=").append(floodCells).append(" visits=").append(floodVisits).append(" ms=").append(floodNs / 1_000_000)
+          .append(" outcome[notover|over][f,d,b]=").append(java.util.Arrays.deepToString(floodOutcome)).append(" overBudgetExp=").append(floodOverBudgetExp)
           .append(" | seal asks=").append(sealAsks).append(" repeats=").append(sealRepeats).append(" exp=").append(sealExp).append(" repeatExp=").append(sealRepeatExp)
           .append(" | callers n/ms/exp/found/dry/budget:");
         byCaller.entrySet().stream().sorted((x, y) -> Long.compare(y.getValue().ns, x.getValue().ns)).limit(30).forEach(e -> {

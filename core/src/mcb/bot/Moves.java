@@ -128,7 +128,7 @@ abstract class Moves extends BuildState {
             }
         }
         boolean plainOk = ok;
-        if (NavDiag.ON) { NavDiag.q2Exp = 0; NavDiag.watch = !ok && exitValid && witnessUsable && !exitNodes.isEmpty() ? exitNodes : NavDiag.EMPTY; NavDiag.watchFirst = -1; }
+        if (NavDiag.ON) { NavDiag.q2Exp = 0; NavDiag.watch = !ok && exitValid && witnessUsable && !exitNodes.isEmpty() ? exitNodes : NavDiag.EMPTY; NavDiag.watchFirst = -1; NavDiag.towersPossible = haveTower && !towersOff && !noScaffoldNav; }
         if (!ok) { trapSearches++; nav.effort = 4; long wq1 = PerfSw.STAT_ON ? System.nanoTime() : 0; long s0 = nav.searches; long unkSnap = Nav.UNK_CHECK ? unkSnapshot() : 0; nav.unknownOk = !breaking; try { ok = breaking ? nav.ask(x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; nav.unknownOk = false; }
             if (Nav.UNK_CHECK && unkSnap != unkSnapshot()) throw new IllegalStateException("MCBX_PFUNK=check: wayOut's second question changed the remembered ways / edges / scaffold set"); certainNo = !ok && nav.exhausted;
             if (PerfSw.STAT_ON) { PerfSw.wayQ(1, ok, nav.exhausted, System.nanoTime() - wq1, nav.expanded); if (nav.searches - s0 > 1) PerfSw.wq2again++; if (!ok && nav.exhausted && nav.expanded <= nav.lastBudget / 4) PerfSw.wq2small++; }

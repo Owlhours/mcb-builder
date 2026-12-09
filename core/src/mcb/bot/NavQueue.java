@@ -37,6 +37,8 @@ final class NavQueue {
     private NavQueue(boolean quad, boolean pf) { this.quad = quad; this.pf = pf; shadow = null; }
 
     int size() { return hasFront ? size + 1 : size; }
+    /** (diagnostics) the k-th open entry, in no order, without changing anything */
+    long peekAt(int k) { return hasFront ? (k == 0 ? front : heap[k - 1]) : heap[k]; }
 
     void clear() { size = 0; hasFront = false; if (shadow != null) shadow.clear(); }
 
