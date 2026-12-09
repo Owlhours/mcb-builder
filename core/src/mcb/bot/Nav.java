@@ -427,7 +427,7 @@ public final class Nav {
         int[] keys, cells;            // sorted: states (cell << 1 | class), their cells
         int[] reads; char[] vals;     // cells read, and what they held
         int[] scaf; boolean[] scafIn; // scaffold-set questions, and the answers
-        int maxFall16, start, startH, count; boolean hangFloor, gapNow, startSpecial;
+        int maxFall16, start, startH, count, lastBad = -1; boolean hangFloor, gapNow, startSpecial;
         long used;
         boolean hasState(int k) { return java.util.Arrays.binarySearch(keys, k) >= 0; }
         boolean hasCell(int c) { return java.util.Arrays.binarySearch(cells, c) >= 0; }
@@ -557,9 +557,11 @@ public final class Nav {
                 else for (int c : p.cells) if (stopAt.contains(c)) { meet = true; break; }
                 if (meet) continue;
             }
-            boolean same = true;
             char[] cur = g.cur;
-            for (int k = 0; k < p.reads.length && same; k++) same = cur[p.reads[k]] == p.vals[k];
+            // (the cell that differed last time is looked at first: it mostly still does)
+            if (p.lastBad >= 0 && cur[p.reads[p.lastBad]] != p.vals[p.lastBad]) { dryStale++; continue; }
+            boolean same = true;
+            for (int k = 0; k < p.reads.length && same; k++) if (cur[p.reads[k]] != p.vals[k]) { same = false; p.lastBad = k; }
             for (int k = 0; k < p.scaf.length && same; k++) same = scaffold.contains(p.scaf[k]) == p.scafIn[k];
             if (!same) { dryStale++; continue; }   // (kept: a cell changed in thought may be put back)
             p.used = ++dryClock;
