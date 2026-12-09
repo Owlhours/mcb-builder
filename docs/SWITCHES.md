@@ -14,7 +14,7 @@ rejected is removed together with its code.
 
 ## Switches under test (baked-in default)
 
-The 13 entries of `Sw.DEFAULTS`. Turn one off with `MCB_<X>=off`, all of them with `MCB_STOCK=1`.
+The 13 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only ones follow). Turn one off with `MCB_<X>=off`, all of them with `MCB_STOCK=1`.
 
 | switch | default | what it does |
 |---|---|---|
@@ -31,6 +31,31 @@ The 13 entries of `Sw.DEFAULTS`. Turn one off with `MCB_<X>=off`, all of them wi
 | `MCB_HUTNIGHT` | 1 | At nightfall into the supply hut, the doorway walled off from inside with two temporary blocks, the night waited out; in the morning the blocks come down and work goes on. |
 | `MCB_RECOVER` | 1 | Survival env: full item recovery after a death (off = walk back and pick up); items floating in water count as lying. |
 | `MCB_RECOVER_WAIT` | 1 | With `MCB_RECOVER`: before going back, wait in the hut while hostile mobs are near the death spot (as long as the despawn timer allows). |
+
+### In a survival world only (default3, 2026-12-08)
+
+Baked-in defaults that apply only once the survival env has declared a survival world (`Sw.survivalWorld()`, at the
+start of the survival boot); elsewhere (depot, capped, client env, the singleplayer and client mods) each is off unless
+set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENIGHT` (owner 12-08). Listed in
+`Sw.SURVIVAL_ONLY`.
+
+| switch | default | what it does |
+|---|---|---|
+| `MCB_STRAYBOX` | 1 | Only blocks inside the build box can become strays (reconcile). |
+| `MCB_LAVAGUARD` | 1 | Lava is an obstacle with a one-cell margin: no stand with lava beside the feet, the head or the floor. |
+| `MCB_SNOWGUARD` | 1 | Powder snow is an obstacle (not walked into, not stood in). |
+| `MCB_SWIM` | 1 | Water is swum through at its surface. |
+| `MCB_FLOODSEAL` | 1 | Water-bearing neighbours are sealed with a loose block before a break opens them; ice is broken with silk touch; water in a target cell is placed into. |
+| `MCB_SNOWDIG` | last | Powder snow in the way is dug out with the shovel (route steps); `last` = snow steps only in a second search after one without them found no way. |
+| `MCB_CELLCLEAR` | 1 | A target cell held by another block breakable by hand in reasonable time is cleared and then placed, instead of skipped. |
+| `MCB_CLEARSTOCK` | 1 | A trip to the containers before clearing the box, so the clearing has temporary blocks at hand to climb back out. |
+| `MCB_SURV_SLACK` | 3%,1 | Survival env kit: extra material of each kind; `<p>%[,<min>]` = max(min, ceil(n * p / 100)), anything else set = n + max(4, n/20) (the round-1 formula), off = the exact bill. |
+| `MCB_FIGHT` | 1 | At safe points (each tick of a walk, before a break, before each cell, at route searches) a hostile melee mob within `MCB_FIGHT_R` is fought with the kit sword: the view turns toward it over a few ticks (`MCB_FIGHT_TURN`), and the attack goes only when the crosshair's own pick hits the mob within reach and the cooldown is full, after 0..`MCB_FIGHT_JITTER` ticks. Needs a sword (the survival kit; the client mod hands none). |
+| `MCB_EAT_HP` | 18 | With `MCB_EAT`: eat (food under 20) whenever health is under this (14 when off). |
+| `MCB_TILL` | 1 | Farmland cells: dirt is placed, then tilled with the kit hoe. |
+| `MCB_HARVEST` | 1 | Out of stock of a natural block the build needs (dirt, grass, sand, ...): it is dug from the ground round the site, clear of the build and the containers, with the silk-touch tool. |
+| `MCB_GRASSDIRT` | 1 | The bot treats grass under a block that kills grass as satisfied by dirt, as the judge does (owner 12-06). |
+| `MCB_LEVEL` | 4 | Before building, the dips under the footprint up to this deep are filled with the loose block (cut first); see `MCB_LEVEL_MAX`, `_KEEP`, `_CARRY`. |
 
 ## Switches under test (off by default)
 
@@ -92,26 +117,33 @@ Values the planner reads at class load; each default is the value the code runs 
 
 ## Survival
 
-Behaviours that act only with what the survival env (or the client mod) hands the planner; off by default.
+Behaviours that act only with what the survival env (or the client mod) hands the planner; off by default (those on by
+default in a survival world are in the table above).
 
 | switch | default | what it does |
 |---|---|---|
-| `MCB_STRAYBOX` | off | Only blocks inside the build box can become strays (reconcile). |
-| `MCB_LAVAGUARD` | off | Lava is an obstacle with a one-cell margin: no stand with lava beside the feet, the head or the floor. |
-| `MCB_SNOWGUARD` | off | Powder snow is an obstacle (not walked into, not stood in). |
-| `MCB_SWIM` | off | Water is swum through at its surface. |
 | `MCB_SWIMUP` | off | With swimming: also exits onto a bank one block up (the jump out of water falls short in 26.2). |
-| `MCB_FLOODSEAL` | off | Water-bearing neighbours are sealed with a loose block before a break opens them; ice is broken with silk touch; water in a target cell is placed into. |
 | `MCB_FLOODGUARD` | off | Survival harness box clearing: a cell the target leaves empty, with water beside or above it, is not opened. |
-| `MCB_SNOWDIG` | off | Powder snow in the way is dug out with the shovel (route steps); `last` = snow steps only in a second search after one without them found no way. |
 | `MCB_SNOWDIG_COST` | 6 | `MCB_SNOWDIG`: route cost per powder-snow cell broken. |
 | `MCB_SNOWDIG_PIT` | 30 | `MCB_SNOWDIG`: extra cost for going down into a pit. |
-| `MCB_CELLCLEAR` | off | A target cell held by another block breakable by hand in reasonable time is cleared and then placed, instead of skipped. |
-| `MCB_CLEARSTOCK` | off | A trip to the containers before clearing the box, so the clearing has temporary blocks at hand to climb back out. |
 | `MCB_FLEE` | off | Hurt below 12 with a hostile mob within 6 blocks: into the hut, doorway walled, wait until healed (18) with no hostile within 16. |
 | `MCB_TORCHES` | off | Standing outside the box where block light is under 8, the bot puts a torch from the kit at its feet. |
 | `MCB_SLEEP` | off | At night go to the bed and sleep; if it cannot be used, wait beside it until day. |
 | `MCB_RECOVER_JUDGE` | off | With `MCB_RECOVER`: `kit` = kit items replaced from the spare-kit chest count as recovered; default (strict): every item must come back by pickup. |
+| `MCB_ROPENIGHT` | off | Before a hut night, the bot's own rope is taken down first, and a hut trip whose way failed is tried again 100 ticks later. Left off (owner 12-08: no gain). |
+| `MCB_HOTFLOOR` | off | A stand on magma, or with cactus, fire or a lit campfire beside the feet or head, costs `MCB_HOTFLOOR_COST` more; the walk sneaks over magma. |
+| `MCB_HOTFLOOR_COST` | 12 | `MCB_HOTFLOOR`: the route cost added. |
+| `MCB_REPAIR` | off | With breakable tools (`MCB_SURV_BREAKABLE`): a tool worn past `MCB_REPAIR_AT` goes to the off hand and experience bottles are thrown at the feet until it is mended. |
+| `MCB_REPAIR_AT` | 0.75 | `MCB_REPAIR`: the wear (damage / max) at which a tool is mended. |
+| `MCB_SAFETY40` | off | The client mod's fall pause (and the planner's model of it) at a predicted fall of 4.0 blocks instead of 3.9 (26.2 does no harm below 4). |
+| `MCB_FIGHT_R` | 3.5 | `MCB_FIGHT`: how close (eye to the mob's box) a melee mob must be to start a fight. |
+| `MCB_FIGHT_MAX` | 300 | `MCB_FIGHT`: a fight ends after this many ticks. |
+| `MCB_FIGHT_IGNORE` | 600 | `MCB_FIGHT`: a mob that stays out of sword reach is ignored this many ticks, doubling each time. |
+| `MCB_FIGHT_TURN` | 25 | `MCB_FIGHT`: the most the view turns in a tick while fighting (degrees of yaw; pitch 0.6 of it). |
+| `MCB_FIGHT_JITTER` | 3 | `MCB_FIGHT`: an attack waits a random 0..n ticks after the cooldown is full. |
+| `MCB_LEVEL_MAX` | 512 | `MCB_LEVEL`: at most this many blocks filled per run. |
+| `MCB_LEVEL_KEEP` | 64 | `MCB_LEVEL`: fills only while more loose blocks than this stay for climbing (carried and in the containers). |
+| `MCB_LEVEL_CARRY` | 32 | `MCB_LEVEL`: loose blocks the bot always keeps on itself while levelling. |
 
 ### The survival env (harness conditions)
 
@@ -125,7 +157,7 @@ Behaviours that act only with what the survival env (or the client mod) hands th
 | `MCB_SURV_TORCHES` | 0 | The kit carries n torches (for `MCB_TORCHES`). |
 | `MCB_SURV_BREAKABLE` | off | Breakable tools with mending plus a chest of experience bottles. |
 | `MCB_SURV_FORTUNE` | off | The kit's pickaxe has fortune III instead of silk touch. |
-| `MCB_SURV_SLACK` | off | Extra material (n + max(4, n/20) of each kind) instead of the exact bill. |
+| `MCB_SURV_BOTTLES` | 0 | With `MCB_SURV_BREAKABLE`: the kit carries n experience bottles (for `MCB_REPAIR`). |
 | `MCB_SURV_MOAT` | off | A closed ring of still water, 2 wide and 2 deep, between the build and the hut (swimming test). |
 | `MCB_SURV_WATER` | off | Site list with water in and round the footprint (swimming test). |
 | `MCB_SURV_NOMOBS` | off | No mob spawning of any kind; everything else stays vanilla survival. |

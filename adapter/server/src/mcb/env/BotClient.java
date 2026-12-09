@@ -1,10 +1,16 @@
 package mcb.env;
 
+import net.minecraft.world.entity.EntitySelector;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.core.component.DataComponents;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMaps;
 import java.util.ArrayDeque;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.network.protocol.game.ServerboundAttackPacket;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -199,6 +205,51 @@ public final class BotClient implements mcb.game.Client {
         return env.level.getEntities((net.minecraft.world.entity.Entity) null, player.getBoundingBox().inflate(r), e -> e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r).size();
     }
     @Override public int blockLight(int x, int y, int z) { return env.level.getBrightness(LightLayer.BLOCK, new BlockPos(x, y, z)); }
+    // (survival3, MCB_FIGHT) what the client sees of hostile mobs; attacks as Minecraft.startAttack's entity branch
+    @Override public double[] hostiles(double r) {
+        var es = env.level.getEntities((net.minecraft.world.entity.Entity) null, player.getBoundingBox().inflate(r), e -> e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r);
+        double[] out = new double[es.size() * 8];
+        int k = 0;
+        for (var e : es) {
+            int kind = mcb.game.MobKind.of(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath());
+            int flags = (e instanceof net.minecraft.world.entity.monster.Creeper cr && cr.getSwellDir() > 0 ? 1 : 0) | (e.isOnFire() ? 2 : 0);
+            out[k++] = e.getId(); out[k++] = kind; out[k++] = e.getX(); out[k++] = e.getY(); out[k++] = e.getZ(); out[k++] = e.getBbWidth(); out[k++] = e.getBbHeight(); out[k++] = flags;
+        }
+        return out;
+    }
+    private int pendingAttack = -1;
+    public long attacks;
+    @Override public boolean attackEntity(int id) { pendingAttack = id; return true; }
+    /** (MCB_FIGHT) keep the crosshair's entity up to date (only while fighting: the entity pick costs a little). */
+    private boolean wantCrosshair;
+    @Override public void trackCrosshair(boolean on) { wantCrosshair = on; }
+    @Override public float attackStrength() { return player.getAttackStrengthScale(0.5f); }
+    @Override public int[] durability(int slot) {
+        ItemStack st = slot == 40 ? player.getOffhandItem() : slot < 36 ? player.getInventory().getItem(slot) : player.getItemBySlot(new EquipmentSlot[] {EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD}[slot - 36]);
+        if (st.isEmpty() || !st.isDamageableItem()) return new int[] {0, 0};
+        return new int[] {st.getDamageValue(), st.getMaxDamage()};
+    }
+    /** The vanilla client's entity attack range check: the eye within entityInteractionRange of the box. */
+    /** (MCB_FIGHT) The entity under the crosshair, as the vanilla client's GameRenderer.pick finds it: the view ray from the
+     *  eye, out to the larger of the two interaction ranges, stopped by the first block it meets; the entity hit counts
+     *  only within the entity interaction range and in front of that block. null if none. */
+    private net.minecraft.world.entity.Entity pickEntity() {
+        double br = player.blockInteractionRange(), er = player.entityInteractionRange(), max = Math.max(br, er);
+        net.minecraft.world.phys.Vec3 eye = player.getEyePosition(1f), view = player.getViewVector(1f);
+        net.minecraft.world.phys.HitResult bh = player.pick(max, 1f, false);
+        double maxSq = bh.getType() != HitResult.Type.MISS ? bh.getLocation().distanceToSqr(eye) : max * max;
+        net.minecraft.world.phys.Vec3 end = eye.add(view.scale(max));
+        net.minecraft.world.phys.AABB box = player.getBoundingBox().expandTowards(view.scale(max)).inflate(1.0);
+        EntityHitResult eh = ProjectileUtil.getEntityHitResult(player, eye, end, box,
+            EntitySelector.CAN_BE_PICKED, maxSq);
+        if (eh == null || eh.getLocation().distanceToSqr(eye) > er * er) return null;
+        return eh.getEntity();
+    }
+    @Override public int crosshairEntity() { var e = crosshairEntity0; return e == null ? -1 : e.getId(); }
+    /** The crosshair's entity as of the last tick's pick. */
+    private net.minecraft.world.entity.Entity crosshairEntity0;
+    /** (MCB_FIGHT) attack clicks dropped because the crosshair was not on the entity. */
+    public long attackMisses;
     @Override public void allowItemUse(boolean on) { itemUse = on; }
     /** (survival) A use click that hits no block uses the held item (Minecraft.startUseItem's item branch). */
     boolean itemUse;
@@ -353,12 +404,14 @@ public final class BotClient implements mcb.game.Client {
         wantSlot = -1;
         if (!screenOpen()) {
             hit = player.pick(player.blockInteractionRange(), 1.0f, false);
+            crosshairEntity0 = pendingAttack >= 0 || wantCrosshair ? pickEntity() : null;
             hitForced = forcedHit != null;
             if (forcedHit != null) { hit = forcedHit; forcedHit = null; }
             handleKeybinds();
             if (missTime > 0) missTime--;
         } else {
             hit = null;
+            crosshairEntity0 = null;
             missTime = 10000;
             handleScreen();
         }
@@ -387,6 +440,20 @@ public final class BotClient implements mcb.game.Client {
         }
         wantCloseScreen = false;
         boolean attackedInstantly = false;
+        if (pendingAttack >= 0) {
+            net.minecraft.world.entity.Entity e = env.level.getEntity(pendingAttack);
+            pendingAttack = -1;
+            // (MCB_FIGHT) the vanilla client attacks what its crosshair is on: only when this tick's pick hits that entity
+            if (e != null && e != crosshairEntity0) attackMisses++;
+            if (e != null && e.isAlive() && e == crosshairEntity0 && !isDestroying) {
+                env.noteAction();
+                net.handleAttack(new ServerboundAttackPacket(e.getId()));
+                ClientProtocol.attackSwing(net);
+                if (tap != null) tap.swing(true);
+                attacks++;
+                attackClick = false;
+            }
+        }
         if (attackClick) attackedInstantly = startAttack();
         if (useClick) startUseItem();
         if (useHeld && rightClickDelay == 0 && !player.isUsingItem()) startUseItem();
@@ -424,6 +491,8 @@ public final class BotClient implements mcb.game.Client {
         if (hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK) {
             env.noteAction();
             if (tap != null) tap.beforeClick(TraceTap.USE, b.getBlockPos(), b.getDirection(), b.getLocation().x, b.getLocation().y, b.getLocation().z, hitForced);
+            var held = player.getMainHandItem(); var heldItem = held.getItem(); int heldCount = held.getCount();
+            var menuBefore = player.containerMenu;
             net.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, b, ++sequence));
             if (tap != null) tap.afterClick();
             if (env.level.getBlockState(b.getBlockPos()).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
@@ -431,8 +500,17 @@ public final class BotClient implements mcb.game.Client {
                 try { var f = net.getClass().getDeclaredField("awaitingPositionFromClient"); f.setAccessible(true); aw = String.valueOf(f.get(net)); } catch (ReflectiveOperationException e) { aw = "err " + e; }
                 lastUseDebug = "use on box " + b.getBlockPos() + " face=" + b.getDirection() + " loc=" + b.getLocation() + " -> menu=" + player.containerMenu.getClass().getSimpleName() + " awaiting=" + aw + " inRange=" + player.isWithinBlockInteractionRange(b.getBlockPos(), 1.0) + " main=" + player.getMainHandItem() + " off=" + player.getOffhandItem() + " sec=" + player.isSecondaryUseActive();
             }
-            ClientProtocol.useSwing(net);
-            if (tap != null) tap.swing(false);
+            // (survival3) Minecraft.startUseItem: when the block use does not consume the click (InteractionResult PASS:
+            // nothing placed, no screen opened, nothing started), the vanilla client goes on to useItem for the same hand.
+            // Without this an eat or a bottle throw with a block in the eye ray did nothing.
+            boolean passed = itemUse && !held.isEmpty() && player.getMainHandItem().getItem() == heldItem && player.getMainHandItem().getCount() == heldCount
+                && player.containerMenu == menuBefore && !player.isUsingItem() && !(heldItem instanceof net.minecraft.world.item.BlockItem);
+            if (passed) {
+                net.handleUseItem(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(InteractionHand.MAIN_HAND, ++sequence, yaw, pitch));
+            } else {
+                ClientProtocol.useSwing(net);
+                if (tap != null) tap.swing(false);
+            }
         } else if (itemUse && !player.getMainHandItem().isEmpty()) {
             env.noteAction();
             net.handleUseItem(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(InteractionHand.MAIN_HAND, ++sequence, yaw, pitch));

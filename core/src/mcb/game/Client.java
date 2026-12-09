@@ -130,6 +130,23 @@ public interface Client {
     default int hostilesNear(double r) { return 0; }
     /** (survival) A use click that hits no block uses the held item (eating, drinking, throwing); off by default. */
     default void allowItemUse(boolean on) { }
+    /** (survival3, MCB_FIGHT) Hostile mobs within r blocks of the player, 8 doubles each: entity id, kind (see MobKind),
+     *  feet x, y, z, bounding-box width, height, flags (1 = swelling creeper / charging, 2 = on fire). Empty where unknown. */
+    default double[] hostiles(double r) { return new double[0]; }
+    /** (survival3, MCB_FIGHT) Attack the entity with this id on the next tick (the vanilla client's attack: one attack
+     *  packet + swing), only if the real crosshair is on it then (the client's own pick; otherwise the click is dropped);
+     *  false if not queued. */
+    default boolean attackEntity(int id) { return false; }
+    /** (MCB_FIGHT) The id of the entity under the real crosshair as of the last tick (the vanilla client's pick: view ray,
+     *  entity interaction range, blocks in front stop it); -1 none or unknown. */
+    default int crosshairEntity() { return -1; }
+    /** (MCB_FIGHT) Keep {@link #crosshairEntity} up to date (on while fighting). */
+    default void trackCrosshair(boolean on) { }
+    /** (survival3, MCB_FIGHT) The attack strength (cooldown) 0..1 as the vanilla client shows it (1 = fully charged). */
+    default float attackStrength() { return 1f; }
+    /** (survival3, MCB_REPAIR) Damage taken / max damage of the item in inventory slot i (0..35, 36..39 armour, 40 off hand); {0, 0}
+     *  for unbreakable or empty. */
+    default int[] durability(int slot) { return new int[] {0, 0}; }
     /** What the bot is doing, for a status display. */
     default void note(String what) { }
 }

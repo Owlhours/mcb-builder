@@ -86,7 +86,16 @@ public final class SurvivalRun {
     /** (survival) MCB_FLOODGUARD: see clearable. */
     static final boolean FLOOD_GUARD = mcb.bot.Sw.env("MCB_FLOODGUARD") != null;
     /** MCB_SURV_SLACK: the client env's extra material (n + max(4, n/20) of each kind) instead of the exact bill. */
-    static final boolean SLACK = System.getenv("MCB_SURV_SLACK") != null;
+    static final boolean SLACK = mcb.bot.Sw.env("MCB_SURV_SLACK") != null;
+    /** (survival3) MCB_SURV_SLACK=<p>%[,<min>]: spare stock of p percent of each kind (at least min, default 1) instead of
+     *  the round-1 formula; plain MCB_SURV_SLACK=1 keeps n + max(4, n/20). */
+    static final double SLACK_PCT; static final int SLACK_MIN;
+    static {
+        String v = mcb.bot.Sw.env("MCB_SURV_SLACK"); double p = -1; int m = 1;
+        if (v != null && v.contains("%")) { String[] a = v.split(","); p = Double.parseDouble(a[0].replace("%", "").trim()); if (a.length > 1) m = Integer.parseInt(a[1].trim()); }
+        SLACK_PCT = p; SLACK_MIN = m;
+    }
+    static int slack(int n) { return !SLACK ? 0 : SLACK_PCT < 0 ? Math.max(4, n / 20) : Math.max(SLACK_MIN, (int) Math.ceil(n * SLACK_PCT / 100.0)); }
     /** MCB_RECOVER: full item recovery after a death (see recover()); off = the round-1 walk back and pick up. */
     static final boolean RECOVER = mcb.bot.Sw.env("MCB_RECOVER") != null;
     /** MCB_RECOVER_JUDGE=kit: kit items (armour, tools, food) replaced from the spare-kit chest count as recovered;
@@ -285,6 +294,7 @@ public final class SurvivalRun {
             b.maxTicks = TICK_LIMIT;
             try {
                 b.clearBox(i -> clearable(grid, site, i));
+                b.levelSite();   // (survival3) MCB_LEVEL: fill the dips under the footprint
                 b.run();
             } catch (RuntimeException e) {
                 b.status = String.valueOf(e.getMessage()).equals("wall limit") ? "wall limit" : "crash: " + e;
@@ -431,6 +441,9 @@ public final class SurvivalRun {
         c.put("breakable", BREAKABLE ? "1" : "0");
         c.put("terrain", terrainNote);
         c.put("hut_nights", "" + st.hutNights);
+        c.put("repairs", "" + Builder.repairs); c.put("bottles", "" + Builder.bottlesThrown);
+        c.put("tills", "" + Builder.tills); c.put("night_retries", "" + Builder.nightRetries); c.put("harvested", "" + Builder.harvested); c.put("harvest_fails", "" + Builder.harvestFails);
+        c.put("fights", "" + Builder.fights); c.put("fight_ticks", "" + Builder.fightTicks); c.put("attacks", "" + Builder.attacksMade); c.put("fight_giveups", "" + Builder.fightGiveUps); c.put("attack_misses", "" + client.attackMisses); c.put("aim_turns", "" + Builder.aimTurns); c.put("level_cells", "" + Builder.levelCells); c.put("level_filled", "" + Builder.levelFilled); c.put("level_fails", "" + Builder.levelFails); c.put("level_deep", "" + Builder.levelDeep); c.put("level_loose", "" + Builder.levelLoose); c.put("level_own", "" + Builder.levelOwn); c.put("level_strands", "" + Builder.levelStrands);
         c.put("torches", "" + st.torches);
         c.put("flees", "" + st.flees); c.put("flee_ticks", "" + st.fleeTicks);
         c.put("rec_full", "" + st.recFull); c.put("rec_part", "" + st.recPart); c.put("rec_none", "" + st.recNone);
@@ -482,6 +495,8 @@ public final class SurvivalRun {
         b.foods.add(Item.getId(Items.GOLDEN_CARROT)); b.foods.add(Item.getId(Items.COOKED_BEEF));
         b.tools = new int[] { Item.getId(Items.NETHERITE_PICKAXE), Item.getId(Items.NETHERITE_AXE), Item.getId(Items.NETHERITE_SHOVEL), Item.getId(Items.NETHERITE_HOE), Item.getId(Items.SHEARS) };
         b.torchItem = TORCH_KIT > 0 ? Item.getId(Items.TORCH) : -1;
+        b.swordItem = Item.getId(Items.NETHERITE_SWORD);
+        b.bottleItem = Item.getId(Items.EXPERIENCE_BOTTLE);
         b.bed = new int[] { hut.bedFoot.getX(), hut.bedFoot.getY(), hut.bedFoot.getZ(), hut.standX, hut.floorY, hut.standZ,
             hut.wx(2, 0), hut.floorY, hut.wz(2, 0), hut.wx(2, 1), hut.floorY, hut.wz(2, 1) };
     }
@@ -594,6 +609,8 @@ public final class SurvivalRun {
         for (ItemStack t : tools(env)) inv.setItem(slot--, t);
         inv.setItem(slot--, new ItemStack(Items.GOLDEN_CARROT, 64));
         inv.setItem(slot--, new ItemStack(Items.COOKED_BEEF, 32));
+        // (survival3) MCB_SURV_BOTTLES=n: final mode, the kit carries n experience bottles (for MCB_REPAIR)
+        if (BREAKABLE) for (int n = envInt("MCB_SURV_BOTTLES", 0); n > 0; n -= 64) inv.setItem(slot--, new ItemStack(Items.EXPERIENCE_BOTTLE, Math.min(64, n)));
         for (int n = TORCH_KIT; n > 0; n -= 64) inv.setItem(slot--, new ItemStack(Items.TORCH, Math.min(64, n)));
     }
 
@@ -743,7 +760,7 @@ public final class SurvivalRun {
         List<ItemStack> stacks = new ArrayList<>();
         addStacks(stacks, mcb.mc.BlockFacts.item(dry.scaffoldItem), LOOSE);
         addStacks(stacks, Items.SCAFFOLDING, SCAF);
-        for (Map.Entry<Integer, Integer> e : dry.requirements().entrySet()) addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), e.getValue() + (SLACK ? Math.max(4, e.getValue() / 20) : 0));
+        for (Map.Entry<Integer, Integer> e : dry.requirements().entrySet()) addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), e.getValue() + slack(e.getValue()));
         return stacks;
     }
 

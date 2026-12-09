@@ -71,6 +71,14 @@ public final class Driver {
         // ANYFACE: the click goes at the given face, seen or not (the vanilla server checks reach only)
         if (f.forced != null) mc.hitResult = f.forced;
         boolean instant = false;
+        if (f.attackEntity >= 0 && mc.level != null && mc.gameMode != null) {
+            // (MCB_FIGHT) the vanilla client's attack, on what the real crosshair is on: Minecraft.startAttack with the
+            // hit the game's own pick found this tick; dropped when that is not the entity the bot means
+            net.minecraft.world.entity.Entity e = mc.level.getEntity(f.attackEntity);
+            if (e != null && e.isAlive() && mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult eh && eh.getEntity() == e)
+                acc.mcbc$startAttack();
+            else j.client.attackMisses++;
+        }
         if (f.attackClick) {
             // (too soon after the last break: the held attack begins it once the gap has passed)
             if (System.currentTimeMillis() - lastBreakEndMs < BREAK_GAP_MS) j.client.breakHolds++;

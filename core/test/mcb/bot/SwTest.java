@@ -53,9 +53,29 @@ class SwTest {
         for (String on : new String[] {"MCB_ANYFACE", "MCB_ATTACHFIRST", "MCB_CATCH", "MCB_SAFEPUSH", "MCB_CLIMBH_SCOPE",
                 "MCB_EAT", "MCB_TOOLS", "MCB_HUTNIGHT", "MCB_RECOVER", "MCB_RECOVER_WAIT"})
             assertNotNull(Sw.resolve(on, null, false), on + " should be on by default");
-        for (String off : new String[] {"MCB_FASTUNDO", "MCB_SHULKER", "MCB_STRAYBOX", "MCB_SWIM", "MCB_FLEE"})
+        for (String off : new String[] {"MCB_FASTUNDO", "MCB_SHULKER", "MCB_FLEE", "MCB_ROPENIGHT"})
             assertNull(Sw.resolve(off, null, false), off + " should be off by default");
         assertEquals("12", Sw.resolve("MCB_CLIMBH", null, false));
+        // default3 (owner 12-08, "Make it default now"): survival3's recommended survival set
+        for (String on : new String[] {"MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK",
+                "MCB_FLOODSEAL", "MCB_CELLCLEAR", "MCB_FIGHT", "MCB_TILL", "MCB_HARVEST", "MCB_GRASSDIRT"})
+            assertNotNull(Sw.resolve(on, null, false), on + " should be on by default");
+        assertNull(Sw.resolve("MCB_ROPENIGHT", null, false), "MCB_ROPENIGHT stays off (owner 12-08)");
+        assertEquals("last", Sw.resolve("MCB_SNOWDIG", null, false));
+        assertEquals("3%,1", Sw.resolve("MCB_SURV_SLACK", null, false));
+        assertEquals("18", Sw.resolve("MCB_EAT_HP", null, false));
+        assertEquals("4", Sw.resolve("MCB_LEVEL", null, false));
+        // ... in a survival world only: elsewhere (depot, client) they stay off unless set, and set they act everywhere
+        for (String k : Sw.SURVIVAL_ONLY) {
+            assertNotNull(Sw.DEFAULTS.get(k), k);
+            assertNull(Sw.resolve(k, null, false, false), k + " is survival-only");
+            assertEquals("1", Sw.resolve(k, "1", false, false), k);
+        }
+        for (String k : new String[] {"MCB_EAT", "MCB_TOOLS", "MCB_HUTNIGHT", "MCB_RECOVER", "MCB_ANYFACE"})
+            assertNotNull(Sw.resolve(k, null, false, false), k + " stays on outside survival");
+        // and each one still turns off (MCB_X=off) or with MCB_STOCK=1
+        assertNull(Sw.resolve("MCB_FIGHT", "off", false));
+        assertNull(Sw.resolve("MCB_LEVEL", null, true));
     }
 
     @Test void defaultsAreWellFormed() {
@@ -64,14 +84,16 @@ class SwTest {
             assertFalse(e.getValue().isEmpty() || "off".equals(e.getValue()), e.getKey());
         }
         // the numeric ones are parsed with Integer.parseInt when the class loads: a bad value would stop the bot
-        for (String k : new String[] {"MCB_ATTACH_PEN", "MCB_ATTACH_MINH", "MCB_CLIMBH"})
+        for (String k : new String[] {"MCB_ATTACH_PEN", "MCB_ATTACH_MINH", "MCB_CLIMBH", "MCB_LEVEL"})
             Integer.parseInt(Sw.DEFAULTS.get(k));
+        Double.parseDouble(Sw.DEFAULTS.get("MCB_EAT_HP"));
     }
 
     @Test void everyDefaultIsReadThroughSwEnv() throws IOException {
         // core and the adapters (a survival-only switch such as MCB_RECOVER is read in adapter/headless and adapter/server)
         List<Path> roots = new ArrayList<>(List.of(Path.of("core/src")));
         if (!Files.isDirectory(roots.get(0))) return;   // (run from somewhere other than the repository root: nothing to scan)
+        if (Files.isDirectory(Path.of("adapter/src"))) roots.add(Path.of("adapter/src"));   // shared adapter code (BlockFacts: MCB_SNOWGUARD)
         if (Files.isDirectory(Path.of("adapter")))
             try (Stream<Path> ads = Files.list(Path.of("adapter"))) { ads.map(a -> a.resolve("src")).filter(Files::isDirectory).forEach(roots::add); }
         StringBuilder all = new StringBuilder();

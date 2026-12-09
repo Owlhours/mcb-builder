@@ -6,6 +6,8 @@ import java.util.Map;
  * Baked-in defaults of the switches still under test. An environment variable that is set always wins; {@code MCB_<X>=off}
  * turns one of these off, and {@code MCB_STOCK=1} turns all of them off (each one's behaviour without it).
  * Behaviours that proved themselves are permanent code, not switches (switches clean-up, 2026-12-08).
+ * default3 (2026-12-08) adds survival3's recommended survival set (round 2's best set + survival3's switches), on by
+ * default in a survival world only ({@link #SURVIVAL_ONLY}, {@link #survivalWorld()}).
  */
 public final class Sw {
     private Sw() { }
@@ -28,20 +30,60 @@ public final class Sw {
         // (food items, kit tools, the hut, a death to recover from); without it they do nothing. MCB_EAT on in the client
         // mod by the owner's decision (12-06; still needs a live check).
         Map.entry("MCB_EAT", "1"), Map.entry("MCB_TOOLS", "1"), Map.entry("MCB_HUTNIGHT", "1"),
-        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"));
+        Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"),
+        // default3 2026-12-08 (owner: "Make it default now"): survival3's recommended survival set (survival3 REPORT.md:
+        // 98 survival runs 71 pass / 40 deaths with round 2's set -> 80 / 0). Round 2's best set (survival2, no SLEEP: 9b9t
+        // has none):
+        Map.entry("MCB_STRAYBOX", "1"), Map.entry("MCB_LAVAGUARD", "1"), Map.entry("MCB_SNOWGUARD", "1"),
+        Map.entry("MCB_SWIM", "1"), Map.entry("MCB_CLEARSTOCK", "1"), Map.entry("MCB_FLOODSEAL", "1"),
+        Map.entry("MCB_CELLCLEAR", "1"), Map.entry("MCB_SNOWDIG", "last"),
+        // survival3: sword fights, kit slack (harness kit), tilling, eat when hurt, harvest natural blocks when out of
+        // stock, dirt for grass under a grass killer, level the dips under the footprint. Not MCB_ROPENIGHT (owner 12-08:
+        // no benefit; without it survival mid 5 -> 7)
+        Map.entry("MCB_FIGHT", "1"), Map.entry("MCB_SURV_SLACK", "3%,1"),
+        Map.entry("MCB_TILL", "1"), Map.entry("MCB_EAT_HP", "18"), Map.entry("MCB_HARVEST", "1"),
+        Map.entry("MCB_GRASSDIRT", "1"), Map.entry("MCB_LEVEL", "4"));
+
+    /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
+     *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
+     *  client env, the singleplayer and client mods) they stay off unless set, so those runs are unchanged; set in the
+     *  environment they act everywhere, as before. */
+    static final java.util.Set<String> SURVIVAL_ONLY = java.util.Set.of(
+        "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
+        "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL");
+    private static volatile boolean survival;
+    /** Survival-only defaults asked for before {@link #survivalWorld()}: their readers would have the wrong value. */
+    private static final java.util.Set<String> readOutside = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** (default3) This process runs a survival world: survival3's set (SURVIVAL_ONLY) takes its defaults from here on.
+     *  Fails if one of them was already read (its reader would keep the non-survival value). */
+    public static void survivalWorld() {
+        if (!readOutside.isEmpty()) throw new IllegalStateException("survival-only switch defaults read before the survival world: " + readOutside);
+        survival = true;
+    }
+    public static boolean survival() { return survival; }
 
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }
 
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
-        return resolve(name, System.getenv(name), STOCK);
+        String set = System.getenv(name);
+        if (set == null && !STOCK && !survival && SURVIVAL_ONLY.contains(name)) readOutside.add(name);
+        return resolve(name, set, STOCK, survival);
     }
 
     /** {@link #env}'s rule, without the process environment: `set` = the variable's value (null = not set), `stock` =
      *  MCB_STOCK set. (Unit tests: core/test/mcb/bot/SwTest.) */
-    static String resolve(String name, String set, boolean stock) {
+    static String resolve(String name, String set, boolean stock) { return resolve(name, set, stock, true); }
+    /** As above; `survival` = a survival world (SURVIVAL_ONLY defaults apply only there). */
+    static String resolve(String name, String set, boolean stock, boolean survival) {
         if (set != null) return "off".equals(set) ? null : set;
+        if (!survival && SURVIVAL_ONLY.contains(name)) return null;
         return stock ? null : DEFAULTS.get(name);
     }
+
+    /** (survival3) A numeric switch value; d when unset or empty. */
+    public static int envInt(String name, int d) { String v = env(name); try { return v == null || v.isBlank() ? d : Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return d; } }
+    public static double envDouble(String name, double d) { String v = env(name); try { return v == null || v.isBlank() ? d : Double.parseDouble(v.trim()); } catch (NumberFormatException e) { return d; } }
 }

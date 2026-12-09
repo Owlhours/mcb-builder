@@ -62,6 +62,8 @@ public final class LocalClient implements mcb.game.Client {
         /** (MCB_EAT) the item in hand is being used (eaten): Driver starts it with MultiPlayerGameMode.useItem and keeps
          *  the vanilla client from releasing it while this is set. */
         public boolean eatHeld;
+        /** (survival3, MCB_FIGHT) entity to attack at this tick's keybinds point; -1 none. */
+        public int attackEntity = -1;
         public BlockPos expectPos; public int expectFace = -1;
         /** ANYFACE: the hit the click is made with, whatever the crosshair rests on (null: the crosshair's). */
         public BlockHitResult forced;
@@ -147,6 +149,34 @@ public final class LocalClient implements mcb.game.Client {
     @Override public boolean dead() { return player.isDeadOrDying(); }
     // (survival) hunger, time of day, sleep, eating: what MCB_EAT / MCB_SLEEP read (all synced to the client by vanilla)
     @Override public int food() { return player.getFoodData().getFoodLevel(); }
+    // (survival3, MCB_FIGHT / MCB_REPAIR) what the client sees of hostile mobs; the attack is the vanilla client's own
+    // (MultiPlayerGameMode.attack + swing), only on the entity the game's own crosshair pick hits
+    @Override public double[] hostiles(double r) {
+        java.util.List<net.minecraft.world.entity.Entity> es = new java.util.ArrayList<>();
+        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r) es.add(e);
+        double[] out = new double[es.size() * 8];
+        int k = 0;
+        for (var e : es) {
+            int kind = mcb.game.MobKind.of(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath());
+            int flags = (e instanceof net.minecraft.world.entity.monster.Creeper cr && cr.getSwellDir() > 0 ? 1 : 0) | (e.isOnFire() ? 2 : 0);
+            out[k++] = e.getId(); out[k++] = kind; out[k++] = e.getX(); out[k++] = e.getY(); out[k++] = e.getZ(); out[k++] = e.getBbWidth(); out[k++] = e.getBbHeight(); out[k++] = flags;
+        }
+        return out;
+    }
+    private int pendingAttack = -1;
+    @Override public boolean attackEntity(int id) { pendingAttack = id; return true; }
+    /** (MCB_FIGHT) attack clicks Driver dropped because the crosshair was not on the entity. */
+    public long attackMisses;
+    @Override public int crosshairEntity() {
+        return mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult eh ? eh.getEntity().getId() : -1;
+    }
+    @Override public float attackStrength() { return player.getAttackStrengthScale(0.5f); }
+    @Override public int[] durability(int slot) {
+        ItemStack st = slot == 40 ? player.getOffhandItem() : slot < 36 ? player.getInventory().getItem(slot)
+            : player.getItemBySlot(new net.minecraft.world.entity.EquipmentSlot[] {net.minecraft.world.entity.EquipmentSlot.FEET, net.minecraft.world.entity.EquipmentSlot.LEGS, net.minecraft.world.entity.EquipmentSlot.CHEST, net.minecraft.world.entity.EquipmentSlot.HEAD}[slot - 36]);
+        if (st.isEmpty() || !st.isDamageableItem()) return new int[] {0, 0};
+        return new int[] {st.getDamageValue(), st.getMaxDamage()};
+    }
     @Override public long dayTime() { return Math.floorMod(mc.level.getOverworldClockTime(), 24000L); }
     @Override public boolean thunder() { return mc.level.isThundering(); }
     @Override public boolean sleeping() { return player.isSleeping(); }
@@ -300,6 +330,7 @@ public final class LocalClient implements mcb.game.Client {
         f.jump = moveKeys && kJump; f.sprint = moveKeys && kSprint; f.sneak = kSneak;
         f.attackClick = clicks && attackClick; f.useClick = clicks && useClick; f.attackHeld = clicks && attackHeld;
         f.eatHeld = clicks && useHeld && itemUse;
+        f.attackEntity = clicks ? pendingAttack : -1; if (clicks) pendingAttack = -1;
         f.expectPos = null; f.expectFace = -1; f.forced = null;
         f.slot = -1; f.closeScreen = false; f.openInventory = false; f.slotClick = null; f.waitFrame = !clicks;
     }

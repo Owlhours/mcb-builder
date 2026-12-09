@@ -125,8 +125,19 @@ public class Body {
             if (StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) lastGroundY = Double.NEGATIVE_INFINITY;   // (the game resets the fall there)
             if (Double.isNaN(fallTop) || y > fallTop || StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) fallTop = y;
             if (rules.fallDamage && !safetyPaused && c.velocity().y < 0 && !StateInfo.climbable[s] && !StateInfo.scaffolding[s] && safetyWouldPause(y)) { safetyPaused = true; safetyPauses++; notePause(); }
+            // (survival3) the Safety threshold study: the episode's highest predicted fall, and health before landing
+            // (the same exemption as Safety's: with the catch armed (scaffolding carried) Safety does not pause at all)
+            if (rules.fallDamage && c.velocity().y < 0 && !StateInfo.climbable[s] && !StateInfo.scaffolding[s] && !(CATCH && c.count(ItemInfo.SCAFFOLDING) > 0)) { boolean was = safetyPaused; double pp = pausePred; pausePred = 0; safetyWouldPause(y); maxPred = Math.max(maxPred, pausePred); pausePred = pp; safetyPaused = was; }
+            if (StateInfo.climbable[s] || StateInfo.scaffolding[s] || StateInfo.fluid[s]) maxPred = 0;
+            hpAir = c.health();
             return;
         }
+        if (airT0 >= 0 && maxPred > 3.9) {
+            if (maxPred >= 4.0 - 1e-6 - 1e-9) pauses40++;
+            else { pauses39only++; landCheck = ticks + 2; landHp = hpAir; }
+        }
+        maxPred = 0;
+        if (landCheck >= 0 && ticks >= landCheck) { if (c.health() < landHp - 0.01f) pauses39onlyHurt++; landCheck = -1; }
         if (airT0 >= 0) { lastAirWhat = airWhat; lastAirX0 = airX0; lastAirY0 = airY0; lastAirZ0 = airZ0; lastAirTicks = ticks - airT0; }
         airT0 = -1;
         safetyPaused = false;
@@ -148,14 +159,20 @@ public class Body {
      *  carries scaffolding (Safety leaves that fall to the catch). Counted once per airborne spell. With the hurts
      *  (Safety's stopOnDamage) this is what would pause a real-client job. */
     public long safetyPauses;
+    /** (survival3, Safety threshold study) airborne episodes whose highest predicted fall was 4.0+ / in (3.9, 4.0), and
+     *  of the latter those whose landing hurt. */
+    public long pauses40, pauses39only, pauses39onlyHurt;
+    private double maxPred; private float hpAir = 20, landHp; private long landCheck = -1;
     private boolean safetyPaused;
+    /** (survival3) MCB_SAFETY40: the client mod's fall pause at 4.0 (mcbc.Safety.FALL_PAUSE); default 3.9. */
+    static final double SAFETY_FALL = Sw.env("MCB_SAFETY40") != null ? 4.0 - 1e-6 - 1e-9 : 3.9;
     private boolean safetyWouldPause(double y) {
         if (CATCH && c.count(ItemInfo.SCAFFOLDING) > 0) return false;
         double fd = Double.isNaN(fallTop) ? 0 : Math.max(0, fallTop - y);   // (fallTop: the spell's highest point, reset in climbables/fluids)
         double[] land = catchLanding(c.x(), y, c.z(), CATCH && c.sneaking());
         double drop = land == null || !Double.isNaN(land[4]) ? 0 : Math.max(0, y - land[0]);   // (null: a fluid below)
         pausePred = fd + drop;
-        return fd + drop > 3.9;
+        return fd + drop > SAFETY_FALL;
     }
 
     // ------------------------------------------------------------------ CATCH (deaths experiment, client only)
@@ -544,6 +561,8 @@ public class Body {
         for (int k = Math.max(from, 1); k < n; k++) budget += 9 * Math.max(0, path[k * 3 - 2] - path[k * 3 + 1]); // falling takes time (more so past ladders or vines)
         c.holdAttack(false);
         while (i < n) {
+            // (survival3, MCB_FIGHT) a hostile mob in reach on the way: fight it off where the bot stands, then walk on
+            if (FIGHT_HOOK && fightHook()) { long ft = lastFightTicks; budget += (int) ft + 20; stuck = 0; lastX = c.x(); lastZ = c.z(); lastY = c.y(); continue; }
             int wx = path[i * 3], wy = path[i * 3 + 1], wz = path[i * 3 + 2];
             boolean last = i == n - 1;
             double tx = wx + 0.5, tz = wz + 0.5;
@@ -570,6 +589,8 @@ public class Body {
                     else if (dist < 0.45 && !onTower()) sneak = true; // fine approach (sneaking on scaffolding means sinking into it)
                 }
             }
+            // (survival3) MCB_HOTFLOOR: over magma the walk sneaks (a sneaking player takes no harm from magma)
+            if (HOT_WALK && c.onGround() && !jump && (StateInfo.hot[g.get(cx(), cy() - 1, cz())] || StateInfo.hot[g.get(wx, wy - 1, wz)]) && !onTower()) { sneak = true; hotSneaks++; }
             // sprint along straight, level stretches (and stop sprinting well before the end or a turn)
             boolean sprint = false;
             if (fwd && !sneak && !jump && c.onGround() && i + 3 < n) {
@@ -595,6 +616,14 @@ public class Body {
         c.releaseKeys();
         return true;
     }
+
+    /** (survival3) MCB_FIGHT: set by Builder; fightHook() fights off hostile mobs in reach at safe points (each tick of a
+     *  walk, before a block is broken, before each cell, at route searches) and returns true if it did (lastFightTicks). */
+    public static final boolean FIGHT_HOOK = Sw.env("MCB_FIGHT") != null;
+    protected boolean fightHook() { return false; }
+    static final boolean HOT_WALK = Sw.env("MCB_HOTFLOOR") != null;
+    public long hotSneaks;
+    protected long lastFightTicks;
 
     private static int kindOf(int[] path, int i) {
         if (i < 1) return 0;
@@ -1004,6 +1033,7 @@ public class Body {
         if (noFootingUnder(x, y, z)) return false;
         // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
+        if (FIGHT_HOOK && c.onGround() && fightHook()) { var e = c.eye(); Click cl = new Click(); if (findBreak(x, y, z, e.x, e.y, e.z, cl)) { ax = cl.ax; ay = cl.ay; az = cl.az; } else return false; }
         if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
@@ -1030,7 +1060,11 @@ public class Body {
     /** (int3) breaks of silk-only blocks (StateInfo.silk) begun with a kit tool in hand (the kit's tools carry silk touch). */
     public long silkBreaks;
     boolean isKitTool(int item) { if (tools == null || item < 0) return false; for (int t : tools) if (t == item) return true; return false; }
+    /** (survival3, MCB_HARVEST) when set (>= 0), breaking holds this item instead of the fitting tool (dirt from grass
+     *  wants no silk touch: the sword). */
+    protected int forceTool = -1;
     void holdTool(int state) {
+        if (forceTool >= 0) { if (heldItem() != forceTool && count(forceTool) > 0) hold(forceTool, !c.sneaking() && c.onGround()); return; }
         int k = mcb.build.StateInfo.tool[state];
         // (FLOOD_SEAL) ice with the silk-touch axe: it drops itself and leaves no water behind
         if (FLOOD_SEAL && mcb.build.StateInfo.ice[state] && tools.length > 1) k = 2;

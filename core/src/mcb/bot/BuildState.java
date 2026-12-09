@@ -258,7 +258,7 @@ abstract class BuildState extends Body {
     public String scafCounters() { StringBuilder d = new StringBuilder(); downUse.forEach((k, v) -> d.append("dn_").append(k.replace(' ', '_')).append(':').append(v).append(','));
         fallsBy.forEach((k, v) -> d.append("fall_").append(k.replace(' ', '_')).append(':').append(v).append(','));
         bouncesBy.forEach((k, v) -> d.append("bnc_").append(k.replace(' ', '_')).append(':').append(v).append(',')); return descentCounters() + d + "anyfaceClicks:" + anyfaceClicks + ",anyfaceBreaks:" + anyfaceBreaks + ",anyfaceUses:" + anyfaceUses + "," + scafExtra() + climbStats() + (CATCH ? catchCounters() : "") + deathCounters(); }
-    String deathCounters() { return rules.fallDamage ? "safetyPauses:" + safetyPauses + "," : ""; }   // (deaths experiment: overridden in Moves)
+    String deathCounters() { return rules.fallDamage ? "hotSneaks:" + hotSneaks + ",safetyPauses:" + safetyPauses + ",pauses40:" + pauses40 + ",pauses39only:" + pauses39only + ",pauses39onlyHurt:" + pauses39onlyHurt + "," : ""; }   // (deaths experiment: overridden in Moves)
     String scafExtra() { return ""; }   // (overridden in Builder)
 
     /** (MCB_REPLAY) the activity last reported to Trace.sink */
@@ -508,8 +508,22 @@ abstract class BuildState extends Body {
 
     boolean needs(int i) {
         int t = g.tgt[i];
-        return t != 0 && !skipped.get(i) && !matches(g.cur[i], t) && !StateInfo.secondary[t] && (mine == null || mine.test(i));
+        return t != 0 && !skipped.get(i) && !matches(g.cur[i], t) && !StateInfo.secondary[t] && (mine == null || mine.test(i)) && !(GRASS_DIRT && grassOk(i));
     }
+
+    /** (survival3) MCB_GRASSDIRT: the judge's rule of 2026-12-06 ("accept dirt") in the bot's picture: a grass cell
+     *  under a target block that kills grass is done with dirt in it (and that dirt is no stray). */
+    static final boolean GRASS_DIRT = Sw.env("MCB_GRASSDIRT") != null;
+    boolean grassOk(int i) {
+        int t = g.tgt[i], w = g.cur[i];
+        if (t == 0 || w == 0 || StateInfo.killsGrass == null) return false;
+        if (gGrass < 0) { gGrass = StateInfo.block[StateInfo.defaultState("grass_block")]; gDirt = StateInfo.block[StateInfo.defaultState("dirt")]; }
+        if (StateInfo.block[t] != gGrass || (StateInfo.block[w] != gGrass && StateInfo.block[w] != gDirt)) return false;
+        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+        if (!g.inBox(x, y + 1, z)) return false;
+        return StateInfo.killsGrass[g.tgt[g.idx(x, y + 1, z)]];
+    }
+    private static int gGrass = -1, gDirt = -1;
 
     /** (multibot) The cells this bot is to build (by grid index; null: all). Others' cells count as done for it. */
     public java.util.function.IntPredicate mine;

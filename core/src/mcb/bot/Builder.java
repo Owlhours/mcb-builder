@@ -1,5 +1,7 @@
 package mcb.bot;
 
+import mcb.game.SlotClick;
+
 import mcb.build.ItemInfo;
 import mcb.game.Stack;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -192,6 +194,92 @@ public final class Builder extends Supplies {
         } finally { enter(old); }
         undoRope();
         return left;
+    }
+
+    // ------------------------------------------------------------------ (survival3, owner 12-07 "Let the bot level it")
+    /** MCB_LEVEL=<depth>: after clearing the box (the cut) and before building, the bot fills the dips under the
+     *  footprint (the fill): in every column of the box, the cells from just under the floor (oy-1) down to the
+     *  ground that are air, replaceable or water, when the ground is at most <depth> cells down (deeper dips keep the
+     *  old way: the bottom layer is supported as the bot goes). Lowest cells first, the nearest first; full blocks of
+     *  natural kinds the bot carries beyond what the build still needs first (the dirt and stone the cut gave), then
+     *  the loose block while more than MCB_LEVEL_KEEP (64) stay for climbing (carried and in the containers); at most 512 blocks per
+     *  run (MCB_LEVEL_MAX, 512). The fill sits outside the box: the judge does not count it, the clean-up leaves it. Off by default. */
+    static final int LEVEL = Sw.envInt("MCB_LEVEL", 0);
+    static final int LEVEL_MAX = Sw.envInt("MCB_LEVEL_MAX", 512), LEVEL_KEEP = Sw.envInt("MCB_LEVEL_KEEP", 64);
+    /** MCB_LEVEL_CARRY (32): loose blocks the bot always keeps on itself while levelling (its own way out and to the chests:
+     *  levelling down to 0 carried left it stranded in the footprint, 8e4b187c / afc8571f on s3-c17). */
+    static final int LEVEL_CARRY = Sw.envInt("MCB_LEVEL_CARRY", 32);
+    static final String[] LEVEL_FILLERS = {"dirt", "coarse_dirt", "rooted_dirt", "cobblestone", "cobbled_deepslate", "stone", "andesite", "diorite",
+        "granite", "tuff", "deepslate", "netherrack", "blackstone", "calcite", "mud", "packed_mud", "moss_block"};
+    public static long levelCells, levelFilled, levelFails, levelDeep, levelLoose, levelOwn, levelStrands;
+    boolean levelFillable(int s) { return s == 0 || StateInfo.air[s] || (StateInfo.replaceable[s] && !StateInfo.lava[s]) || (StateInfo.water[s] && !StateInfo.lava[s]); }
+
+    public void levelSite() {
+        if (LEVEL <= 0 || c.dead()) return;
+        // the dip cells, column by column
+        it.unimi.dsi.fastutil.ints.IntArrayList cells = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+            int y = g.oy - 1, n = 0;
+            while (n <= LEVEL && g.in(x, y, z) && levelFillable(g.get(x, y, z))) { y--; n++; }
+            if (n == 0) continue;
+            int ground = g.in(x, y, z) ? g.get(x, y, z) : 0;
+            if (n > LEVEL || ground == 0 || StateInfo.lava[ground] || !(StateInfo.fullCube[ground] || StateInfo.sturdyTop[ground])) { levelDeep++; continue; }
+            for (int k = 1; k <= n; k++) cells.add(g.idx(x, y + k, z));
+        }
+        if (cells.isEmpty()) return;
+        levelCells += cells.size();
+        // what the build still needs of each item (the cut's surplus may go into the fill)
+        it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap need = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+        for (int y = g.oy; y < g.oy + g.sy; y++) for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+            int i = g.idx(x, y, z);
+            if (needs(i)) need.addTo(spec(g.tgt[i]).item, 1);
+        }
+        int[] fillers = new int[LEVEL_FILLERS.length];
+        for (int k = 0; k < fillers.length; k++) fillers[k] = StateInfo.defaultState(LEVEL_FILLERS[k]);
+        String old = enter("level");
+        boolean wasStranded = stranded;
+        if (Trace.sink != null) Trace.sink.event(ticks, "level", Trace.NO, 0, 0, cells.size() + " dip cells, " + levelDeep + " columns too deep");
+        try {
+            int done = 0, trips = 0;
+            for (int y = g.y0; y < g.oy && done < LEVEL_MAX && !c.dead(); y++) {
+                it.unimi.dsi.fastutil.ints.IntArrayList layer = new it.unimi.dsi.fastutil.ints.IntArrayList();
+                for (int k = 0; k < cells.size(); k++) if (g.yOf(cells.getInt(k)) == y) layer.add(cells.getInt(k));
+                while (!layer.isEmpty() && done < LEVEL_MAX && !c.dead()) {
+                    int best = -1; double bd = Double.MAX_VALUE;
+                    for (int k = 0; k < layer.size(); k++) {
+                        int i = layer.getInt(k);
+                        double dx = g.xOf(i) + 0.5 - c.x(), dz = g.zOf(i) + 0.5 - c.z();
+                        if (dx * dx + dz * dz < bd) { bd = dx * dx + dz * dz; best = k; }
+                    }
+                    int i = layer.removeInt(best);
+                    int x = g.xOf(i), z = g.zOf(i);
+                    if (!levelFillable(g.get(x, y, z))) continue;
+                    int below = g.get(x, y - 1, z);
+                    if (levelFillable(below)) { levelFails++; continue; }   // (the cell under it could not be filled)
+                    // the filler: a natural block carried beyond the build's need, else the loose block above the reserve
+                    int state = -1; boolean loose = false;
+                    for (int f : fillers) {
+                        if (f < 0) continue;
+                        int it = StateInfo.item[f];
+                        if (it == scaffoldItem) continue;
+                        if (count(it) - need.get(it) > 0) { state = f; break; }
+                    }
+                    // (the reserve counts the containers too: a restock fetches loose blocks 64 and more at a time)
+                    boolean looseOk = StateInfo.fullCube[scaffoldState] && !StateInfo.gravity[scaffoldState] && count(scaffoldItem) + inDepot(scaffoldItem) > LEVEL_KEEP;
+                    if (state < 0 && looseOk && count(scaffoldItem) <= LEVEL_CARRY && trips < 3 && !stranded) { trips++; restock(g.oy); }
+                    if (state < 0 && looseOk && count(scaffoldItem) > LEVEL_CARRY) { state = scaffoldState; loose = true; }
+                    if (state < 0) { if (Trace.sink != null) Trace.sink.event(ticks, "level_end", x, y, z, "no filler"); return; }
+                    int r = attempt(x, y, z, state, spec(state), false);
+                    if (r == PLACED) { done++; levelFilled++; if (loose) levelLoose++; else levelOwn++; }
+                    else levelFails++;
+                }
+            }
+        } finally {
+            enter(old);
+            undoRope();
+            // (a restock for the fill that could not reach the chests must not strand the build itself: the main loop tries again)
+            if (stranded && !wasStranded) { stranded = false; levelStrands++; }
+        }
     }
 
     /** A block where the target has nothing or something of another kind. */
@@ -1407,11 +1495,19 @@ public final class Builder extends Supplies {
     // ------------------------------------------------------------------ (survival) eating, tools, the night
     /** MCB_EAT: eat when the food bar is down to 14 (or below 20 while hurt) and something to eat is carried. */
     static final boolean EAT = Sw.env("MCB_EAT") != null;
+    /** (survival3) MCB_EAT_HP=<h>: eat (food under 20) whenever health is under h (default 14): with saturation the
+     *  body heals a point every 10 ticks instead of every 80, which outpaces mob attrition (zombie 0.38 per hit). */
+    static final float EAT_HP = (float) Sw.envDouble("MCB_EAT_HP", 14);
     /** MCB_SLEEP: at night go to the bed (Builder.bed), sleep; if the bed cannot be used, wait beside it until day. */
     static final boolean SLEEP = Sw.env("MCB_SLEEP") != null;
     /** MCB_HUTNIGHT (no beds, 9b9t): at nightfall into the supply hut, the doorway walled off from inside with two
      *  temporary blocks, the night waited out there; in the morning the blocks come down and work goes on. */
     static final boolean HUTNIGHT = Sw.env("MCB_HUTNIGHT") != null;
+    /** (survival3) MCB_ROPENIGHT: the nightfall check at route searches also runs while the bot stands on its own rope of
+     *  temporary blocks (round 2 skipped it there and some nights the bot stayed out): the hut trip takes the rope down
+     *  first (undoRope), as the bed trip always did; and a hut trip whose way failed is tried again 100 ticks later
+     *  (round 2 set the night as done and worked through it). */
+    static final boolean ROPE_NIGHT = Sw.env("MCB_ROPENIGHT") != null;
     public long hutNights, hutTicks;
     /** MCB_TORCHES: where the bot stands outside the box (not a target cell, on a full floor that is not its own) and the
      *  block light is under 8, it puts a torch at its feet (Builder.torchItem, from the kit): the paths and stands round
@@ -1431,6 +1527,8 @@ public final class Builder extends Supplies {
     public long meals, sleeps, nightWaits, nightTicks;
 
     private boolean inCare, nightDone;
+    private long nightRetryAt;
+    public static long nightRetries;
     /** (survival) What the runner calls after a respawn: eat / sleep if due. */
     public void careNow() { if (EAT || SLEEP) survivalCare(); }
     /** (MCB_RECOVER, the survival runner after a death) Walks to (x, y, z) without temporary blocks; true if there. */
@@ -1443,16 +1541,17 @@ public final class Builder extends Supplies {
     /** (MCB_RECOVER) Stands still for n ticks (eats if due). */
     public void idle(int n) {
         c.releaseKeys();
-        for (int i = 0; i < n && !c.dead(); i++) tick();
+        for (int i = 0; i < n && !c.dead(); i++) { if (FIGHT && c.onGround() && fightHook()) c.releaseKeys(); tick(); }
         if (EAT && !foods.isEmpty() && c.food() <= 14) eat();
     }
     /** (SLEEP) From every route search (BuildState.careHook): at nightfall, once a night, when standing on the ground
      *  and not on a rope of temporary blocks, the trip to the bed. */
     @Override void careHook() {
+        if (FIGHT && c.onGround()) fightHook();
         if (FLEE && !inCare && bed != null && bed.length >= 12 && fleeDue()) { inCare = true; try { hideInHut(false); } finally { inCare = false; } return; }
         if (!(SLEEP || HUTNIGHT) || inCare || bed == null) return;
         if (!night()) { nightDone = false; return; }
-        if (nightDone || !c.onGround() || !rope.isEmpty()) return;
+        if (nightDone || !c.onGround() || (!rope.isEmpty() && !(ROPE_NIGHT && !undoingRope && !restocking))) return;
         survivalCare();
     }
 
@@ -1463,11 +1562,18 @@ public final class Builder extends Supplies {
     }
 
     void survivalCare0() {
-        if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < 14))) eat();
+        if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < EAT_HP))) eat();
         if (TORCHES && torchItem >= 0) torchHere();
+        if (TOOL_REPAIR) repairIfWorn();
         if (FLEE && bed != null && bed.length >= 12 && fleeDue()) hideInHut(false);
         if (SLEEP && bed != null && night() && !nightDone) { nightDone = true; sleepTrip(); }
-        else if (HUTNIGHT && bed != null && bed.length >= 12 && night() && !nightDone) { nightDone = true; hutNight(); }
+        else if (HUTNIGHT && bed != null && bed.length >= 12 && night() && !nightDone && ticks >= nightRetryAt) {
+            nightDone = true;
+            long h0 = hutNights;
+            hutNight();
+            // (survival3, ROPENIGHT) the way into the hut failed: try again in a while instead of working through the night
+            if (ROPE_NIGHT && hutNights == h0 && night() && !c.dead()) { nightDone = false; nightRetryAt = ticks + 100; nightRetries++; }
+        }
         if ((SLEEP || HUTNIGHT) && !night()) nightDone = false;
     }
 
@@ -1539,7 +1645,7 @@ public final class Builder extends Supplies {
         long w0 = ticks;
         while (!c.dead() && (forNight ? night() : (ticks - w0 < 3000 && (c.health() < 18 || c.hostilesNear(16) > 0)))) {
             for (int w = 0; w < 100 && !c.dead() && (forNight ? night() : true); w++) tick();
-            if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < 14))) eat();
+            if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < EAT_HP))) eat();
             if (!forNight && HUTNIGHT && night()) forNight = true;   // (a flight that runs into the night: stay)
         }
         for (int k = 1; k >= 0; k--) if (put[k] && g.get(dx, dy + k, dz) != 0) {
@@ -1548,6 +1654,344 @@ public final class Builder extends Supplies {
         }
         if (forNight) hutTicks += ticks - t0; else fleeTicks += ticks - f0;
         if (Trace.sink != null) Trace.sink.event(ticks, "morning", Trace.NO, 0, 0, (ticks - t0) + " ticks");
+    }
+
+    // ------------------------------------------------------------------ (survival3) MCB_FIGHT: fighting off mobs
+    /** MCB_FIGHT: at safe points (each tick of a walk, before a block is broken, before each cell, at route searches,
+     *  while idling) a hostile mob that can hurt the bot now (a melee mob within reach of the bot's level, a creeper close
+     *  by, an archer within sword reach) is fought where the bot stands: keys let go, the sword in hand, the view on the
+     *  mob, an attack each time the attack strength is full (the vanilla client's attack: one attack packet + swing,
+     *  within the 3-block entity range). Ends when no such mob is left, or after MCB_FIGHT_MAX ticks (300). */
+    static final boolean FIGHT = Body.FIGHT_HOOK;
+    static final int FIGHT_MAX = Sw.envInt("MCB_FIGHT_MAX", 300);
+    /** MCB_FIGHT_R: how close (blocks, eye to the mob's box) a melee mob must be to start a fight (default 3.5). */
+    static final double FIGHT_R = Sw.envDouble("MCB_FIGHT_R", 3.5);
+    /** (survival) the sword item id (set by the runner); -1 none. */
+    public int swordItem = -1;
+    /** (per JVM: the survival runner runs one build per JVM; recovery planners count too) */
+    public static long fights, fightTicks, attacksMade;
+    private boolean inFight;
+    private long lastFightCheck = -1;
+    /** A mob a fight gave up on (it stayed out of sword reach for 60 ticks) is ignored until the tick stored here; the
+     *  window doubles each time (MCB_FIGHT_IGNORE, default 600 ticks first), so a stuck or penned mob cannot hold
+     *  the bot in a fight loop. */
+    static final int FIGHT_IGNORE = Sw.envInt("MCB_FIGHT_IGNORE", 600);
+    private final java.util.HashMap<Integer, long[]> fightIgnore = new java.util.HashMap<>();
+    public static long fightGiveUps;
+    boolean ignoredMob(double[] hs, int k) { long[] v = fightIgnore.get((int) hs[k]); return v != null && ticks < v[0]; }
+
+    /** Distance from the eye to the box of hostile k in hs (8 doubles per mob). */
+    double mobDist(double[] hs, int k, mcb.game.Vec3 e) {
+        double hw = hs[k + 5] / 2, x0 = hs[k + 2] - hw, x1 = hs[k + 2] + hw, y0 = hs[k + 3], y1 = hs[k + 3] + hs[k + 6], z0 = hs[k + 4] - hw, z1 = hs[k + 4] + hw;
+        double dx = Math.max(0, Math.max(x0 - e.x, e.x - x1)), dy = Math.max(0, Math.max(y0 - e.y, e.y - y1)), dz = Math.max(0, Math.max(z0 - e.z, e.z - z1));
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+    /** Is hostile k (8 doubles per mob) a threat worth a fight now? */
+    boolean fightThreat(double[] hs, int k, mcb.game.Vec3 e) {
+        int kind = (int) hs[k + 1];
+        double d = mobDist(hs, k, e), dy = hs[k + 3] - c.y();
+        if (kind == mcb.game.MobKind.CREEPER) return d <= 4.0;
+        if (kind == mcb.game.MobKind.ENDERMAN || kind == mcb.game.MobKind.PHANTOM) return d <= 3.0;
+        if (mcb.game.MobKind.ranged(kind)) return d <= 3.0;
+        // melee: only a mob on (about) the bot's level can strike it
+        return d <= FIGHT_R && dy > -2.2 && dy < 1.6;
+    }
+    /** Line of sight from the eye to (x, y, z) through the grid. */
+    boolean clearTo(mcb.game.Vec3 e, double x, double y, double z) {
+        double dx = x - e.x, dy = y - e.y, dz = z - e.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        return !ray.cast(g, e.x, e.y, e.z, x, y, z, d);
+    }
+
+    @Override protected boolean fightHook() {
+        if (!FIGHT || inFight || c.dead() || c.screenOpen() || swordItem < 0 || ticks == lastFightCheck) return false;
+        lastFightCheck = ticks;
+        double[] hs = c.hostiles(6);
+        if (hs.length == 0) return false;
+        var e = c.eye();
+        boolean any = false;
+        for (int k = 0; k < hs.length && !any; k += 8) any = !ignoredMob(hs, k) && fightThreat(hs, k, e) && clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4]);
+        if (!any) return false;
+        fight();
+        return true;
+    }
+
+    /** MCB_FIGHT_TURN: the most the view turns in one tick while fighting (degrees of yaw; pitch 0.6 of it), default 25:
+     *  a turn toward a mob takes a few ticks, as with a mouse, instead of a snap. */
+    static final double FIGHT_TURN = Sw.envDouble("MCB_FIGHT_TURN", 25);
+    /** MCB_FIGHT_JITTER: an attack waits a random 0..n ticks after the cooldown is full (default 3). */
+    static final int FIGHT_JITTER = Math.max(0, Sw.envInt("MCB_FIGHT_JITTER", 3));
+    /** The entity interaction range the crosshair must reach the mob within (the vanilla 3.0, less a margin). */
+    static final double FIGHT_REACH = 2.95;
+    /** Aim and timing variation; seeded, so a run repeats exactly (MCB_SURV_DET). */
+    private final java.util.Random fightRng = new java.util.Random(0x6d63622d66L);
+    private int aimId = -1, attackWait = -1;
+    private double aimDx, aimDz, aimFy;
+    public static long aimTurns;
+
+    /** One tick's turn of the view toward (tx, ty, tz): a share of the remaining angle (55-75 %), at most FIGHT_TURN
+     *  degrees of yaw (varied +-20 %) and 0.6 of that in pitch, plus a little noise; small rests are closed at once. */
+    void turnToward(double tx, double ty, double tz) {
+        mcb.game.Vec3 e = c.eye();
+        double dx = tx - e.x, dy = ty - e.y, dz = tz - e.z, h = Math.sqrt(dx * dx + dz * dz);
+        float wantYaw = h < 1e-6 ? c.yaw() : yawTo(dx, dz), wantPitch = (float) -Math.toDegrees(Math.atan2(dy, h));
+        double ry = wrapDeg(wantYaw - c.yaw()), rp = wantPitch - c.pitch();
+        double share = 0.55 + fightRng.nextDouble() * 0.2, maxY = FIGHT_TURN * (0.8 + fightRng.nextDouble() * 0.4), maxP = maxY * 0.6;
+        double sy = Math.abs(ry) < 1.5 ? ry : Math.max(-maxY, Math.min(maxY, ry * share));
+        double sp = Math.abs(rp) < 1.5 ? rp : Math.max(-maxP, Math.min(maxP, rp * share));
+        if (Math.abs(ry) >= 1.5) sy += (fightRng.nextDouble() - 0.5) * 0.6;
+        if (Math.abs(rp) >= 1.5) sp += (fightRng.nextDouble() - 0.5) * 0.4;
+        if (sy != 0 || sp != 0) aimTurns++;
+        c.look((float) (c.yaw() + sy), (float) Math.max(-90, Math.min(90, c.pitch() + sp)));
+    }
+    static double wrapDeg(double a) { a %= 360; if (a >= 180) a -= 360; if (a < -180) a += 360; return a; }
+    /** The view direction (vanilla Entity.calculateViewVector) as of the last look. */
+    double[] viewDir() {
+        double yr = Math.toRadians(c.yaw()), pr = Math.toRadians(c.pitch());
+        return new double[] { -Math.sin(yr) * Math.cos(pr), -Math.sin(pr), Math.cos(yr) * Math.cos(pr) };
+    }
+    /** Distance along the view ray from the eye to the box (x0..x1, y0..y1, z0..z1), -1 if the ray misses it (slab test). */
+    double viewHit(mcb.game.Vec3 e, double x0, double y0, double z0, double x1, double y1, double z1) {
+        double[] v = viewDir(), o = {e.x, e.y, e.z}, lo = {x0, y0, z0}, hi = {x1, y1, z1};
+        double tmin = 0, tmax = 1e9;
+        for (int a = 0; a < 3; a++) {
+            if (Math.abs(v[a]) < 1e-12) { if (o[a] < lo[a] || o[a] > hi[a]) return -1; continue; }
+            double t1 = (lo[a] - o[a]) / v[a], t2 = (hi[a] - o[a]) / v[a];
+            tmin = Math.max(tmin, Math.min(t1, t2)); tmax = Math.min(tmax, Math.max(t1, t2));
+            if (tmin > tmax) return -1;
+        }
+        return tmin;
+    }
+    /** No block in the view ray's first t blocks. */
+    boolean clearAlongView(mcb.game.Vec3 e, double t) {
+        double[] v = viewDir();
+        return clearTo(e, e.x + v[0] * t, e.y + v[1] * t, e.z + v[2] * t);
+    }
+
+    void fight() {
+        inFight = true;
+        c.trackCrosshair(true);
+        fights++;
+        long t0 = ticks;
+        int idle = 0;
+        boolean sneakWas = c.sneaking();
+        if (Trace.sink != null) Trace.sink.event(ticks, "fight", cx(), cy(), cz(), "health " + c.health());
+        try {
+            c.releaseKeys();
+            if (sneakWas) c.sneak(true);   // (keep a crouch held at an edge)
+            hold(swordItem, c.onGround() && !sneakWas);
+            while (ticks - t0 < FIGHT_MAX && !c.dead()) {
+                double[] hs = c.hostiles(6);
+                var e = c.eye();
+                int best = -1; double bd = 1e9;
+                for (int k = 0; k < hs.length; k += 8) {
+                    if (ignoredMob(hs, k) || !fightThreat(hs, k, e)) continue;
+                    double d = mobDist(hs, k, e);
+                    if (!clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4])) continue;
+                    if (hs[k + 1] == mcb.game.MobKind.CREEPER) d -= 2;   // creepers first
+                    if (d < bd) { bd = d; best = k; }
+                }
+                if (best < 0) break;
+                if ((int) hs[best] != aimId) {   // a new target: a new point to aim at, somewhere on its upper body
+                    aimId = (int) hs[best];
+                    aimDx = (fightRng.nextDouble() - 0.5) * 0.3; aimDz = (fightRng.nextDouble() - 0.5) * 0.3;
+                    aimFy = 0.55 + fightRng.nextDouble() * 0.25;
+                    attackWait = -1;
+                }
+                double hw = hs[best + 5] / 2;
+                double tx = hs[best + 2] + aimDx * hs[best + 5], ty = hs[best + 3] + hs[best + 6] * aimFy, tz = hs[best + 4] + aimDz * hs[best + 5];
+                turnToward(tx, ty, tz);
+                double d = mobDist(hs, best, e);
+                // attack only when the crosshair (the view ray after this turn) is on the mob within reach, nothing in front;
+                // the client checks it again with the game's own pick and drops the click otherwise
+                double t = viewHit(e, hs[best + 2] - hw, hs[best + 3], hs[best + 4] - hw, hs[best + 2] + hw, hs[best + 3] + hs[best + 6], hs[best + 4] + hw);
+                boolean onIt = t >= 0 && t <= FIGHT_REACH && clearAlongView(e, t);
+                if (d <= 2.95 && onIt && c.attackStrength() >= 0.95) {
+                    // human-like timing: a few ticks' random wait after the cooldown is full, new for each swing
+                    if (attackWait < 0) attackWait = fightRng.nextInt(FIGHT_JITTER + 1);
+                    if (attackWait-- == 0) {
+                        if (heldItem() != swordItem) hold(swordItem, false);
+                        c.attackEntity((int) hs[best]);
+                        attacksMade++;
+                        attackWait = -1;
+                        idle = 0;
+                    }
+                } else if (++idle > 60) {   // (only an attack resets it: a mob the crosshair never gets onto is given up too)   // (it does not come closer): leave it alone for a while
+                    long[] v = fightIgnore.computeIfAbsent((int) hs[best], q -> new long[] {0, FIGHT_IGNORE / 2});
+                    v[1] = Math.min(v[1] * 2, 48000); v[0] = ticks + v[1];
+                    fightGiveUps++;
+                    break;
+                }
+                tick();
+            }
+        } finally {
+            c.releaseKeys();
+            c.trackCrosshair(false);
+            aimId = -1; attackWait = -1;
+            inFight = false;
+            lastFightTicks = ticks - t0;
+            fightTicks += ticks - t0;
+            if (Trace.sink != null) Trace.sink.event(ticks, "fight_end", cx(), cy(), cz(), (ticks - t0) + " ticks, health " + c.health());
+        }
+    }
+
+    // ------------------------------------------------------------------ (survival3) MCB_REPAIR: mending by bottles
+    /** MCB_REPAIR (final mode: breakable mending tools): at the safe points of survivalCare, a carried tool worn past
+     *  MCB_REPAIR_AT (0.75 of its durability) goes into the off hand (an inventory swap), the bot throws experience
+     *  bottles at its feet until it is mended below 0.1 (or bottles run out), and the tool goes back. Mending gives the
+     *  orbs' experience to a damaged mending item among the equipped ones: the worn tool in the off hand. */
+    static final boolean TOOL_REPAIR = Sw.env("MCB_REPAIR") != null;
+    static final double REPAIR_AT = Sw.envDouble("MCB_REPAIR_AT", 0.75);
+    /** (survival) the experience bottle item id (set by the runner); -1 none. */
+    public int bottleItem = -1;
+    public static long repairs, bottlesThrown;
+
+    void repairIfWorn() {
+        if (bottleItem < 0 || count(bottleItem) == 0 || !c.onGround() || c.sneaking() || c.dead()) return;
+        for (int i = 0; i < 36; i++) {
+            int[] d = c.durability(i);
+            if (d[1] <= 0 || d[0] < d[1] * REPAIR_AT) continue;
+            if (c.inventorySlot(i).getItem() == bottleItem) continue;
+            repair(i);
+            return;
+        }
+    }
+
+    void repair(int slot) {
+        int item = c.inventorySlot(slot).getItem();
+        int menu = slot < 9 ? 36 + slot : slot;   // the inventory screen: main 9..35, hotbar 36..44
+        if (Trace.sink != null) Trace.sink.event(ticks, "repair", cx(), cy(), cz(), mcb.build.ItemInfo.name(item) + " " + c.durability(slot)[0] + "/" + c.durability(slot)[1]);
+        c.releaseKeys();
+        inventoryOpenByMe = true;
+        c.openInventory(); tick();
+        c.clickSlot(menu, 40, SlotClick.SWAP); tick();   // -> off hand
+        c.closeScreen(); tick();
+        inventoryOpenByMe = false;
+        repairs++;
+        try {
+            if (!hold(bottleItem)) return;
+            c.allowItemUse(true);
+            c.look(c.yaw(), 90f);
+            for (int n = 0; n < 200 && count(bottleItem) > 0 && !c.dead(); n++) {
+                // (the tool is in the off hand: its durability is not in the 36 slots; stop after enough throws for it)
+                c.clickUse(); bottlesThrown++;
+                for (int w = 0; w < 4; w++) tick();
+                if (offhandMended()) break;
+            }
+            for (int w = 0; w < 20; w++) tick();   // the last orbs
+        } finally {
+            c.allowItemUse(false);
+            // back from the off hand into the slot it came from (empty now, or holding what took its place)
+            inventoryOpenByMe = true;
+            c.openInventory(); tick();
+            c.clickSlot(menu, 40, SlotClick.SWAP); tick();
+            c.closeScreen(); tick();
+            inventoryOpenByMe = false;
+        }
+    }
+    boolean offhandMended() { int[] d = c.durability(40); return d[1] <= 0 || d[0] <= d[1] * 0.1; }
+
+    // ------------------------------------------------------------------ (survival3) MCB_TILL
+    /** MCB_TILL: a farmland cell of the target that holds dirt, grass or a dirt path (dry farmland turns back to dirt by
+     *  random ticks, and the bill has only so much farmland) is tilled with the kit hoe (a use click on its top face, air
+     *  above) instead of being broken and replaced from stock. */
+    static final boolean TILL = Sw.env("MCB_TILL") != null;
+    public static long tills;
+    static boolean[] tillT, tillW;
+    static void tillTables() {
+        int n = StateInfo.block.length; boolean[] a = new boolean[n], b = new boolean[n];
+        for (int i = 0; i < n; i++) { String nm = StateInfo.name(i).replaceAll("\\[.*", ""); nm = nm.substring(nm.indexOf(':') + 1);
+            a[i] = nm.equals("farmland"); b[i] = nm.equals("dirt") || nm.equals("grass_block") || nm.equals("dirt_path"); }
+        tillT = a; tillW = b;
+    }
+    static int tillDirtState = -1;
+    static int tillDirt() {
+        if (tillDirtState < 0) tillDirtState = Math.max(0, StateInfo.defaultState("dirt"));
+        return tillDirtState;
+    }
+    static boolean tillTarget(int t) { if (tillT == null) tillTables(); return tillT[t]; }
+    static boolean tillable(int w) { if (tillT == null) tillTables(); return tillW[w]; }
+    int hoeItem() { return tools != null && tools.length >= 4 && count(tools[3]) > 0 ? tools[3] : -1; }
+    boolean till(int x, int y, int z) {
+        if (g.get(x, y + 1, z) != 0) return false;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var e = c.eye();
+            double dx = x + 0.5 - e.x, dy = y + 1 - e.y, dz = z + 0.5 - e.z;
+            if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.3 || dy > -0.2) {
+                Stance st = planStance(x, y + 1, z, null, true);
+                if (st == null || !goTo(st)) return false;
+                if (!c.onGround()) settle();
+                e = c.eye();
+                dx = x + 0.5 - e.x; dy = y + 1 - e.y; dz = z + 0.5 - e.z;
+                if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.1) continue;
+            }
+            if (!hold(tools[3])) return false;
+            lookAt(x + 0.5, y + 1, z + 0.5);
+            c.forceHit(new mcb.game.Hit(x + 0.5, y + 1, z + 0.5, 1, x, y, z, false));
+            c.clickUse();
+            tick(); tick();
+            if (tillTarget(g.get(x, y, z))) { tills++; return true; }
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ (survival3) MCB_HARVEST
+    /** MCB_HARVEST: when a build block that the ground round the site is made of (grass, dirt, sand, red sand, gravel,
+     *  stone and its kinds, clay, podzol, mycelium, moss, snow, terracotta, sandstone ...) is out of stock in the
+     *  inventory and the containers, the bot digs up to n of it from ground cells of the grid outside the box (two
+     *  clear of it and of the containers), standing on each and breaking it underfoot with the silk-touch tool (the
+     *  block drops itself; dirt from grass with the sword: no silk). As QUARRY, only those cells become breakable. */
+    static final boolean HARVEST = Sw.env("MCB_HARVEST") != null;
+    public static long harvests, harvested, harvestFails;
+    final java.util.HashMap<Integer, Long> harvestNext = new java.util.HashMap<>();
+    static final String[] HARVEST_NAMES = {"grass_block", "dirt", "coarse_dirt", "podzol", "mycelium", "sand", "red_sand", "gravel", "stone", "granite", "diorite", "andesite",
+        "deepslate", "tuff", "calcite", "clay", "moss_block", "snow_block", "terracotta", "white_terracotta", "orange_terracotta", "yellow_terracotta", "brown_terracotta",
+        "red_terracotta", "light_gray_terracotta", "sandstone", "red_sandstone", "mud", "packed_ice", "ice", "rooted_dirt", "netherrack", "cobblestone", "mossy_cobblestone"};
+    boolean harvestable(int item) {
+        for (String n : HARVEST_NAMES) { int st = StateInfo.defaultState(n); if (st > 0 && StateInfo.item[st] == item) return true; }
+        return false;
+    }
+    void harvest(int item, int n) {
+        int grass = StateInfo.block[StateInfo.defaultState("grass_block")], dirtSt = StateInfo.defaultState("dirt");
+        boolean dirtFromGrass = dirtSt > 0 && StateInfo.item[dirtSt] == item && swordItem >= 0;
+        long t0 = ticks, h0 = harvested;
+        harvests++;
+        if (Trace.sink != null) Trace.sink.event(ticks, "harvest", cx(), cy(), cz(), mcb.build.ItemInfo.name(item));
+        String old = enter("harvest");
+        int bx = cx(), bz = cz(), callFails = 0;
+        try {
+            for (int round = 0; round < n + 8 && harvested - h0 < n && freeSlots() > 1 && !c.dead(); round++) {
+                int best = -1; long bestD = Long.MAX_VALUE;
+                for (int z = g.z0 + 1; z < g.z0 + g.nz - 1; z++) for (int x = g.x0 + 1; x < g.x0 + g.nx - 1; x++) {
+                    if (x >= g.ox - 2 && x < g.ox + g.sx + 2 && z >= g.oz - 2 && z < g.oz + g.sz + 2) continue;
+                    // the top solid cell of the column
+                    for (int y = g.y0 + g.ny - 3; y > g.y0; y--) {
+                        int w = g.cur[g.idx(x, y, z)];
+                        if (w == 0 || StateInfo.walkThrough[w]) continue;
+                        int i = g.idx(x, y, z);
+                        boolean kind = StateInfo.item[w] == item || (dirtFromGrass && StateInfo.block[w] == grass);
+                        if (kind && !quarryBad.contains(i) && !scaffold.contains(i) && g.cur[g.idx(x, y + 1, z)] == 0 && g.cur[g.idx(x, y + 2, z)] == 0 && !StateInfo.gravity[g.cur[g.idx(x, y + 1, z)]]) {
+                            boolean nearChest = false;
+                            for (int dz = -2; dz <= 2 && !nearChest; dz++) for (int dx = -2; dx <= 2 && !nearChest; dx++) for (int dy = -1; dy <= 3 && !nearChest; dy++) nearChest = isSupplyChest(x + dx, y + dy, z + dz);
+                            if (nearChest) quarryBad.add(i);
+                            else { long d = (long) Math.abs(x - bx) + Math.abs(z - bz) + 2L * Math.abs(y - cy()); if (d < bestD) { bestD = d; best = i; } }
+                        }
+                        break;
+                    }
+                }
+                if (best < 0) break;
+                int x = g.xOf(best), y = g.yOf(best), z = g.zOf(best);
+                boolean ok = false;
+                int before = count(item);
+                if (route(x, y + 1, z, 6000) && travel()) {
+                    quarryAllow = best;
+                    forceTool = StateInfo.item[g.cur[best]] == item ? -1 : swordItem;
+                    try { ok = breakUnderfoot(x, y + 1, z, x, y, z); } finally { quarryAllow = -1; forceTool = -1; }
+                    if (ok) { for (int t = 0; t < 10; t++) tick(); collectDrops(item); }
+                }
+                if (ok && count(item) > before) { harvested += count(item) - before; bx = x; bz = z; } else { harvestFails++; quarryBad.add(best); if (++callFails >= 4) break; }
+            }
+        } finally { activity = old; }
+        if (verbose) log("HARVEST " + mcb.build.ItemInfo.name(item) + ": " + (harvested - h0) + " in " + (ticks - t0) + " ticks");
     }
 
     void torchHere() {
@@ -1580,7 +2024,8 @@ public final class Builder extends Supplies {
     }
 
     @Override void guardHealth() {
-        if (EAT || SLEEP || HUTNIGHT || TORCHES) survivalCare();
+        if (FIGHT && c.onGround()) fightHook();
+        if (EAT || SLEEP || HUTNIGHT || TORCHES || TOOL_REPAIR) survivalCare();
         if (Nav.SNOW_DIG && !c.dead()) snowEscape();
         if (c.health() >= 10 || c.dead()) return;
         retreats++;
@@ -1754,7 +2199,7 @@ public final class Builder extends Supplies {
         askForLoose(y);
         int t = g.tgt[i];
         Spec sp = spec(t);
-        if (!sp.placeable) { skip(i, "cannot be placed by hand: " + StateInfo.descriptionId[t].replace("block.minecraft.", "")); return SKIP; }
+        if (!sp.placeable && !(TILL && tillTarget(t) && hoeItem() >= 0)) { skip(i, "cannot be placed by hand: " + StateInfo.descriptionId[t].replace("block.minecraft.", "")); return SKIP; }
         // FLOOD_SEAL: water in the cell under a cell of the bottom layer (a dip below the floor the water ran into) is
         // filled with a loose block first: the bottom layer needs a face there, and the bot a floor (it stays: outside the box)
         if (FLOOD_SEAL && y == g.oy && g.in(x, y - 1, z) && StateInfo.water[g.get(x, y - 1, z)] && count(scaffoldItem) > 0 && fillTried.add(g.idx(x, y - 1, z))) {
@@ -1783,6 +2228,13 @@ public final class Builder extends Supplies {
                 }
                 if (matches(g.get(x, y, z), t)) return PLACED;
                 skip(i, "could not be set right"); return SKIP;
+            }
+            else if (TILL && tillTarget(t) && tillable(w) && hoeItem() >= 0) {
+                // (survival3) MCB_TILL: farmland that dried back to dirt (or grass in a farmland cell): the hoe on its top
+                if (till(x, y, z) && matches(g.get(x, y, z), t)) return PLACED;
+                if (StateInfo.block[g.get(x, y, z)] == StateInfo.block[t]) return PLACED;   // (moisture differs only)
+                if (CELL_CLEAR && cellClearable(w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }
+                else { skip(i, "could not till"); return SKIP; }
             }
             else if (CELL_CLEAR && cellClearable(w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }   // (cleared: placed below)
             else { skip(i, "occupied by another block"); return SKIP; }
@@ -1815,6 +2267,12 @@ public final class Builder extends Supplies {
                 mustFetch = ItemInfo.NONE;
             }
             if (count(sp.item) == 0 && !stranded) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(sp.item); }
+            // (survival3) MCB_HARVEST: a natural block the build needs, out of stock everywhere: dug from the ground round the site
+            if (HARVEST && count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && harvestable(sp.item) && ticks >= harvestNext.getOrDefault(sp.item, 0L)) {
+                long h0 = harvested;
+                harvest(sp.item, 24);
+                if (harvested == h0) harvestNext.put(sp.item, ticks + 6000);   // (nothing to be had: not again for a while)
+            }
             // (logistics) a box holds it but neither a spot for the box nor the chests could be had from here: the cell
             // waits (once) rather than being given up
             if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0 && boxDefers.merge(i, 1, Integer::sum) <= 1) { boxDeferred++; deferWhy = "box: no spot, no way to the chests"; return DEFER; }
@@ -1847,6 +2305,14 @@ public final class Builder extends Supplies {
         }
         // GATE_PLACE: an open fence gate goes in already facing the target's way (see gateStrictPlaced)
         boolean gateCell = StateInfo.fenceGate[t] && !StateInfo.closedGate[t] && gateDir(t) >= 0 && !gateLoose.contains(i);
+        if (TILL && tillTarget(t) && hoeItem() >= 0) {
+            // (survival3) MCB_TILL: dirt first, then the hoe makes it farmland
+            int dirt = tillDirt();
+            if (dirt > 0 && g.cur[i] == 0) { int rd = attempt(x, y, z, dirt, spec(dirt), true); if (rd != PLACED) return rd; }
+            if (tillable(g.get(x, y, z)) && till(x, y, z)) return PLACED;
+            if (StateInfo.block[g.get(x, y, z)] == StateInfo.block[t]) return PLACED;
+            deferWhy = "till failed"; return DEFER;
+        }
         int r = attempt(x, y, z, t, sp, true);
         if (gateCell && r == DEFER) {
             // (from beside a gate against a wall only a spot off the middle of a block will do)
@@ -1994,6 +2460,7 @@ public final class Builder extends Supplies {
             // (nor is the upper half of a door, the head of a bed ... that came with its other part, even where the
             // target leaves that cell empty: breaking it would take the whole thing)
             boolean wrong = !StateInfo.technical[w] && !StateInfo.secondary[w] && (t == 0 ? !isSupplyChest(x, y, z) : !sameKind(w, t) && !sameFamily(w, t) && w != spec(t).first);
+            if (wrong && GRASS_DIRT && grassOk(i)) wrong = false;
             if (!wrong) continue;
             strays++;
             if (verbose && strays < 20) log("STRAY " + StateInfo.name(w) + " at " + rel(x, y, z) + " (target " + StateInfo.name(t) + ")");

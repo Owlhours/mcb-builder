@@ -257,8 +257,23 @@ public final class Nav {
         return (mine != null ? 5 : 1) * (2 * (Math.abs(tx - x) + Math.abs(tz - z)) * C_WALK + (dy > 0 ? dy * (climbH > 0 ? climbH : towersOn ? C_TOWER + towerPenalty : C_PILLAR + scaffoldPenalty) : -dy * 2));
     }
 
+    /** (survival3) MCB_HOTFLOOR: a stand on magma, or with a cactus / fire / lit campfire beside the feet or the head,
+     *  costs HOT_COST more (routes go round them when they can; the walk sneaks over magma: Body.follow0). */
+    static final boolean HOT_FLOOR = Sw.env("MCB_HOTFLOOR") != null;
+    static final int HOT_COST = Sw.envInt("MCB_HOTFLOOR_COST", 12);
+    private boolean hotStand(int x, int y, int z) {
+        if (StateInfo.hot[g.get(x, y - 1, z)]) return true;
+        for (int dy = 0; dy <= 1; dy++)
+            for (int d = 0; d < 4; d++) {
+                int s = g.get(x + (d == 0 ? 1 : d == 1 ? -1 : 0), y + dy, z + (d == 2 ? 1 : d == 3 ? -1 : 0));
+                if (StateInfo.hazard[s] && !StateInfo.lava[s]) return true;
+            }
+        return false;
+    }
+
     private void relax(int from, int x, int y, int z, int c, byte h) {
         if (!g.in(x, y, z)) return;
+        if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
         int i = g.idx(x, y, z);
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;

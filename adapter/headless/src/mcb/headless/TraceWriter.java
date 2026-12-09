@@ -854,7 +854,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); continue; }
             if (a == 0) { if (w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) { cls = 3; leftover++; } }
             else if (w == 0) { cls = 1; missing++; }
-            else if (!Judge.rightCell(a, w)) { cls = 2; wrong++; }
+            else if (!Judge.rightCell(a, w) && !Judge.grassAsDirt(target, i, y, a, w)) { cls = 2; wrong++; }   // (survival3: dirt for grass under a grass killer is right, as in Judge.judge)
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); }
         }
         right = j.targetCells - j.missing - j.wrong;

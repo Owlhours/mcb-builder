@@ -42,6 +42,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class BlockFacts {
     /** (survival) MCB_LAVAGUARD: lava is an obstacle with a one-cell margin (see Grid.stand16). */
     public static final boolean LAVA_GUARD = mcb.bot.Sw.env("MCB_LAVAGUARD") != null;
+    /** (survival3) MCB_TILL: see Builder.TILL. */
+    public static final boolean TILL = mcb.bot.Sw.env("MCB_TILL") != null;
     /** (survival) MCB_SNOWGUARD: powder snow is an obstacle (not walked into, not stood in). */
     public static final boolean SNOW_GUARD = mcb.bot.Sw.env("MCB_SNOWGUARD") != null;
     private BlockFacts() { }
@@ -128,6 +130,14 @@ public final class BlockFacts {
             StateInfo.hazard[i] = (b instanceof net.minecraft.world.level.block.CampfireBlock && s.getValue(BlockStateProperties.LIT))
                 || b == Blocks.CACTUS || b == Blocks.WITHER_ROSE || b instanceof net.minecraft.world.level.block.BaseFireBlock;
             StateInfo.hot[i] = b == Blocks.MAGMA_BLOCK;
+            // (survival3) grass under this block cannot stay alive (SpreadingSnowyBlock.canStayAlive in 26.2): a full fluid, or
+            // light dampening into the grass from above of 15; a single snow layer keeps it alive
+            {
+                boolean snow1 = b == Blocks.SNOW && s.getValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS) == 1;
+                boolean kills = !snow1 && (s.getFluidState().isFull() || net.minecraft.world.level.lighting.LightEngine.getLightDampeningInto(
+                    Blocks.GRASS_BLOCK.defaultBlockState(), s, net.minecraft.core.Direction.UP, s.getLightDampening()) >= 15);
+                StateInfo.killsGrass[i] = kills;
+            }
             StateInfo.lava[i] = b == Blocks.LAVA;
             StateInfo.water[i] = StateInfo.fluid[i] && s.getFluidState().is(net.minecraft.tags.FluidTags.WATER) && StateInfo.noCollision[i];
             StateInfo.tool[i] = (byte) (s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE) ? 1 : s.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_AXE) ? 2
@@ -187,6 +197,8 @@ public final class BlockFacts {
             Item it = b.asItem();
             if (b instanceof FlowerPotBlock) it = Items.FLOWER_POT;
             if (b == Blocks.WATER_CAULDRON || b == Blocks.LAVA_CAULDRON || b == Blocks.POWDER_SNOW_CAULDRON) it = Items.CAULDRON;
+            // (survival3) MCB_TILL: farmland is made from dirt with a hoe (its own item is not obtainable in survival)
+            if (TILL && b == Blocks.FARMLAND) it = Items.DIRT;
             StateInfo.item[i] = itemId(it);
             int cnt = 1;
             if (s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE) cnt = 2;

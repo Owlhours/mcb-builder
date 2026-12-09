@@ -510,6 +510,7 @@ public final class Env {
      * defaults). GameTestServer.create with the FLAT preset swapped for NORMAL (its constructor is private).
      */
     public static Env bootSurvival(Path universe, long worldSeed) throws Exception {
+        mcb.bot.Sw.survivalWorld();   // (default3) survival3's set takes its defaults in this process
         SharedConstants.tryDetectVersion();
         // (simsurv, MCB_SURV_DET) identity hashes repeatable from here on (DetHash): logging / netty init above asks for
         // a varying number of them; the registries Bootstrap creates next get the same ones in every run
