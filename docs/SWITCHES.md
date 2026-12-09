@@ -43,6 +43,8 @@ The 19 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only o
 | `MCB_SUPPLYFIX_WAIT` | 600 | See `MCB_SUPPLYFIX`. |
 | `MCB_SUPPLYFIX_WAITS` | 6 | See `MCB_SUPPLYFIX`. |
 | `MCB_SUPPLYFIX_ROUNDS` | 4 | See `MCB_SUPPLYFIX`: after the repair, a bot that was cut off from its chests during the run and whose build still fails waits (`_WAIT` x `_WAITS`), forgets the stranding and repairs again, at most this many rounds (two rounds that place nothing end it). |
+| `MCB_PITESCAPE` | off | (survmid, stranded recovery) Cut off from its chests while standing below the site's floor (a dip it filled round itself, a cave it fell into; the last-resort searches never break ground under the floor): the bot climbs out on its own column (breaks the block over its head unless it is a finished cell of the build, lava or water; a loose block under its feet; again) until it stands at floor level or higher and a route to the chests exists. Events `pit_escape`, `pit_escape_end`. |
+| `MCB_PITESCAPE_MAX` | 40 | See `MCB_PITESCAPE`: most blocks one climb puts under the bot. |
 | `MCB_CREEPER` | off | (survmid) With MCB_FIGHT: a creeper within this many blocks (e.g. 7) starts the fight, not only one within 4, so the sword is in hand, its meter full and the view on the creeper when it walks into reach (at 4 a blast usually came before the second hit). |
 | `MCB_CREEPER_WAIT` | 100 | See `MCB_CREEPER`: ticks a fight waits for a creeper that is still coming. |
 | `MCB_SURV_MOVECHEST` | off | (survmid, harness test hook) At this tick the survival runner moves the first storage chest's contents into a new double chest beside the hut's porch and removes the old chest (tests MCB_SUPPLYFIX's rescan). |

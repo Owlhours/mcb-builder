@@ -1914,4 +1914,55 @@ abstract class Moves extends BuildState {
         }
         return hopeless;
     }
+
+    /** (survmid) MCB_PITESCAPE: stranded below the site's floor (a dip it filled round itself, a cave it fell into): the
+     *  last-resort searches never break ground under the floor (mineTicks), so the bot climbs out on its own column
+     *  instead - the block over its head is broken (not a cell of the build, not lava/water), a loose block goes under its
+     *  feet (pillar), and again, until it stands at floor level or higher and a route to the goal exists. Gravity blocks
+     *  that come down are broken again as they land. The pillar's blocks are temporary ones (taken down by the clean-up). */
+    static final boolean PIT_ESCAPE = Sw.env("MCB_PITESCAPE") != null;
+    static final int PIT_ESCAPE_MAX = Sw.envInt("MCB_PITESCAPE_MAX", 40);
+    public long pitEscapes, pitEscapeFails, pitEscapeSteps;
+    long lastPitEscape = -100000;
+    boolean pitEscape(int gx, int gy, int gz) {
+        if (!PIT_ESCAPE || cy() >= g.oy || ticks - lastPitEscape < 400) return false;
+        lastPitEscape = ticks;
+        int y00 = cy();
+        if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape", cx(), cy(), cz(), "below the floor at " + rel(cx(), cy(), cz()) + ", goal " + rel(gx, gy, gz));
+        String old = enter("climb");
+        try {
+            for (int step = 0; step < PIT_ESCAPE_MAX; step++) {
+                int x = cx(), y = cy(), z = cz();
+                if (y >= g.oy - 1 && search(gx, gy, gz, 200000)) {
+                    pitEscapes++;
+                    if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape_end", x, y, z, "out after " + step + " blocks, " + (y - y00) + " up");
+                    return true;
+                }
+                if (count(scaffoldItem) == 0) break;
+                // the cell the pillar's block goes into: never a cell of the build
+                if (g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0) break;
+                // head room for the jump: y+2 clear (falling blocks: broken as they land)
+                boolean clear = false;
+                for (int k = 0; k < 8 && !clear; k++) {
+                    int w = g.get(x, y + 2, z);
+                    if (w == 0 || StateInfo.walkThrough[w] && !StateInfo.water[w] && !StateInfo.hazard[w]) { clear = true; break; }
+                    if (StateInfo.hazard[w] || StateInfo.water[w] || StateInfo.hazard[g.get(x, y + 3, z)]) break;
+                    if (g.in(x, y + 2, z) && g.tgt[g.idx(x, y + 2, z)] != 0 && g.cur[g.idx(x, y + 2, z)] == g.tgt[g.idx(x, y + 2, z)]) break;
+                    settle();
+                    var e = c.eye();
+                    double ax = x + 0.5, ay = y + 2.0, az = z + 0.5;
+                    if (findBreak(x, y + 2, z, e.x, e.y, e.z, click)) { ax = click.ax; ay = click.ay; az = click.az; }
+                    if (!breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, breakTicks(w) + 40))) break;
+                    for (int q = 0; q < 12; q++) tick();   // (sand or gravel above comes down now)
+                }
+                if (!clear) break;
+                if (!pillar(x, y, z)) break;
+                pitEscapeSteps++;
+            }
+        } finally { activity = old; }
+        pitEscapeFails++;
+        if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape_end", cx(), cy(), cz(), "failed at " + rel(cx(), cy(), cz()));
+        if (verbose) log("pit escape failed at " + rel(cx(), cy(), cz()) + " head=" + StateInfo.name(g.get(cx(), cy() + 2, cz())));
+        return false;
+    }
 }
