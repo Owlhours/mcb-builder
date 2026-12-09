@@ -1188,6 +1188,14 @@ abstract class Supplies extends Scaffolds {
                 }
                 // (FLOOD_SEAL) standing in water it cannot climb out of: drain it, then once more
                 if (!ok && FLOOD_SEAL && unstrand()) { ok = search(ax, ay, az, 200000) && travel(); }
+                // (survmid) MCB_SUPPLYFIX: the stand registered for this container cannot be reached (the hut burned,
+                // the way is blocked, the floor in front of the chest is gone): another stand in reach of it, waiting
+                // and trying again; a container that is gone is dropped from the list (its items are drops now)
+                if (!ok && SUPPLY_FIX && !depot) {
+                    int r = recoverAccess(first);
+                    if (r == 0) { k++; continue; }
+                    if (r == 1) ok = true;
+                }
                 if (!ok) {
                     if (verbose) {
                         StringBuilder sb2 = new StringBuilder("cannot reach chest; pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " ground=" + c.onGround() + " stand=" + g.stand16(cx(), cy(), cz()) + " expanded=" + nav.expanded + " around (y+2..y-1; rows z-1..z+1, cols x-1..x+1):");
@@ -1203,6 +1211,14 @@ abstract class Supplies extends Scaffolds {
                                 sb3.append(' ').append(g.get(qx, qy, qz) == 0 ? "." : a0 + "," + a1 + "," + a2 + (g.stand16(qx, qy, qz) >= 0 ? "s" : ""));
                             } } }
                             log(sb3.toString());
+                            // (survmid, measuring) the bot's own view round the chest's stand: s = stand16 >= 0 at the stand's
+                            // level, h = a hazard at feet/head/floor, d = door, c = container, G = the stand, # = solid, . = air (no floor)
+                            StringBuilder sb4 = new StringBuilder("STRANDMAP goal " + rel(ax, ay, az) + " stand16=" + g.stand16(ax, ay, az) + " goalFeet=" + StateInfo.name(g.get(ax, ay, az)) + " goalFloor=" + StateInfo.name(g.get(ax, ay - 1, az)) + ":");
+                            for (int dz = -7; dz <= 7; dz++) { sb4.append(" | ").append(az + dz - g.oz).append(' '); for (int dx = -7; dx <= 7; dx++) {
+                                int qx = ax + dx, qz = az + dz; int f = g.get(qx, ay, qz), hd = g.get(qx, ay + 1, qz), fl = g.get(qx, ay - 1, qz);
+                                char ch = dx == 0 && dz == 0 ? 'G' : StateInfo.chest[f] ? 'c' : StateInfo.doorEdges[f] != 0 ? 'd' : (StateInfo.hazard[f] || StateInfo.hazard[hd] || StateInfo.hazard[fl]) ? 'h' : g.stand16(qx, ay, qz) >= 0 ? 's' : f != 0 ? '#' : '.';
+                                sb4.append(ch); } }
+                            log(sb4.toString());
                         }
                     }
                     stranded = true; strandedTick = ticks; return;
@@ -1337,6 +1353,83 @@ abstract class Supplies extends Scaffolds {
     }
 
     /** (The client mod) Reads every registered container once: walks there, opens it, writes down what is in it. */
+    /** (survmid) MCB_SUPPLYFIX (owner 12-09, "make the recovery general"): when the way to a container's registered stand
+     *  fails, (1) a container that is no longer there is dropped from the list; (2) another stand is looked for: a cell
+     *  the bot can stand in (no hazard at feet, head or floor) from which the container's block is within reach,
+     *  nearest the bot first, at most SUPPLY_TRIES routes; the container's entries take the new stand; (3) none: the
+     *  bot waits SUPPLY_WAIT ticks where it is (fights and the night hook run) and tries again, at most SUPPLY_WAITS
+     *  times, then it is stranded as before. Returns 1 = at a new stand, 0 = container gone, -1 = no way. Containers
+     *  that moved: MCB_SUPPLYFIX also re-reads containers it finds in the grid near the old ones (supplyRescan). */
+    static final boolean SUPPLY_FIX = Sw.env("MCB_SUPPLYFIX") != null;
+    static final int SUPPLY_TRIES = Sw.envInt("MCB_SUPPLYFIX_TRIES", 12), SUPPLY_WAIT = Sw.envInt("MCB_SUPPLYFIX_WAIT", 600), SUPPLY_WAITS = Sw.envInt("MCB_SUPPLYFIX_WAITS", 6);
+    public static long supplyNewStands, supplyGone, supplyWaits, supplyFails;
+    /** Ticks of the last full failure (all waits used): another full round only after SUPPLY_WAIT * SUPPLY_WAITS more. */
+    long supplyFailTick = -1_000_000;
+
+    int recoverAccess(Site.Stock first) {
+        int x = first.chestX, y = first.chestY, z = first.chestZ;
+        if (g.in(x, y, z) && !isContainerHere(x, y, z)) {
+            supplyGone++;
+            if (Trace.sink != null) Trace.sink.event(ticks, "supply_gone", x, y, z, "container gone: " + mcb.build.StateInfo.name(g.get(x, y, z)));
+            for (Site.Stock s : stock) if (s.chestX == x && s.chestY == y && s.chestZ == z) s.count = 0;
+            return 0;
+        }
+        if (ticks - supplyFailTick < (long) SUPPLY_WAIT * SUPPLY_WAITS) return -1;
+        for (int round = 0; round <= SUPPLY_WAITS && !c.dead(); round++) {
+            if (round > 0) {
+                supplyWaits++;
+                if (Trace.sink != null) Trace.sink.event(ticks, "supply_wait", x, y, z, "no stand in reach of the container could be reached; waiting " + SUPPLY_WAIT);
+                for (int w = 0; w < SUPPLY_WAIT && !c.dead(); w++) { if (w % 20 == 0) careHook(); tick(); }
+                if (!c.onGround()) settle();
+            }
+            int[] st = newStand(first);
+            if (st != null) {
+                for (Site.Stock s : stock) if (s.chestX == x && s.chestY == y && s.chestZ == z) { s.ax = st[0]; s.ay = st[1]; s.az = st[2]; }
+                supplyNewStands++;
+                if (Trace.sink != null) Trace.sink.event(ticks, "supply_stand", st[0], st[1], st[2], "new stand for the container at " + rel(x, y, z));
+                return 1;
+            }
+        }
+        supplyFails++; supplyFailTick = ticks;
+        return -1;
+    }
+
+    boolean isContainerHere(int x, int y, int z) {
+        int w = g.get(x, y, z);
+        if (w == 0) return false;
+        String n = mcb.build.StateInfo.name(w);
+        return mcb.build.StateInfo.chest[w] || n.contains("chest") || n.contains("barrel") || n.contains("shulker_box");
+    }
+
+    /** A reachable stand from which the container block is in reach; the bot is there when it returns non-null. */
+    int[] newStand(Site.Stock first) {
+        int x = first.chestX, y = first.chestY, z = first.chestZ;
+        java.util.List<int[]> cand = new java.util.ArrayList<>();
+        for (int dy = -3; dy <= 2; dy++) for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
+            int sx = x + dx, sy = y + dy, sz = z + dz;
+            if (!g.in(sx, sy, sz) || g.stand16(sx, sy, sz) < 0) continue;
+            int f = g.get(sx, sy, sz), h = g.get(sx, sy + 1, sz), fl = g.get(sx, sy - 1, sz);
+            if (mcb.build.StateInfo.hazard[f] || mcb.build.StateInfo.hazard[h] || mcb.build.StateInfo.hazard[fl]) continue;
+            // the eye (standing) to the nearest point of the container's block
+            double ex = sx + 0.5, ey = sy + g.stand16(sx, sy, sz) / 16.0 + 1.62, ez = sz + 0.5;
+            double px = Math.max(x, Math.min(x + 1, ex)), py = Math.max(y, Math.min(y + 1, ey)), pz = Math.max(z, Math.min(z + 1, ez));
+            double d = Math.sqrt((px - ex) * (px - ex) + (py - ey) * (py - ey) + (pz - ez) * (pz - ez));
+            if (d > 4.2 || (dx == 0 && dz == 0 && dy >= -1 && dy <= 0)) continue;
+            double fromBot = Math.abs(sx - cx()) + Math.abs(sz - cz()) + 2 * Math.abs(sy - cy());
+            cand.add(new int[] {sx, sy, sz, (int) (fromBot * 4 + d)});
+        }
+        cand.sort(java.util.Comparator.comparingInt(a -> a[3]));
+        int tries = 0;
+        for (int[] cd : cand) {
+            if (tries++ >= SUPPLY_TRIES) break;
+            if (cx() == cd[0] && cy() == cd[1] && cz() == cd[2]) return cd;
+            boolean ok = search(cd[0], cd[1], cd[2], 200000);
+            if (!ok) { nav.mine = this::mineTicks; nav.effort = 20; try { ok = search(cd[0], cd[1], cd[2], 200000); } finally { nav.mine = null; nav.effort = 1; } }
+            if (ok && travel() && cx() == cd[0] && cy() == cd[1] && cz() == cd[2]) return cd;
+        }
+        return null;
+    }
+
     /** (survmid) MCB_CHESTAIM: a container is clicked with a look (or ANYFACE's forced hit) on the container block
      *  itself, not at a fixed point of it. The fixed point (the block's centre, 0.45 up) is seen past the edge of the
      *  block above from a stand close beside it, so with chests two high the click opened the upper chest: in the
@@ -1386,6 +1479,7 @@ abstract class Supplies extends Scaffolds {
         for (Site.Stock s : stock) if (seen.add(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ))) keys.add(s);
         for (Site.Stock first : keys) {
             boolean ok = (cx() == standX(first) && cy() == standY(first) && cz() == standZ(first)) || (search(standX(first), standY(first), standZ(first), 200000) && travel());
+            if (!ok && SUPPLY_FIX && !depot) ok = recoverAccess(first) == 1;
             if (!ok) { surveyFailures.add(first.chestX + " " + first.chestY + " " + first.chestZ + ": no way there"); continue; }
             settle();
             aimContainer(first);
