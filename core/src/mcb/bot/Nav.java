@@ -922,7 +922,7 @@ public final class Nav {
                 int v = foot[i];
                 if ((v & K_NAR) == 0) { v |= K_NAR | ((Grid.PFC ? narrowExposedAt(i, x, y, z) : narrowExposed(x, y, z)) ? F_NAR : 0); foot[i] = v; }
                 nar = (v & F_NAR) != 0;
-                if (PFM_CHECK && nar != narrowExposed(x, y, z)) throw new IllegalStateException("MCBX_PFMEMO=check: narrowExposed " + x + "," + y + "," + z);
+                if (PFM_CHECK) pfmCheckNar(nar, x, y, z);
             } else nar = narrowExposed(x, y, z);
             if (nar) { narrowRefused++; return -1; }
         }
@@ -930,7 +930,7 @@ public final class Nav {
         int v = foot[i];
         if ((v & K_S16) == 0) { v |= K_S16 | ((Grid.PFC ? g.stand16At(true, i, x, y, z) : g.stand16(x, y, z)) + 1) << 1; foot[i] = v; }
         int h = ((v >> 1) & 31) - 1;
-        if (FOOT_CHECK && h != g.stand16(x, y, z)) throw new IllegalStateException("footing memo: stand16 " + x + "," + y + "," + z);
+        if (FOOT_CHECK) footCheckS16(h, x, y, z);
         return h;
     }
 
@@ -961,15 +961,20 @@ public final class Nav {
         return doorway0(x, y, z, d, nx, nz);
     }
 
+    // (javaspeed) s16 and s16m run per cell: the path without MCBX_PFMEMO and the check modes are kept out of them (C2 inlines
+    // by bytecode size, counted before the static-final switches are folded)
     private int s16(int x, int y, int z) {
         if (PFM) return s16m(memoCell(x, y, z), x, y, z);
+        return s16Old(x, y, z);
+    }
+    private int s16Old(int x, int y, int z) {
         if (maxFall16 != NO_FALL_LIMIT && narrowExposed(x, y, z)) { narrowRefused++; return -1; }
         int i = memoCell(x, y, z);
         if (i < 0) return g.stand16(x, y, z);
         int v = foot[i];
         if ((v & K_S16) == 0) { v |= K_S16 | (g.stand16(x, y, z) + 1) << 1; foot[i] = v; }
         int h = ((v >> 1) & 31) - 1;
-        if (FOOT_CHECK && h != g.stand16(x, y, z)) throw new IllegalStateException("footing memo: stand16 " + x + "," + y + "," + z);
+        if (FOOT_CHECK) footCheckS16(h, x, y, z);
         return h;
     }
 
@@ -979,7 +984,7 @@ public final class Nav {
         int v = foot[i];
         if ((v & K_HANG) == 0) { v |= K_HANG | (g.hang(x, y, z) ? F_HANG : 0); foot[i] = v; }
         boolean r = (v & F_HANG) != 0;
-        if (FOOT_CHECK && r != g.hang(x, y, z)) throw new IllegalStateException("footing memo: hang " + x + "," + y + "," + z);
+        if (FOOT_CHECK && r != g.hang(x, y, z)) throw footDiff("hang ", x, y, z);
         return r;
     }
 
@@ -990,7 +995,7 @@ public final class Nav {
         int v = foot[i];
         if ((v & K_SCAF) == 0) { v |= K_SCAF | (isScaffold0(x, y, z) ? F_SCAF : 0); foot[i] = v; }
         boolean r = (v & F_SCAF) != 0;
-        if (FOOT_CHECK && r != isScaffold0(x, y, z)) throw new IllegalStateException("footing memo: scaffold " + x + "," + y + "," + z);
+        if (FOOT_CHECK && r != isScaffold0(x, y, z)) throw footDiff("scaffold ", x, y, z);
         return r;
     }
     private boolean isScaffold0(int x, int y, int z) { return g.in(x, y, z) && scafHas(g.idx(x, y, z)) && !g.isTower(x, y, z); }
@@ -1016,7 +1021,7 @@ public final class Nav {
         int v = foot[i];
         if ((v & K_MINE) == 0) { mineVal[i] = mine.ticks(x, y, z); foot[i] = v | K_MINE; }
         int t = mineVal[i];
-        if (FOOT_CHECK && t != mine.ticks(x, y, z)) throw new IllegalStateException("footing memo: mine " + x + "," + y + "," + z);
+        if (FOOT_CHECK && t != mine.ticks(x, y, z)) throw footDiff("mine ", x, y, z);
         return t;
     }
 
@@ -1045,16 +1050,28 @@ public final class Nav {
             if ((foot[i] & K_LAND) != 0) break;
             foot[i] |= K_LAND; landVal[i] = res;
         }
-        if (FOOT_CHECK) {
-            int r2 = ((g.y0 - 1) << 2) | L_NONE;
-            for (int yy = top; yy >= g.y0; yy--) {
-                if (g.stand16(x, yy, z) >= 0) { r2 = (yy << 2) | L_STAND; break; }
-                if (g.hang(x, yy, z)) { r2 = (yy << 2) | L_HANG; break; }
-                if (!g.passable(x, yy, z)) { r2 = (yy << 2) | L_SOLID; break; }
-            }
-            if (r2 != res) throw new IllegalStateException("landing memo " + x + "," + top + "," + z + ": " + res + " != " + r2);
-        }
+        if (FOOT_CHECK) landingCheck(x, top, z, res);
         return res;
+    }
+
+    // (check modes: MCB_FOOTMEMO_CHECK, MCBX_PFMEMO=check; out of the per-cell methods' bytecode)
+    private static IllegalStateException footDiff(String what, int x, int y, int z) {
+        return new IllegalStateException("footing memo: " + what + x + "," + y + "," + z);
+    }
+    private void footCheckS16(int h, int x, int y, int z) {
+        if (h != g.stand16(x, y, z)) throw footDiff("stand16 ", x, y, z);
+    }
+    private void pfmCheckNar(boolean nar, int x, int y, int z) {
+        if (nar != narrowExposed(x, y, z)) throw new IllegalStateException("MCBX_PFMEMO=check: narrowExposed " + x + "," + y + "," + z);
+    }
+    private void landingCheck(int x, int top, int z, int res) {
+        int r2 = ((g.y0 - 1) << 2) | L_NONE;
+        for (int yy = top; yy >= g.y0; yy--) {
+            if (g.stand16(x, yy, z) >= 0) { r2 = (yy << 2) | L_STAND; break; }
+            if (g.hang(x, yy, z)) { r2 = (yy << 2) | L_HANG; break; }
+            if (!g.passable(x, yy, z)) { r2 = (yy << 2) | L_SOLID; break; }
+        }
+        if (r2 != res) throw new IllegalStateException("landing memo " + x + "," + top + "," + z + ": " + res + " != " + r2);
     }
 
     private boolean search0(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
@@ -1531,7 +1548,7 @@ public final class Nav {
     private int doorway(int x, int y, int z, int d, int nx, int nz) {
         // (the usual case, remembered per cell and search: no door or gate in either column)
         if (footOn && doorFree(x, y, z) && doorFree(nx, y, nz)) {
-            if (FOOT_CHECK && doorway0(x, y, z, d, nx, nz) != 0) throw new IllegalStateException("footing memo: doorway " + x + "," + y + "," + z);
+            if (FOOT_CHECK && doorway0(x, y, z, d, nx, nz) != 0) throw footDiff("doorway ", x, y, z);
             return 0;
         }
         return doorway0(x, y, z, d, nx, nz);
