@@ -258,13 +258,14 @@ public final class Env {
         java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> list = (java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity>) blockEntityTickers;
         java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> pending = (java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity>) pendingBlockEntityTickers;
         gate.pos = at; tail.pos = at;
-        if (!gateIn) { wrapHoppers(list, 0); list.add(0, gate); list.add(tail); gateIn = true; }
+        if (!gateIn) { wrapHoppers(list, 0); groupRuns(list, 0); list.add(0, gate); list.add(tail); gateIn = true; }
         else if (list.get(list.size() - 1) != tail) {
             // tickers added outside a block entity phase go straight to the end of the list, after the tail mark
             int i = list.size() - 1;
             while (i >= 0 && list.get(i) != tail) i--;
             wrapHoppers(list, i + 1);
             if (i >= 0) list.remove(i);
+            groupRuns(list, Math.max(i, 0));
             list.add(tail);
             hoppersKnown = false;
         }
@@ -274,7 +275,7 @@ public final class Env {
     private void wrapHoppers(java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> l, int from) {
         for (int i = from, n = l.size(); i < n; i++) {
             net.minecraft.world.level.block.entity.TickingBlockEntity t = l.get(i);
-            if (t instanceof GateHopper || t instanceof GateCrafter || t == gate || t == tail) continue;
+            if (t instanceof GateHopper || t instanceof GateCrafter || t instanceof HopperRun || t == gate || t == tail) continue;
             if ("minecraft:hopper".equals(t.getType())) l.set(i, new GateHopper(t));
             else if (CRAFTING_TICKS != null && "minecraft:crafter".equals(t.getType()) && existing(t.getPos()) instanceof net.minecraft.world.level.block.entity.CrafterBlockEntity c) l.set(i, new GateCrafter(t, c));
         }
@@ -331,27 +332,84 @@ public final class Env {
         catch (IllegalAccessException e) { return false; }
         int hoppers = 0;
         for (int i = 1, n = list.size(); i < n; i++) {
-            if (!(list.get(i) instanceof GateHopper t) || t.isRemoved()) {
-                // (the tail mark and the rest: only kinds that move no items)
-                if (list.get(i) != tail && list.get(i) instanceof net.minecraft.world.level.block.entity.TickingBlockEntity o && !o.isRemoved() && !itemSafe(o)) return false;
+            Object e = list.get(i);
+            if (e instanceof HopperRun run) {
+                // (MCBX_HOPPERRUN) the hoppers of a run, one by one as they stood in the list
+                for (int k = 0, m = run.members.size(); k < m; k++) {
+                    int r = hopperInert(run.members.get(k), memo);
+                    if (r < 0) return false;
+                    hoppers += r;
+                }
                 continue;
             }
-            net.minecraft.core.BlockPos pos = t.getPos();
-            if (memo && inertMemo.contains(pos.asLong())) { hopperMemoHits++; hoppers++; continue; }
-            if (!(existing(pos) instanceof net.minecraft.world.level.block.entity.HopperBlockEntity h)) return false;
-            // (a cooldown of -1 is a hopper's first, before its first tick: it plays as 0 - not on cooldown, set to 0 on its next tick)
-            if (h.getLootTable() != null || !h.isEmpty() || (int) HOPPER_COOLDOWN.get(h) > 0) return false;
-            if (!holdsNothing(pos.above(), true)) return false;
-            if ((!noFeeder(pos) || !noFeeder(pos.above()))) return false;
-            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                // (the other half of a chest above)
-                net.minecraft.core.BlockPos q = pos.above().relative(d);
-                if (level.getBlockState(q).hasBlockEntity() && !noFeeder(q)) return false;
+            if (!(e instanceof GateHopper t) || t.isRemoved()) {
+                // (the tail mark and the rest: only kinds that move no items)
+                if (e != tail && e instanceof net.minecraft.world.level.block.entity.TickingBlockEntity o && !o.isRemoved() && !itemSafe(o)) return false;
+                continue;
             }
-            if (memo) inertMemo.add(pos.asLong());
-            hoppers++;
+            int r = hopperInert(t, memo);
+            if (r < 0) return false;
+            hoppers += r;
         }
         return hoppers > 0;
+    }
+    /** One hopper of the scan: 1 inert, 0 removed (not counted), -1 not inert. */
+    private int hopperInert(GateHopper t, boolean memo) {
+        if (t.inner.isRemoved()) return 0;
+        net.minecraft.core.BlockPos pos = t.inner.getPos();
+        if (memo && inertMemo.contains(pos.asLong())) { hopperMemoHits++; return 1; }
+        if (!(existing(pos) instanceof net.minecraft.world.level.block.entity.HopperBlockEntity h)) return -1;
+        // (a cooldown of -1 is a hopper's first, before its first tick: it plays as 0 - not on cooldown, set to 0 on its next tick)
+        if (h.getLootTable() != null || !h.isEmpty() || (int) HOPPER_COOLDOWN.get(h) > 0) return -1;
+        if (!holdsNothing(pos.above(), true)) return -1;
+        if ((!noFeeder(pos) || !noFeeder(pos.above()))) return -1;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            // (the other half of a chest above)
+            net.minecraft.core.BlockPos q = pos.above().relative(d);
+            if (level.getBlockState(q).hasBlockEntity() && !noFeeder(q)) return -1;
+        }
+        if (memo) inertMemo.add(pos.asLong());
+        return 1;
+    }
+
+    /*
+     * (javaspeed) MCBX_HOPPERRUN=1. Even in a tick that leaves the hoppers out, the level's block entity loop walks
+     * every ticker: ~10,000 wrappers asked "removed?", "where?", "does that chunk tick?" each tick was 26 % of the
+     * server thread of a hopper build. With this switch, hopper tickers that stand next to each other in the level's
+     * list are held by ONE list entry (a run); the level's loop sees one ticker per run. In a tick that ticks hoppers
+     * the run does for each of its hoppers, in their order, exactly what the level's loop does for a ticker (drop it if
+     * removed, else tick it if its chunk ticks); in a tick that leaves them out it does nothing. Tickers of other kinds
+     * keep their places between the runs, so the order of ticking is the list's order as before. A removed hopper stays
+     * in its run until the next tick that ticks hoppers (membership has no other effect).
+     */
+    static final boolean X_HOPPERRUN = "1".equals(System.getenv("MCBX_HOPPERRUN"));
+    private final class HopperRun implements net.minecraft.world.level.block.entity.TickingBlockEntity {
+        final java.util.ArrayList<GateHopper> members = new java.util.ArrayList<>();
+        @Override public void tick() {
+            if (skipHoppers) return;
+            int w = 0;
+            for (int r = 0, n = members.size(); r < n; r++) {
+                GateHopper g = members.get(r);
+                if (g.inner.isRemoved()) continue;
+                members.set(w++, g);
+                if (level.shouldTickBlocksAt(g.inner.getPos())) g.inner.tick();
+            }
+            for (int k = members.size() - 1; k >= w; k--) members.remove(k);
+        }
+        @Override public boolean isRemoved() { return members.isEmpty(); }
+        @Override public net.minecraft.core.BlockPos getPos() { return gate.pos; }
+        @Override public String getType() { return "mcb:hopper_run"; }
+    }
+    /** (MCBX_HOPPERRUN) From index from on: hopper wrappers standing next to each other become one run entry. */
+    private void groupRuns(java.util.List<net.minecraft.world.level.block.entity.TickingBlockEntity> l, int from) {
+        if (!X_HOPPERRUN) return;
+        int w = from; HopperRun run = null;
+        for (int r = from, n = l.size(); r < n; r++) {
+            net.minecraft.world.level.block.entity.TickingBlockEntity t = l.get(r);
+            if (t instanceof GateHopper g) { if (run == null) { run = new HopperRun(); l.set(w++, run); } run.members.add(g); }
+            else { run = null; l.set(w++, t); }
+        }
+        for (int k = l.size() - 1; k >= w; k--) l.remove(k);
     }
 
     private boolean onlyPlayers() {
