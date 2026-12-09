@@ -1938,7 +1938,9 @@ abstract class Moves extends BuildState {
                     if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape_end", x, y, z, "out after " + step + " blocks, " + (y - y00) + " up");
                     return true;
                 }
-                if (count(scaffoldItem) == 0) break;
+                // (no loose block left: a scaffolding block goes under the feet instead)
+                boolean useTower = count(scaffoldItem) == 0 && count(towerItem) > 0;
+                if (count(scaffoldItem) == 0 && !useTower) break;
                 // the cell the pillar's block goes into: never a cell of the build
                 if (g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0) break;
                 // head room for the jump: y+2 clear (falling blocks: broken as they land)
@@ -1955,12 +1957,18 @@ abstract class Moves extends BuildState {
                     var e = c.eye();
                     double ax = x + 0.5, ay = y + 2.0, az = z + 0.5;
                     if (findBreak(x, y + 2, z, e.x, e.y, e.z, click)) { ax = click.ax; ay = click.ay; az = click.az; }
-                    if (!breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, breakTicks(w) + 40))) break;
+                    pitAllow = new int[] {x, y + 2, z};
+                    boolean broke;
+                    try { broke = breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, breakTicks(w) + 40)); } finally { pitAllow = null; }
+                    if (!broke) { if (verbose) log("pit escape: break refused at " + rel(x, y + 2, z) + " " + StateInfo.name(w) + " natural=" + naturalGround(w) + " mayBreak=" + mayBreak(x, y + 2, z)); break; }
                     if (hi >= 0 && g.tgt[hi] != 0) { deferred.add(hi); brokenOut.add(hi); pitBorrowed++; }
                     for (int q = 0; q < 12; q++) tick();   // (sand or gravel above comes down now)
                 }
                 if (!clear) break;
-                if (!pillar(x, y, z)) break;
+                int si = scaffoldItem; boolean up;
+                if (useTower) scaffoldItem = towerItem;
+                try { up = pillar(x, y, z); } finally { scaffoldItem = si; }
+                if (!up) break;
                 pitEscapeSteps++;
             }
         } finally { activity = old; }

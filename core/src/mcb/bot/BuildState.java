@@ -228,12 +228,27 @@ abstract class BuildState extends Body {
         if (isSupplyChest(x, y, z)) return false;
         if (g.inBox(x, y, z)) return true;
         if (quarryAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == quarryAllow) return true;   // (hugefix: QUARRY)
+        if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && naturalGround(g.get(x, y, z))) return true;   // (survmid: PITESCAPE)
         // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)
         if (Nav.SNOW_DIG && StateInfo.powder[g.get(x, y, z)]) return true;
         return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z));
     }
     /** (hugefix: QUARRY) the one ground cell outside the box that may be broken now. */
     int quarryAllow = -1;
+    /** (survmid) MCB_PITESCAPE: the one cell over the bot's head it may break while climbing out of a pit below the floor. */
+    int[] pitAllow;
+    /** (survmid) Natural ground a pit can be made of (as the quarry digs): never something a player could have built. */
+    static boolean naturalGround(int s) {
+        if (s == 0) return false;
+        String n = StateInfo.name(s);
+        int k = n.indexOf('['); if (k >= 0) n = n.substring(0, k);
+        n = n.replace("minecraft:", "");
+        return n.equals("dirt") || n.equals("coarse_dirt") || n.equals("rooted_dirt") || n.equals("grass_block") || n.equals("podzol") || n.equals("mycelium")
+            || n.equals("mud") || n.equals("clay") || n.equals("sand") || n.equals("red_sand") || n.equals("gravel") || n.equals("stone") || n.equals("deepslate")
+            || n.equals("granite") || n.equals("diorite") || n.equals("andesite") || n.equals("tuff") || n.equals("calcite") || n.equals("sandstone") || n.equals("red_sandstone")
+            || n.equals("terracotta") || n.endsWith("_terracotta") && !n.contains("glazed") || n.equals("moss_block") || n.equals("snow_block") || n.equals("snow")
+            || n.endsWith("_leaves") || n.endsWith("_ore") || n.equals("leaf_litter") || n.equals("moss_carpet") || n.equals("dripstone_block") || n.equals("pointed_dripstone");
+    }
 
     int col(int x, int z) { return (z - g.z0) * g.nx + (x - g.x0); }
 
