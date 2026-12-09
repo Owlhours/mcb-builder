@@ -129,7 +129,8 @@ abstract class Moves extends BuildState {
         }
         boolean plainOk = ok;
         if (NavDiag.ON) { NavDiag.q2Exp = 0; NavDiag.watch = !ok && exitValid && witnessUsable && !exitNodes.isEmpty() ? exitNodes : NavDiag.EMPTY; NavDiag.watchFirst = -1; }
-        if (!ok) { trapSearches++; nav.effort = 4; long wq1 = PerfSw.STAT_ON ? System.nanoTime() : 0; long s0 = nav.searches; nav.unknownOk = !breaking; try { ok = breaking ? nav.ask(x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; nav.unknownOk = false; } certainNo = !ok && nav.exhausted;
+        if (!ok) { trapSearches++; nav.effort = 4; long wq1 = PerfSw.STAT_ON ? System.nanoTime() : 0; long s0 = nav.searches; long unkSnap = Nav.UNK_CHECK ? unkSnapshot() : 0; nav.unknownOk = !breaking; try { ok = breaking ? nav.ask(x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; nav.unknownOk = false; }
+            if (Nav.UNK_CHECK && unkSnap != unkSnapshot()) throw new IllegalStateException("MCBX_PFUNK=check: wayOut's second question changed the remembered ways / edges / scaffold set"); certainNo = !ok && nav.exhausted;
             if (PerfSw.STAT_ON) { PerfSw.wayQ(1, ok, nav.exhausted, System.nanoTime() - wq1, nav.expanded); if (nav.searches - s0 > 1) PerfSw.wq2again++; if (!ok && nav.exhausted && nav.expanded <= nav.lastBudget / 4) PerfSw.wq2small++; }
             if (NavDiag.ON) { NavDiag.q2Exp = nav.expanded; NavDiag.q2Done(ok, nav.exhausted, nav.expanded, NavDiag.watch != NavDiag.EMPTY); } }
         if (NavDiag.ON) NavDiag.watch = null;
@@ -164,6 +165,18 @@ abstract class Moves extends BuildState {
      * ladders and the scaffolding columns that stand. (Searched in full: for the clean-up, where a room with a
      * column in it must not pass for open.)
      */
+    /** (MCBX_PFUNK=check) what wayOut's second question must leave as it was: the remembered ways, blocked edges,
+     *  the scaffold set, the counters wayOut keeps (sizes and contents hashed) */
+    private long unkSnapshot() {
+        long h = exitNodes.hashCode() * 31L + exitNodes.size();
+        h = h * 31 + exitCells.hashCode() * 31L + exitCells.size();
+        h = h * 31 + thoughtNodes.hashCode() * 31L + thoughtNodes.size();
+        h = h * 31 + nav.blockedEdges.hashCode() * 31L + nav.blockedEdges.size();
+        h = h * 31 + scaffold.hashCode() * 31L + scaffold.size();
+        h = h * 31 + exitGen; h = h * 31 + (exitValid ? 1 : 0); h = h * 31 + trapsAvoided; h = h * 31 + exitJoined;
+        return h;
+    }
+
     boolean plainWayOut(int x, int y, int z) {
         trapChecks++;
         Site.Stock first = stock.get(0);
