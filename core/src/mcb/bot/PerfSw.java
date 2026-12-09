@@ -41,6 +41,8 @@ final class PerfSw {
     static final int PFLAND = mode("MCBX_PFLAND");
     /** MCBX_PFUNK: wayOut's second question stops once it cannot run dry any more (see Nav.UNK). */
     static final int PFUNK = mode("MCBX_PFUNK");
+    /** MCBX_PFOCACHE: Grid's outside cache in one array (see Grid.OC2). */
+    static final int PFOCACHE = mode("MCBX_PFOCACHE");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */

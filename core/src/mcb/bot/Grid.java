@@ -138,6 +138,31 @@ public final class Grid {
     private static final int OC_BITS = 14, OC_MASK = (1 << OC_BITS) - 1;
     private long[] ocKey; private int[] ocVal, ocStamp;
     private int outsideGet(int x, int y, int z) {
+        if (OC2) return outsideGet2(x, y, z);
+        return outsideGet1(x, y, z);
+    }
+    /** MCBX_PFOCACHE: the outside cache in one array, key and (epoch << 32 | answer) side by side: one cache line per
+     *  lookup instead of three arrays. Same slots, same answers (the same read-through and the same slot replaced).
+     *  MCBX_PFOCACHE=check keeps the three-array cache beside it and compares every answer. */
+    static final boolean OC2 = PerfSw.PFOCACHE != PerfSw.OFF, OC2_CHECK = PerfSw.PFOCACHE == PerfSw.CHECK;
+    private long[] oc2;
+    private int outsideGet2(int x, int y, int z) {
+        if (oc2 == null) oc2 = new long[2 << OC_BITS];
+        long key = ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF);
+        int h = (int) (key ^ (key >>> 29) ^ (key >>> 47)) * 0x9E3779B1;
+        int slot = ((h >>> (32 - OC_BITS)) & OC_MASK) << 1;
+        long sv = oc2[slot + 1];
+        int v;
+        if ((int) (sv >>> 32) == outsideEpoch && oc2[slot] == key) v = (int) sv;
+        else { v = outside.get(x, y, z); oc2[slot] = key; oc2[slot + 1] = (long) outsideEpoch << 32 | (v & 0xFFFFFFFFL); }
+        if (OC2_CHECK) outsideCheck(x, y, z, v);
+        return v;
+    }
+    private void outsideCheck(int x, int y, int z, int v) {
+        int o = outsideGet1(x, y, z);
+        if (o != v) throw new IllegalStateException("MCBX_PFOCACHE=check: outside " + x + "," + y + "," + z + ": " + v + " != " + o);
+    }
+    private int outsideGet1(int x, int y, int z) {
         if (ocKey == null) { ocKey = new long[1 << OC_BITS]; ocVal = new int[1 << OC_BITS]; ocStamp = new int[1 << OC_BITS]; }
         long key = ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF);
         int h = (int) (key ^ (key >>> 29) ^ (key >>> 47)) * 0x9E3779B1;
