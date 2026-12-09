@@ -274,6 +274,18 @@ public final class SurvivalRun {
         client.takeLoadedChunks();
         mcb.env.ServerOracle oracle = new mcb.env.ServerOracle(env);
         List<ClientRun.Container> containers = hut.containers(env, gx0, gz0, gx1, gz1);
+        if (System.getenv("MCB_SURVEYDIAG") != null) {
+            // (survmid, measuring only) the kit as filled: stacks wanted, and what each chest half holds now
+            List<ItemStack> want = hut.stacks; int wantItems = 0; for (ItemStack s : want) wantItems += s.getCount();
+            StringBuilder sb = new StringBuilder("FILLDIAG stacks=" + want.size() + " items=" + wantItems + " chests=" + hut.chests + "/" + hut.chestPos.size());
+            for (BlockPos[] cp : hut.chestPos) for (BlockPos p : cp) {
+                var be = level.getBlockEntity(p); int n = 0, it = 0;
+                if (be instanceof net.minecraft.world.Container ct) for (int s = 0; s < ct.getContainerSize(); s++) if (!ct.getItem(s).isEmpty()) { n++; it += ct.getItem(s).getCount(); }
+                sb.append(" | ").append(p.toShortString()).append(' ').append(level.getBlockState(p).getValue(ChestBlock.TYPE)).append(": ").append(n).append(" stacks ").append(it);
+            }
+            for (ClientRun.Container c : containers) sb.append(" || access ").append(c.pos.toShortString()).append(" from ").append(c.ax).append(',').append(c.ay).append(',').append(c.az);
+            System.out.println(sb);
+        }
         Map<Integer, Integer> kitCounts = ClientRun.carried(client);
         java.util.Set<Integer> keep = new java.util.HashSet<>(kitCounts.keySet());
         // ---- trace
@@ -584,7 +596,17 @@ public final class SurvivalRun {
         reader.keep.addAll(keep);
         reader.ticks = ticks;
         reader.maxTicks = Long.MAX_VALUE;
-        try { reader.survey(); } catch (RuntimeException e) { }
+        RuntimeException surveyErr = null;
+        try { reader.survey(); } catch (RuntimeException e) { surveyErr = e; }
+        if (System.getenv("MCB_SURVEYDIAG") != null) {
+            // (survmid, measuring only) what the survey saw: failures, an exception that ended it, items per chest
+            Map<Long, int[]> per = new java.util.LinkedHashMap<>();
+            for (Site.Stock s : site0.stock) { int[] a = per.computeIfAbsent(BlockPos.asLong(s.chestX, s.chestY, s.chestZ), k -> new int[2]); if (s.count > 0) { a[0]++; a[1] += s.count; } }
+            StringBuilder sb = new StringBuilder("SURVEYDIAG t" + ticks + " containers=" + containers.size() + " failures=" + reader.surveyFailures + " err=" + surveyErr);
+            per.forEach((k, a) -> sb.append(" | ").append(BlockPos.of(k).toShortString()).append(": ").append(a[0]).append(" stacks ").append(a[1]).append(" items"));
+            System.out.println(sb);
+            if (surveyErr != null) surveyErr.printStackTrace(System.out);
+        }
         Map<Integer, Integer> have = ClientRun.carried(client);
         for (Site.Stock s : site0.stock) if (s.count > 0) have.merge(s.item, s.count, Integer::sum);
         Site site = new Site(target, ox, oy, oz, have);

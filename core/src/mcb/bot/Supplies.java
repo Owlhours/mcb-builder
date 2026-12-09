@@ -1210,7 +1210,7 @@ abstract class Supplies extends Scaffolds {
                 stranded = false;
             }
             settle();
-            lookAt(lookX(first), lookY(first), lookZ(first));
+            aimContainer(first);
             c.clickUse();
             tick();
             // (registered containers) the screen opens when the server says so: wait for it a while (latency, Timer)
@@ -1337,6 +1337,19 @@ abstract class Supplies extends Scaffolds {
     }
 
     /** (The client mod) Reads every registered container once: walks there, opens it, writes down what is in it. */
+    /** (survmid) MCB_CHESTAIM: a container is clicked with a look (or ANYFACE's forced hit) on the container block
+     *  itself, not at a fixed point of it. The fixed point (the block's centre, 0.45 up) is seen past the edge of the
+     *  block above from a stand close beside it, so with chests two high the click opened the upper chest: in the
+     *  survival hut the lower chest on the far wall was read as the spare-kit chest above it, and its 54 stacks never
+     *  came out (5022b206: sand out of stock after 770 of 3,002). Falls back to the fixed point if no aim is found. */
+    static final boolean CHEST_AIM = Sw.env("MCB_CHESTAIM") != null;
+    public static long chestAims, chestAimFallbacks;
+    void aimContainer(Site.Stock first) {
+        if (CHEST_AIM && g.get(first.chestX, first.chestY, first.chestZ) != 0 && aimAtBlock(first.chestX, first.chestY, first.chestZ)) { chestAims++; return; }
+        if (CHEST_AIM) chestAimFallbacks++;
+        lookAt(lookX(first), lookY(first), lookZ(first));
+    }
+
     public void survey() {
         boolean wasRestocking = restocking;
         restocking = true;
@@ -1350,7 +1363,7 @@ abstract class Supplies extends Scaffolds {
             boolean ok = (cx() == standX(first) && cy() == standY(first) && cz() == standZ(first)) || (search(standX(first), standY(first), standZ(first), 200000) && travel());
             if (!ok) { surveyFailures.add(first.chestX + " " + first.chestY + " " + first.chestZ + ": no way there"); continue; }
             settle();
-            lookAt(lookX(first), lookY(first), lookZ(first));
+            aimContainer(first);
             c.clickUse();
             tick();
             for (int w = 0; w < 40 && !c.containerOpen() && c.waitingForServer(w); w++) tick();
