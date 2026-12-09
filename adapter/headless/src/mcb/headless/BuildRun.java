@@ -95,6 +95,7 @@ public final class BuildRun {
         // MCB_SEED=k: the bot starts k blocks further along the front of the build. Nothing else changes, but the
         // whole run takes another course: the way to measure how much of a verdict is the build and how much is chance.
         int seed = System.getenv("MCB_SEED") == null ? 0 : Integer.parseInt(System.getenv("MCB_SEED"));
+        DetRand.resetEntityIds(DetRand.PLAYER_IDS);   // (MCB_DETRAND, see there; as ClientRun)
         BotClient client = env.join("Bot" + (ox / 64), ox + 0.5 + Math.floorMod(seed, Math.max(1, Math.min(target.sx, 12))), site.oy, oz - 2 + 0.5);
         long td = System.currentTimeMillis();
         setupDetail = "target=" + (ta - t0) + " site=" + (tb - ta) + " chests+pin=" + (tc - tb) + " join=" + (td - tc);
@@ -103,6 +104,7 @@ public final class BuildRun {
         client.collectPacketStats = verbose;
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
+        DetRand.resetEntityIds(DetRand.ITEM_IDS);   // MCB_DETRAND: entity ids independent of earlier builds in this JVM (no-op otherwise)
         int depotDepth = Site.ROW_GAP + site.depotRows * Site.ROW_PITCH + 2;
         int marginX = Math.max(6, site.depotCols * 2 - target.sx + 4);
         // (hugefix quarry) a wider margin of ground round the build to dig loose blocks from (qm above)
