@@ -48,13 +48,35 @@ public final class Grid {
     public Outside outside;
 
     public int idx(int x, int y, int z) { return ((y - y0) * nz + (z - z0)) * nx + (x - x0); }
-    public boolean in(int x, int y, int z) { return x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz; }
+    public boolean in(int x, int y, int z) {
+        if (PF) {
+            int dx = x - x0, dy = y - y0, dz = z - z0;
+            boolean r = (dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz;
+            if (PF_CHECK && r != (x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.in");
+            return r;
+        }
+        return x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz;
+    }
+    /** (MCBX_PFCORE, see Nav.PF) the bounds tests on the offsets from the origin (three subtractions, not three
+     *  additions per call), and get() makes the index from those offsets */
+    static final boolean PF = PerfSw.PFCORE != PerfSw.OFF, PF_CHECK = PerfSw.PFCORE == PerfSw.CHECK;
     public int xOf(int i) { return x0 + i % nx; }
     public int zOf(int i) { return z0 + (i / nx) % nz; }
     public int yOf(int i) { return y0 + i / (nx * nz); }
 
     /** Believed state at a world position; below the site it is ground, elsewhere outside it is air. */
     public int get(int x, int y, int z) {
+        if (PF) {
+            int dx = x - x0, dy = y - y0, dz = z - z0;
+            if ((dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz) {
+                int v = cur[(dy * nz + dz) * nx + dx];
+                if (PF_CHECK && v != cur[idx(x, y, z)]) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get");
+                return v;
+            }
+            if (PF_CHECK && in(x, y, z)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get bounds");
+            if (outside != null) return outsideGet(x, y, z);
+            return y < y0 ? groundState : 0;
+        }
         if (!in(x, y, z)) { if (outside != null) return outsideGet(x, y, z); return y < y0 ? groundState : 0; }
         return cur[idx(x, y, z)];
     }

@@ -221,7 +221,18 @@ public final class Nav {
         int n = g.cur.length;
         stamp = new int[n]; cost = new int[n]; parent = new int[n]; how = new byte[n];
         foot = new int[n]; landVal = new int[n]; mineVal = new int[n];
+        gx0 = g.x0; gy0 = g.y0; gz0 = g.z0; gnx = g.nx; gny = g.ny; gnz = g.nz; gnxz = g.nx * g.nz;
     }
+
+    // ------------------------------------------------------------------ MCBX_PFCORE (mcsim e66bdde, "pfcore")
+    /** The search's cell costs, as mcsim's fast search has them, in Java's terms: the open list holds one entry in
+     *  front of its heap and pops by sinking the hole (NavQueue); a node's coordinates are worked out once per entry
+     *  taken (one pair of divisions, not two triples); `relax` and the footing memo's cell test the grid's bounds and
+     *  make the index from copies of the grid's origin and size held here, not through Grid.in / Grid.idx. Exact: the
+     *  same answers in the same order. MCBX_PFCORE=check compares each of those answers with the old form. */
+    static final boolean PF = PerfSw.PFCORE != PerfSw.OFF, PF_CHECK = PerfSw.PFCORE == PerfSw.CHECK;
+    private final int gx0, gy0, gz0, gnx, gny, gnz, gnxz;
+    private static IllegalStateException pfDiff(String what) { return new IllegalStateException("MCBX_PFCORE=check: " + what); }
 
     private void push(long key, int node) { heap.push((key << 32) | (node & 0xffffffffL)); }
 
@@ -272,9 +283,20 @@ public final class Nav {
     }
 
     private void relax(int from, int x, int y, int z, int c, byte h) {
+        int i;
+        if (PF) {
+            int dx = x - gx0, dy = y - gy0, dz = z - gz0;
+            boolean in = (dx | dy | dz) >= 0 && dx < gnx && dy < gny && dz < gnz;
+            if (PF_CHECK && in != g.in(x, y, z)) throw pfDiff("relax: inside " + in + " for " + x + "," + y + "," + z);
+            if (!in) return;
+            if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
+            i = (dy * gnz + dz) * gnx + dx;
+            if (PF_CHECK && i != g.idx(x, y, z)) throw pfDiff("relax: index " + i + " for " + x + "," + y + "," + z);
+        } else {
         if (!g.in(x, y, z)) return;
         if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
-        int i = g.idx(x, y, z);
+        i = g.idx(x, y, z);
+        }
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;
         stamp[i] = epoch; cost[i] = c; parent[i] = from; how[i] = h;
@@ -360,6 +382,16 @@ public final class Nav {
      *  grid's edges also read what lies outside it (Grid.outside: the client's real world): the planner and the game
      *  take turns (the client mod's Job, the headless runs), so that does not change during a search either. */
     private int memoCell(int x, int y, int z) {
+        if (PF) {
+            int dx = x - gx0, dy = y - gy0, dz = z - gz0;
+            int i = !footOn || (dx | dy | dz) < 0 || dx >= gnx || dy >= gny || dz >= gnz ? -1 : (dy * gnz + dz) * gnx + dx;
+            if (PF_CHECK) {
+                int o = !footOn || y < g.y0 || y >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz ? -1 : g.idx(x, y, z);
+                if (o != i) throw pfDiff("memo cell " + i + ", old " + o + " for " + x + "," + y + "," + z);
+            }
+            if (i >= 0 && (foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
+            return i;
+        }
         if (!footOn || y < g.y0 || y >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz) return -1;
         int i = g.idx(x, y, z);
         if ((foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
@@ -566,8 +598,17 @@ public final class Nav {
             long top = pop();
             int i = (int) top;
             int c = cost[i];
+            int x, y, z;
+            if (PF) {
+                // (the node's coordinates once: Grid.xOf / yOf / zOf divide twice each)
+                int ry = i / gnxz, r = i - ry * gnxz, rz = r / gnx;
+                x = gx0 + (r - rz * gnx); y = gy0 + ry; z = gz0 + rz;
+                if (PF_CHECK && (x != g.xOf(i) || y != g.yOf(i) || z != g.zOf(i))) throw pfDiff("coordinates of node " + i + ": " + x + "," + y + "," + z);
+                if (!once && (int) (top >>> 32) != c + heuristic(x, y, z)) continue; // stale entry
+            } else {
             if (!once && (int) (top >>> 32) != c + heuristic(g.xOf(i), g.yOf(i), g.zOf(i))) continue; // stale entry
-            int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+            x = g.xOf(i); y = g.yOf(i); z = g.zOf(i);
+            }
             if ((goalAny != null ? atGoalAny(i) : i == goal) || (stopAt != null && stopAt.contains(i))) {
                 build(i); goalCost = c; reached = i;
                 if (kept != null) { push((int) (top >>> 32), i); found = true; break; }
