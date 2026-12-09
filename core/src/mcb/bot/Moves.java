@@ -1918,11 +1918,11 @@ abstract class Moves extends BuildState {
     /** (survmid) MCB_PITESCAPE: stranded below the site's floor (a dip it filled round itself, a cave it fell into): the
      *  last-resort searches never break ground under the floor (mineTicks), so the bot climbs out on its own column
      *  instead - the block over its head is broken (not a cell of the build, not lava/water), a loose block goes under its
-     *  feet (pillar), and again, until it stands at floor level or higher and a route to the goal exists. Gravity blocks
+     *  feet (pillar), and again (a finished build cell over the pit - the floor laid over itself - is broken and put back later, as the last-resort searches do), until it stands at floor level or higher and a route to the goal exists. Gravity blocks
      *  that come down are broken again as they land. The pillar's blocks are temporary ones (taken down by the clean-up). */
     static final boolean PIT_ESCAPE = Sw.env("MCB_PITESCAPE") != null;
     static final int PIT_ESCAPE_MAX = Sw.envInt("MCB_PITESCAPE_MAX", 40);
-    public long pitEscapes, pitEscapeFails, pitEscapeSteps;
+    public long pitEscapes, pitEscapeFails, pitEscapeSteps, pitBorrowed;
     long lastPitEscape = -100000;
     boolean pitEscape(int gx, int gy, int gz) {
         if (!PIT_ESCAPE || cy() >= g.oy || ticks - lastPitEscape < 400) return false;
@@ -1947,12 +1947,16 @@ abstract class Moves extends BuildState {
                     int w = g.get(x, y + 2, z);
                     if (w == 0 || StateInfo.walkThrough[w] && !StateInfo.water[w] && !StateInfo.hazard[w]) { clear = true; break; }
                     if (StateInfo.hazard[w] || StateInfo.water[w] || StateInfo.hazard[g.get(x, y + 3, z)]) break;
-                    if (g.in(x, y + 2, z) && g.tgt[g.idx(x, y + 2, z)] != 0 && g.cur[g.idx(x, y + 2, z)] == g.tgt[g.idx(x, y + 2, z)]) break;
+                    // a finished cell of the build over the pit (the bot laid the floor over itself): borrowed, put back later
+                    // (brokenOut + deferred, as the last-resort searches do); never a container
+                    int hi = g.in(x, y + 2, z) ? g.idx(x, y + 2, z) : -1;
+                    if (hi >= 0 && g.tgt[hi] != 0 && (StateInfo.chest[w] || StateInfo.interactive[w])) break;
                     settle();
                     var e = c.eye();
                     double ax = x + 0.5, ay = y + 2.0, az = z + 0.5;
                     if (findBreak(x, y + 2, z, e.x, e.y, e.z, click)) { ax = click.ax; ay = click.ay; az = click.az; }
                     if (!breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, breakTicks(w) + 40))) break;
+                    if (hi >= 0 && g.tgt[hi] != 0) { deferred.add(hi); brokenOut.add(hi); pitBorrowed++; }
                     for (int q = 0; q < 12; q++) tick();   // (sand or gravel above comes down now)
                 }
                 if (!clear) break;
