@@ -109,6 +109,38 @@ public final class Builder extends Supplies {
      *  the new cell drains). True if the feet are dry at the end. */
     public long unstrands, unstrandFails;
     long lastUnstrand = -1000;
+    /** (survmid) MCB_STRANDHOLD: cut off from the chests (stranded) is not a reason to give cells up. Before the
+     *  'blocked when nothing else was left' flush puts cells off, and before a cell is skipped as 'stranded without
+     *  material', the bot tries to get back: up to MCB_STRANDHOLD_ROUNDS rounds of FLOOD_SEAL's unstrand (water) ->
+     *  MCB_PITESCAPE's climb (below the floor) -> a wait of MCB_STRANDHOLD_WAIT ticks (mobs, a night, falling blocks
+     *  settle) -> the way to the chests once more. Still stranded: the cell is put off (deferred), not skipped, so the
+     *  later passes and MCB_SUPPLYFIX's rounds still get it. At most MCB_STRANDHOLD_MAX holds per run. */
+    static final boolean STRAND_HOLD = Sw.env("MCB_STRANDHOLD") != null;
+    static final int STRAND_HOLD_ROUNDS = Sw.envInt("MCB_STRANDHOLD_ROUNDS", 3);
+    static final int STRAND_HOLD_WAIT = Sw.envInt("MCB_STRANDHOLD_WAIT", 600);
+    static final int STRAND_HOLD_MAX = Sw.envInt("MCB_STRANDHOLD_MAX", 12);
+    public long strandHolds, strandHoldRounds, strandHoldOk;
+    boolean strandHolding;
+    /** Returns true when the bot is no longer stranded. */
+    boolean strandHold(int y) {
+        if (!stranded) return true;
+        if (strandHolding || strandHolds >= STRAND_HOLD_MAX || timeShort() || c.dead()) return false;
+        strandHolding = true; strandHolds++;
+        if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold", cx() - g.ox, cy() - g.oy, cz() - g.oz, "stranded: getting back before cells are put off");
+        try {
+            for (int round = 0; round < STRAND_HOLD_ROUNDS && stranded && !timeShort() && !c.dead(); round++) {
+                strandHoldRounds++;
+                if (FLOOD_SEAL && StateInfo.water[g.get(cx(), cy(), cz())]) { lastUnstrand = ticks; unstrand(); }
+                if (cy() < g.oy) pitEscape(g.ox + g.sx / 2, g.oy, g.oz + g.sz / 2);
+                if (round > 0 || cy() >= g.oy) for (int w = 0; w < STRAND_HOLD_WAIT && !c.dead() && !timeShort(); w++) { if (w % 20 == 0) careHook(); tick(); }
+                stranded = false;
+                restock(y);
+            }
+        } finally { strandHolding = false; }
+        if (!stranded) strandHoldOk++;
+        if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold_end", cx() - g.ox, cy() - g.oy, cz() - g.oz, stranded ? "still stranded" : "back: carried temp " + count(scaffoldItem) + "/" + count(towerItem));
+        return !stranded;
+    }
     @Override boolean unstrand() {
         int x = cx(), y = cy(), z = cz();
         if (!StateInfo.water[g.get(x, y, z)] || count(scaffoldItem) == 0) return false;
@@ -578,6 +610,7 @@ public final class Builder extends Supplies {
                     // everything that may go next has been tried and found no way: let those cells wait (they may
                     // hang from something built later) and move on above them
                     if (blocked.isEmpty()) break;
+                    if (STRAND_HOLD && stranded) strandHold(g.oy);
                     boolean any = false;
                     for (int cell : blocked.keySet().toIntArray()) {
                         blocked.remove(cell);
@@ -2440,6 +2473,10 @@ public final class Builder extends Supplies {
             // (logistics) a box holds it but neither a spot for the box nor the chests could be had from here: the cell
             // waits (once) rather than being given up
             if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0 && boxDefers.merge(i, 1, Integer::sum) <= 1) { boxDeferred++; deferWhy = "box: no spot, no way to the chests"; return DEFER; }
+            if (STRAND_HOLD && count(sp.item) == 0 && stranded) {
+                if (strandHold(y) && count(sp.item) == 0) { mustFetch = sp.item; restock(y); mustFetch = ItemInfo.NONE; }
+                if (count(sp.item) == 0 && stranded) { deferWhy = "stranded (held)"; return DEFER; }
+            }
             if (count(sp.item) == 0) {
                 if (verbose) { int inStock = 0, entries = 0; for (Site.Stock st : stock) if (st.item == sp.item) { inStock += st.count; entries++; } log("OUT OF STOCK " + sp.item + ": depot has " + inStock + " in " + entries + " slots; free inventory slots " + freeSlots() + "; " + inventorySummary()); }
                 skip(i, stranded ? "stranded without material" : "out of stock"); return SKIP;
