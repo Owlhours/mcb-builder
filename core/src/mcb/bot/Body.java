@@ -45,6 +45,7 @@ public class Body {
         if (ticks - freed >= maxTicks) throw new OutOfTime();
         if (CATCH && rules.fallDamage) catchBefore();
         if (rules.fallDamage) edgeGuard();
+        if (ATTACK_REL && c.screenOpen()) screenSeen = true;
         c.tick();
         g.outsideEpoch++;   // (Grid's outside cache: the world outside the grid may have changed)
         ticks++;
@@ -1058,6 +1059,12 @@ public class Body {
      *  into (water is replaceable). */
     public static final boolean FLOOD_SEAL = Sw.env("MCB_FLOODSEAL") != null;
     protected void beforeBreak(int x, int y, int z, int before) { }
+    /** (survival) MCB_ATTACKREL: a screen (a chest, the inventory for a tool swap) sets the client's attack delay to
+     *  10000, and it is only cleared by a tick with the attack key up - a break started with the key held right after a
+     *  screen never swings. When a screen was open since the last break, the key is let up for one tick first. */
+    public static final boolean ATTACK_REL = Sw.env("MCB_ATTACKREL") != null;
+    boolean screenSeen;
+    public long attackReleases;
     /** Why the last breakBlock refused without trying (null: it tried), for log lines. */
     String breakRefusal;
     public boolean breakBlock(int x, int y, int z, double ax, double ay, double az, int maxTicks) {
@@ -1078,6 +1085,7 @@ public class Body {
         if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
+        if (ATTACK_REL && screenSeen) { if (c.screenOpen()) c.closeScreen(); c.holdAttack(false); tick(); screenSeen = false; attackReleases++; }
         c.clickAttack();
         c.holdAttack(true);
         for (int t = 0; t < maxTicks; t++) {
