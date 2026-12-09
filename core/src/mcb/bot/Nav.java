@@ -1191,14 +1191,7 @@ public final class Nav {
         if (i == start && h < 0 && startH >= 0) h = startH;
         if (h < 0 && Grid.SWIM && !virtualStand && g.swimCell(x, y, z)) { swimMoves(i, x, y, z, c); return; }
         if (h < 0 && hangs(x, y, z)) { ladderMoves(i, x, y, z, c); return; }
-        if (h < 0) {
-            for (int ty = y - 1; ty >= g.y0; ty--) {
-                if ((y - ty) * 16 > maxFall16 + 16) break;
-                if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP, DROP); break; }
-                if (!g.passable(x, ty, z)) break;
-            }
-            return;
-        }
+        if (h < 0) { fallMoves(i, x, y, z, c); return; }
         boolean headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)] || (dug && StateInfo.walkThrough[gAt(true, i, x, y, z, 3)] && false);
         if (dug) headUp = true;
         // (SNOW: only what is dug is open; powder snow above the head stays)
@@ -1211,7 +1204,29 @@ public final class Nav {
         int leave = onScaffold ? C_ABANDON : 0;
         final int mOwn = PFM ? memoAt(i) : -1;
         final boolean upIn = y + 1 - gy0 < gny;
-        for (int d = 0; d < 4; d++) {
+        for (int d = 0; d < 4; d++) sideMoves(i, x, y, z, c, d, h, dug, onTower, headUp, noJump, floorTower, leave, mOwn, upIn, wingOn, stiltOn, scaffoldOk);
+        upMoves(i, x, y, z, c, h, dug, headUp, floorTower, onScaffold, scaffoldOk);
+        if (mine != null) mineMoves(i, x, y, z, c, h, dug, floorTower);
+        sinkMoves(i, x, y, z, c, h, dug, onTower, floorTower);
+    }
+
+    // (javaspeed) expand's move families, each in its own method: as one method (4,000 bytes of bytecode) it used up
+    // C2's inlining budget per compile (DesiredMethodLimit) and left the per-cell reads (gAt, s16, relax ...) as calls.
+    // Pure code motion: the same tests in the same order; locals passed as arguments, fields read where they were.
+
+    /** expand: no footing in the cell (and no ladder): the drop straight down. */
+    private void fallMoves(int i, int x, int y, int z, int c) {
+        for (int ty = y - 1; ty >= g.y0; ty--) {
+            if ((y - ty) * 16 > maxFall16 + 16) break;
+            if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP, DROP); break; }
+            if (!g.passable(x, ty, z)) break;
+        }
+    }
+
+    /** expand: the moves to side d (was the body of expand's loop over the four sides; `continue` is `return`). */
+    private void sideMoves(int i, int x, int y, int z, int c, int d, int h, boolean dug, boolean onTower, boolean headUp, boolean noJump,
+                           boolean floorTower, int leave, int mOwn, boolean upIn, boolean wingOn, boolean stiltOn, CellRule scaffoldOk) {
+        {
             int nx = x + DX[d], nz = z + DZ[d];
             final boolean sideIn; final int ni;
             if (Grid.PFC) { int ddx = nx - gx0, ddz = nz - gz0; sideIn = ddx >= 0 && ddx < gnx && ddz >= 0 && ddz < gnz; ni = i + DI[d] + DZ[d] * gnx; } else { sideIn = false; ni = 0; }
@@ -1223,12 +1238,11 @@ public final class Nav {
                     mN = memoAt(nj);
                     if (upIn) mN1 = memoAt(nj + gnxz);
                 }
-                if (PFM_CHECK && (mOwn != memoCell(x, y, z) || mN != memoCell(nx, y, nz) || mN1 != memoCell(nx, y + 1, nz)))
-                    throw new IllegalStateException("MCBX_PFMEMO=check: memo index beside " + x + "," + y + "," + z + " side " + d);
+                if (PFM_CHECK) pfmCheckIdx(x, y, z, d, nx, nz, mOwn, mN, mN1);
             }
             // doors and gates: closed ones are opened to walk through on the level; nothing else goes through a door leaf
             int door = PFM ? doorwayM(x, y, z, d, nx, nz, mOwn, mN) : doorway(x, y, z, d, nx, nz);
-            if (PFM_CHECK && door != doorway(x, y, z, d, nx, nz)) throw new IllegalStateException("MCBX_PFMEMO=check: doorway " + x + "," + y + "," + z + " side " + d);
+            if (PFM_CHECK) pfmCheckDoor(x, y, z, d, nx, nz, door);
             if (door != 0) {
                 if (door > 0 && h == 0 && !virtualStand) {
                     int nb = gAt(sideIn, ni, nx, y, nz, 0);
@@ -1236,13 +1250,13 @@ public final class Nav {
                     boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] : s16(nx, y, nz) == 0;
                     if (stand) relax(i, nx, y, nz, c + C_WALK + C_GATE, GATE);
                 }
-                continue;
+                return;
             }
             // ladders: onto one beside the bot ...
-            if (h <= 8 && (PFM ? hangsM(mN, nx, y, nz) : hangs(nx, y, nz))) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
+            if (h <= 8 && (PFM ? hangsM(mN, nx, y, nz) : hangs(nx, y, nz))) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); return; }
             int hu = headUp ? (PFM ? s16m(mN1, nx, y + 1, nz) : s16(nx, y + 1, nz)) : -1;
             int hl = PFM ? s16m(mN, nx, y, nz) : s16(nx, y, nz);
-            if (PFM_CHECK && (hl != pfmFresh(nx, y, nz) || hu != (headUp ? pfmFresh(nx, y + 1, nz) : -1))) throw new IllegalStateException("MCBX_PFMEMO=check: footing beside " + x + "," + y + "," + z + " side " + d);
+            if (PFM_CHECK) pfmCheckFoot(x, y, z, d, nx, nz, headUp, hl, hu);
             // ... or down one through the closed trapdoor in the floor beside the bot
             if (h == 0 && hl == 0 && (Grid.PFC ? g.rungAt(sideIn, ni - gnxz, nx, y - 1, nz) : g.rung(nx, y - 1, nz)) == 3) relax(i, nx, y - 1, nz, c + C_WALK + C_GATE + C_DESCEND, LADDER);
             if (hl >= 0) {
@@ -1267,46 +1281,69 @@ public final class Nav {
             } else if (mine != null && mineThrough(i, nx, y, nz, c)) {
                 // (relaxed inside)
             } else if (StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 0)] && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] && headClear(nx, y, nz, h)) {
-                boolean stepDown = false;
-                // (SWIM) into the water beside or below: the first cell down the column that is not air
-                if (Grid.SWIM && !virtualStand) {
-                    for (int ty = y; ty >= g.y0 && y - ty <= 40; ty--) {
-                        if (g.swimCell(nx, ty, nz)) { relax(i, nx, ty, nz, c + C_WALK + C_SWIM + (y - ty) / 2 + leave, SWIM); break; }
-                        if (!g.isAir(nx, ty, nz)) break;
-                    }
-                }
-                // down the column beside: the first level with a floor (stand16 >= 0), a ladder, or something solid
-                int land = landing(nx, y - 1, nz), ty = land >> 2;
-                if ((land & 3) == L_STAND) {
-                    int hd = s16(nx, ty, nz);
-                    int fall = (y - ty) * 16 + h - hd;
-                    if (fall <= maxFall16) {
-                        // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
-                        relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
-                        stepDown = fall <= 10;
-                    }
-                } else if ((land & 3) == L_HANG) {
-                    // (a ladder in the hole: caught by it)
-                    relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty), LADDER);
-                }
-                // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
-                if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
-                    && (virtualStand || Ray.fullOutline(gAt(true, i, x, y, z, -1))) && ((gAt(sideIn, ni, nx, y, nz, -1) == 0) || (Body.FLOOD_SEAL && StateInfo.water[gAt(sideIn, ni, nx, y, nz, -1)])) && scaffoldOk.ok(nx, y - 1, nz)) {
-                    // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
-                    relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
-                }
-                // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
-                // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
-                // column that stands on something
-                if (wingOn && h == 0 && !stepDown && floorTower && !dug && (onTower || !virtualStand) && !StateInfo.scaffolding[gAt(true, i, x, y, z, 0)] && !StateInfo.scaffolding[gAt(true, i, x, y, z, 1)]) {
-                    if ((gAt(sideIn, ni, nx, y, nz, -1) == 0) && (gAt(sideIn, ni, nx, y, nz, 0) == 0) && towerRule != null && towerRule.ok(nx, y - 1, nz)) {
-                        if (wingDist(i) < WING_LEN) relax(i, nx, y, nz, c + C_TOWER + towerPenalty, WING);
-                        else if (stiltOn && (gAt(true, i, x, y, z, -2) == 0) && scaffoldOk.ok(x, y - 2, z))
-                            relax(i, nx, y, nz, c + C_TOWER + towerPenalty + C_PILLAR + scaffoldPenalty, STILT);
-                    }
-                }
+                edgeMoves(i, x, y, z, c, h, dug, onTower, floorTower, leave, sideIn, ni, nx, nz, wingOn, stiltOn, scaffoldOk);
             }
         }
+    }
+
+    /** sideMoves: off the edge on side d - the walk or drop down the column beside, into water (SWIM), a bridge
+     *  (BRIDGE), a wing (WING / STILT). (Was the last branch of expand's side loop, moved unchanged.) */
+    private void edgeMoves(int i, int x, int y, int z, int c, int h, boolean dug, boolean onTower, boolean floorTower, int leave,
+                           boolean sideIn, int ni, int nx, int nz, boolean wingOn, boolean stiltOn, CellRule scaffoldOk) {
+        boolean stepDown = false;
+        // (SWIM) into the water beside or below: the first cell down the column that is not air
+        if (Grid.SWIM && !virtualStand) {
+            for (int ty = y; ty >= g.y0 && y - ty <= 40; ty--) {
+                if (g.swimCell(nx, ty, nz)) { relax(i, nx, ty, nz, c + C_WALK + C_SWIM + (y - ty) / 2 + leave, SWIM); break; }
+                if (!g.isAir(nx, ty, nz)) break;
+            }
+        }
+        // down the column beside: the first level with a floor (stand16 >= 0), a ladder, or something solid
+        int land = landing(nx, y - 1, nz), ty = land >> 2;
+        if ((land & 3) == L_STAND) {
+            int hd = s16(nx, ty, nz);
+            int fall = (y - ty) * 16 + h - hd;
+            if (fall <= maxFall16) {
+                // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
+                relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
+                stepDown = fall <= 10;
+            }
+        } else if ((land & 3) == L_HANG) {
+            // (a ladder in the hole: caught by it)
+            relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty), LADDER);
+        }
+        // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
+        if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
+            && (virtualStand || Ray.fullOutline(gAt(true, i, x, y, z, -1))) && ((gAt(sideIn, ni, nx, y, nz, -1) == 0) || (Body.FLOOD_SEAL && StateInfo.water[gAt(sideIn, ni, nx, y, nz, -1)])) && scaffoldOk.ok(nx, y - 1, nz)) {
+            // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
+            relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
+        }
+        // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
+        // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
+        // column that stands on something
+        if (wingOn && h == 0 && !stepDown && floorTower && !dug && (onTower || !virtualStand) && !StateInfo.scaffolding[gAt(true, i, x, y, z, 0)] && !StateInfo.scaffolding[gAt(true, i, x, y, z, 1)]) {
+            if ((gAt(sideIn, ni, nx, y, nz, -1) == 0) && (gAt(sideIn, ni, nx, y, nz, 0) == 0) && towerRule != null && towerRule.ok(nx, y - 1, nz)) {
+                if (wingDist(i) < WING_LEN) relax(i, nx, y, nz, c + C_TOWER + towerPenalty, WING);
+                else if (stiltOn && (gAt(true, i, x, y, z, -2) == 0) && scaffoldOk.ok(x, y - 2, z))
+                    relax(i, nx, y, nz, c + C_TOWER + towerPenalty + C_PILLAR + scaffoldPenalty, STILT);
+            }
+        }
+    }
+
+    // (MCBX_PFMEMO=check: the comparisons of sideMoves, out of its bytecode)
+    private void pfmCheckIdx(int x, int y, int z, int d, int nx, int nz, int mOwn, int mN, int mN1) {
+        if (mOwn != memoCell(x, y, z) || mN != memoCell(nx, y, nz) || mN1 != memoCell(nx, y + 1, nz))
+            throw new IllegalStateException("MCBX_PFMEMO=check: memo index beside " + x + "," + y + "," + z + " side " + d);
+    }
+    private void pfmCheckDoor(int x, int y, int z, int d, int nx, int nz, int door) {
+        if (door != doorway(x, y, z, d, nx, nz)) throw new IllegalStateException("MCBX_PFMEMO=check: doorway " + x + "," + y + "," + z + " side " + d);
+    }
+    private void pfmCheckFoot(int x, int y, int z, int d, int nx, int nz, boolean headUp, int hl, int hu) {
+        if (hl != pfmFresh(nx, y, nz) || hu != (headUp ? pfmFresh(nx, y + 1, nz) : -1)) throw new IllegalStateException("MCBX_PFMEMO=check: footing beside " + x + "," + y + "," + z + " side " + d);
+    }
+
+    /** expand: up from the cell - the gap jump, a loose block put under the feet (PILLAR) on a floor or on a post. */
+    private void upMoves(int i, int x, int y, int z, int c, int h, boolean dug, boolean headUp, boolean floorTower, boolean onScaffold, CellRule scaffoldOk) {
         // GAP: a jump straight across 1+ open columns onto a floor at most one up (Gap's measured table)
         // (not from the top of a scaffolding column or the bot's own loose blocks - jumping off leaves them standing to
         // be come back for)
@@ -1323,6 +1360,11 @@ public final class Nav {
             && StateInfo.colTop[gAt(true, i, x, y, z, -1)] == 16 + h && !StateInfo.interactive[gAt(true, i, x, y, z, -1)]) {
             relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
         }
+    }
+
+    /** expand, with a mine rule (expand calls it only when mine != null, the first test of each of these): break what
+     *  is underfoot and drop. */
+    private void mineMoves(int i, int x, int y, int z, int c, int h, boolean dug, boolean floorTower) {
         // last resort: break the block of the build underfoot and drop to whatever is below
         if (mine != null && !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && !scafHas(g.idx(x, y - 1, z))) {
             int t = mineAt(x, y - 1, z);
@@ -1356,6 +1398,10 @@ public final class Nav {
                 }
             }
         }
+    }
+
+    /** expand: down through the own scaffold block underfoot; scaffolding columns (rise, sink, put up). */
+    private void sinkMoves(int i, int x, int y, int z, int c, int h, boolean dug, boolean onTower, boolean floorTower) {
         // take down the scaffold block underfoot and sink
         if (!virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z))) {
             for (int ty = y - 1; ty >= g.y0; ty--) {
