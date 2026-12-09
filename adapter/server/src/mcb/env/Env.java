@@ -75,6 +75,7 @@ public final class Env {
         this.holdersToBroadcast = (java.util.Collection<?>) field(net.minecraft.server.level.ServerChunkCache.class, "chunkHoldersToBroadcast").get(level.getChunkSource());
         this.entityTickList = field(ServerLevel.class, "entityTickList").get(level);
         this.activeEntities = field(net.minecraft.world.level.entity.EntityTickList.class, "active");
+        initTickContainers();
     }
 
     private static java.lang.reflect.Field field(Class<?> c, String name) throws NoSuchFieldException {
@@ -390,7 +391,28 @@ public final class Env {
         } catch (Exception e) { return "?" + e; }
     }
 
-    private boolean scheduledWork() { return level.getBlockTicks().count() != 0 || level.getFluidTicks().count() != 0; }
+    private boolean scheduledWork() {
+        if (tickContainers != null) return anyTicks(tickContainers[0]) || anyTicks(tickContainers[1]);
+        return level.getBlockTicks().count() != 0 || level.getFluidTicks().count() != 0;
+    }
+    /**
+     * (javaspeed) MCBX_SCHEDWORK=1: "is any block or fluid tick scheduled" without counting them all. LevelTicks.count()
+     * sums every loaded chunk's container through a stream; the answer here only needs the first container that holds
+     * a tick (queued or still packed, as LevelChunkTicks.count counts them). Same answer, read-only. Off by default.
+     */
+    static final boolean X_SCHEDWORK = "1".equals(System.getenv("MCBX_SCHEDWORK"));
+    private java.util.Collection<?>[] tickContainers;
+    private static boolean anyTicks(java.util.Collection<?> containers) {
+        for (Object c : containers) if (((net.minecraft.world.ticks.LevelChunkTicks<?>) c).count() != 0) return true;
+        return false;
+    }
+    private void initTickContainers() {
+        if (!X_SCHEDWORK) return;
+        try {
+            java.lang.reflect.Field f = field(net.minecraft.world.ticks.LevelTicks.class, "allContainers");
+            tickContainers = new java.util.Collection<?>[] { ((java.util.Map<?, ?>) f.get(level.getBlockTicks())).values(), ((java.util.Map<?, ?>) f.get(level.getFluidTicks())).values() };
+        } catch (ReflectiveOperationException | RuntimeException e) { tickContainers = null; System.err.println("mcbx: MCBX_SCHEDWORK not applied: " + e); }
+    }
 
     /** The client did something that can change the world (a click, a container action): run full ticks for a while. */
     public void noteAction() { forceFull = Math.max(forceFull, 2); hoppersKnown = false; }
