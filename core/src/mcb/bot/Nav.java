@@ -1192,7 +1192,7 @@ public final class Nav {
             if (++expanded > maxExpand) { if (kept != null) { push((int) (top >>> 32), i); spent = true; } break; }
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
-            if (NavDiag.ON && NavDiag.watch != null) NavDiag.seen(i, expanded);
+            if (NavDiag.ON && NavDiag.watch != null) NavDiag.seen(i, expanded, once, heap.size(), maxExpand);
             expand(i, x, y, z, c, start, wingOn, stiltOn, scaffoldOk);
         }
         // (nothing left to expand: there is no route. Stopped by the budget: there may be one - the caller must not

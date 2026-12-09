@@ -26,8 +26,15 @@ final class NavDiag {
 
     // --- wayOut q2: the first expansion of a place on the remembered way out
     static it.unimi.dsi.fastutil.ints.IntOpenHashSet watch;
+    static final it.unimi.dsi.fastutil.ints.IntOpenHashSet EMPTY = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     static int watchFirst = -1;
-    static void seen(int i, int expanded) { if (watchFirst < 0 && watch.contains(i)) watchFirst = expanded; }
+    static void seen(int i, int expanded, boolean once, int open, int max) {
+        if (watchFirst < 0 && watch.contains(i)) watchFirst = expanded;
+        if (boundFirst < 0 && once && expanded + open > max) boundFirst = expanded;
+    }
+    /** (once mode) the first expansion at which expanded + open entries > budget: the search cannot run dry any more */
+    static int boundFirst = -1;
+    static long[] boundN = new long[3], boundSaved = new long[3], boundExp = new long[3];
     /** [watched?0/1][found, dry, budget] counts; expansions of watched budget runs after the first hit; dry runs with a hit */
     static final long[][] q2 = new long[2][3];
     static long q2HitBudget, q2HitFound, q2AfterHitExp, q2BudgetExp, q2HitDry, q2HitIdxSum;
@@ -41,7 +48,9 @@ final class NavDiag {
             else if (k == 0) q2HitFound++;
             else q2HitDry++;
         }
-        watch = null; watchFirst = -1;
+        if (boundFirst >= 0) { boundN[k]++; boundSaved[k] += expanded - boundFirst; }
+        boundExp[k] += expanded;
+        watch = null; watchFirst = -1; boundFirst = -1;
     }
 
     // --- sealsIn: the same question again
@@ -60,6 +69,7 @@ final class NavDiag {
         sb.append(" | q2 unwatched f/d/b=").append(java.util.Arrays.toString(q2[0])).append(" watched f/d/b=").append(java.util.Arrays.toString(q2[1]))
           .append(" hit: budget=").append(q2HitBudget).append(" found=").append(q2HitFound).append(" DRY=").append(q2HitDry)
           .append(" hitIdxSum=").append(q2HitIdxSum).append(" afterHitExp(budget)=").append(q2AfterHitExp).append(" budgetExp=").append(q2BudgetExp)
+          .append(" | bound n f/d/b=").append(java.util.Arrays.toString(boundN)).append(" saved=").append(java.util.Arrays.toString(boundSaved)).append(" of exp=").append(java.util.Arrays.toString(boundExp))
           .append(" | seal asks=").append(sealAsks).append(" repeats=").append(sealRepeats).append(" exp=").append(sealExp).append(" repeatExp=").append(sealRepeatExp)
           .append(" | callers n/ms/exp/found/dry/budget:");
         byCaller.entrySet().stream().sorted((x, y) -> Long.compare(y.getValue().ns, x.getValue().ns)).limit(30).forEach(e -> {
