@@ -199,12 +199,31 @@ public final class Grid {
      * Height of the player's feet above the bottom of cell (x,y,z) in 1/16 block when standing centred in that
      * column with the feet inside the cell, or -1 if one cannot stand there.
      */
+    // (javaspeed) stand16 / stand16At run per cell in the route search: kept small for C2's inlining (hot calls: at
+    // most FreqInlineSize = 325 bytes of bytecode), the footing test on the two states in footH, the check mode out.
     public int stand16(int x, int y, int z) {
         int a = get(x, y, z), b = get(x, y - 1, z);
         if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;   // (a lit campfire, magma, cactus ...: it would hurt)
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
         // (survival) SWIM: no wading along the bottom with the head under water
         if (SWIM && StateInfo.water[a] && StateInfo.water[get(x, y + 1, z)]) return -1;
+        int h = footH(a, b);
+        if (h < 0) return -1;
+        // head room: the body occupies [h, h + 28.8] sixteenths above the cell bottom; anything solid in those cells is in the way
+        int top = h + 29;
+        int s1 = get(x, y + 1, z);
+        if (StateInfo.hazard[s1]) return -1;
+        if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) return -1;
+        if (top > 32) {
+            int s2 = get(x, y + 2, z);
+            if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) return -1;
+        }
+        return h;
+    }
+
+    /** stand16's footing from the states of the feet cell (a) and the cell below (b): the height of the feet (>= 0),
+     *  or -1 if there is nothing to stand on. */
+    private int footH(int a, int b) {
         int h;
         int ta = colTopS(a);
         if (hangFloor && hangPiece(a)) {
@@ -219,15 +238,6 @@ public final class Grid {
             int over = colTopS(b) - 16;
             if (over > h) { if (anyTopS(b) != colTopS(b)) return -1; h = over; }
         } else return -1;
-        // head room: the body occupies [h, h + 28.8] sixteenths above the cell bottom; anything solid in those cells is in the way
-        int top = h + 29;
-        int s1 = get(x, y + 1, z);
-        if (StateInfo.hazard[s1]) return -1;
-        if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) return -1;
-        if (top > 32) {
-            int s2 = get(x, y + 2, z);
-            if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) return -1;
-        }
         return h;
     }
 
@@ -241,41 +251,36 @@ public final class Grid {
         int v;
         if (colIn && yy >= 0 && yy < ny) { int j = idx + dy * nx * nz; if (REC && recOn) recRead(j); v = cur[j]; }
         else v = get(x, y + dy, z);
-        if (PFC_CHECK && v != get(x, y + dy, z)) throw new IllegalStateException("MCBX_PFCELL=check: cell " + x + "," + (y + dy) + "," + z);
+        if (PFC_CHECK) getAtCheck(v, x, y + dy, z);
         return v;
     }
+    private void getAtCheck(int v, int x, int y, int z) {
+        if (v != get(x, y, z)) throw new IllegalStateException("MCBX_PFCELL=check: cell " + x + "," + y + "," + z);
+    }
     int stand16At(boolean colIn, int idx, int x, int y, int z) {
-        int a = getAt(colIn, idx, x, y, z, 0), b = getAt(colIn, idx, x, y, z, -1);
-        int r;
-        found: {
-            if ((StateInfo.hazard[a] || StateInfo.hazard[b])) { r = -1; break found; }
-            if (LAVA_MARGIN && lavaNear(x, y, z)) { r = -1; break found; }
-            if (SWIM && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) { r = -1; break found; }
-            int h;
-            int ta = colTopS(a);
-            if (hangFloor && hangPiece(a)) {
-                h = 2;
-            } else if (StateInfo.walkThrough[a]) {
-                int tb = colTopS(b);
-                if (tb < 16 || anyTopS(b) != tb) { r = -1; break found; }
-                h = tb - 16;
-            } else if (ta > 0 && ta < 16 && StateInfo.colBottom[a] == 0 && anyTopS(a) == ta) {
-                h = ta;
-                int over = colTopS(b) - 16;
-                if (over > h) { if (anyTopS(b) != colTopS(b)) { r = -1; break found; } h = over; }
-            } else { r = -1; break found; }
-            int top = h + 29;
-            int s1 = getAt(colIn, idx, x, y, z, 1);
-            if (StateInfo.hazard[s1]) { r = -1; break found; }
-            if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) { r = -1; break found; }
-            if (top > 32) {
-                int s2 = getAt(colIn, idx, x, y, z, 2);
-                if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) { r = -1; break found; }
-            }
-            r = h;
-        }
-        if (PFC_CHECK && r != stand16(x, y, z)) throw new IllegalStateException("MCBX_PFCELL=check: stand16 " + x + "," + y + "," + z);
+        int r = stand16At0(colIn, idx, x, y, z);
+        if (PFC_CHECK) stand16AtCheck(r, x, y, z);
         return r;
+    }
+    private void stand16AtCheck(int r, int x, int y, int z) {
+        if (r != stand16(x, y, z)) throw new IllegalStateException("MCBX_PFCELL=check: stand16 " + x + "," + y + "," + z);
+    }
+    private int stand16At0(boolean colIn, int idx, int x, int y, int z) {
+        int a = getAt(colIn, idx, x, y, z, 0), b = getAt(colIn, idx, x, y, z, -1);
+        if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;
+        if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
+        if (SWIM && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) return -1;
+        int h = footH(a, b);
+        if (h < 0) return -1;
+        int top = h + 29;
+        int s1 = getAt(colIn, idx, x, y, z, 1);
+        if (StateInfo.hazard[s1]) return -1;
+        if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) return -1;
+        if (top > 32) {
+            int s2 = getAt(colIn, idx, x, y, z, 2);
+            if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) return -1;
+        }
+        return h;
     }
     int rungAt(boolean colIn, int idx, int x, int y, int z) {
         int s = getAt(colIn, idx, x, y, z, 0), k = StateInfo.rung[s];
