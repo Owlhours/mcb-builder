@@ -163,6 +163,7 @@ public final class SurvivalRun {
         int ox = pick[0], oz = pick[1];
         // generate and keep loaded the whole neighbourhood (hut candidates included)
         int reach = Math.max(Math.max(target.sx, target.sz) + 40, 72);
+        SiteCache.before(env, wseed, ox - reach, oz - reach, ox + target.sx + reach, oz + target.sz + reach);   // (javaspeed) MCBX_SITECACHE: a kept site's chunks are loaded, not generated
         env.pinSite(ox - reach, oz - reach, ox + target.sx + reach, oz + target.sz + reach, ox + target.sx / 2, oz + target.sz / 2);
         // every chunk of the neighbourhood generated and loaded before anything is read (else unloaded columns read as
         // stone, and runs differ by how far the async loading got)
@@ -483,6 +484,7 @@ public final class SurvivalRun {
             if (DetProbe.DIR != null) System.err.println("detidh L" + (li++) + " " + System.identityHashCode(new Object()));
         }
         DetProbe.gen(env, "gen0", x0, z0, x1, z1);
+        SiteCache.afterChunks(env, x0, z0, x1, z1);   // (javaspeed) MCBX_SITECACHE: first run keeps the site, later runs put counters and entity ids back
         for (int i = 0; i < 40; i++) { DetProbe.settleLine(env, i); env.tickServer(); }
         DetProbe.settleLine(env, 40);
         DetProbe.gen(env, "gen1", x0, z0, x1, z1);
