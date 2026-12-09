@@ -1967,16 +1967,15 @@ abstract class Moves extends BuildState {
                     boolean broke; String diag = "";
                     try {
                         if (verbose) diag = " mayBreak=" + mayBreak(x, y + 2, z) + " dangerous=" + dangerousBreak(x, y + 2, z) + " noFooting=" + noFootingUnder(x, y + 2, z) + " ticks=" + breakTicks(w) + " inGrid=" + g.in(x, y + 2, z);
-                        broke = breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, breakTicks(w) + 40));
+                        broke = breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, Math.min(3000, breakTicks(w) * 5 + 40)));   // (x5: in water or off the ground)
                     } finally { pitAllow = null; }
                     if (!broke) { why = "break failed: " + StateInfo.name(w) + " natural=" + naturalGround(w) + diag + " now=" + StateInfo.name(g.get(x, y + 2, z)); break; }
                     if (hi >= 0 && g.tgt[hi] != 0) { deferred.add(hi); brokenOut.add(hi); pitBorrowed++; }
                     for (int q = 0; q < 12; q++) tick();   // (sand or gravel above comes down now)
                 }
                 if (!clear) { if (why.isEmpty()) why = "head not cleared"; break; }
-                int si = scaffoldItem; boolean up;
-                if (useTower) scaffoldItem = towerItem;
-                try { up = pillar(x, y, z); } finally { scaffoldItem = si; }
+                // (only scaffolding left: the bot's own scaffolding column climb, one level at a time)
+                boolean up = useTower ? tower(x, y, z, y + 1) && cy() > y : pillar(x, y, z);
                 if (!up) { why = "pillar failed" + (useTower ? " (scaffolding)" : ""); break; }
                 pitEscapeSteps++;
             }
