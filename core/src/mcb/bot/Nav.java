@@ -1057,6 +1057,25 @@ public final class Nav {
         return landingOld(x, ty, z);
     }
 
+    // ------------------------------------------------------------------ MCBX_PFUNK
+    /** MCBX_PFUNK: a question whose caller takes "out of budget" like "found" (unknownOk: Moves.wayOut's second question
+     *  without breaking: it reads only found || !exhausted) stops as out of budget as soon as it can no longer run dry.
+     *  In the search that looks at every place once, every open entry is a distinct cell that will be expanded (no
+     *  stale entries: a stamped cell is never pushed again), so the search can only end by finding the goal or by its
+     *  budget once expanded + open > budget; either answer is "not shut in" for the caller. What differs then is
+     *  internal (expanded, the open list, path / route counters, which wayOut restores or nobody reads; exitUnknown
+     *  counts a found way as unknown: metrics only). MCBX_PFUNK=check goes on with the search and throws if it runs dry. */
+    static final boolean UNK = PerfSw.PFUNK != PerfSw.OFF, UNK_CHECK = PerfSw.PFUNK == PerfSw.CHECK;
+    /** Set by the caller for the one question (see UNK). */
+    public boolean unknownOk;
+    private boolean unkWould;
+    static long unkStops;
+    private boolean unkStop() {
+        unkStops++;
+        if (UNK_CHECK) { unkWould = true; return false; }
+        return true;
+    }
+
     // ------------------------------------------------------------------ MCBX_PFLAND
     /** MCBX_PFLAND (with MCBX_PFMEMO): landing's scan down a column inside the grid by memo index (one index per level,
      *  a step of nx*nz), with s16m / hangsM / the cell read by that index, instead of three memoCell calls per level
@@ -1159,6 +1178,7 @@ public final class Nav {
         reached = -1;
         tx = gx; ty = gy; tz = gz;
         if (!g.in(sx, sy, sz) || !g.in(gx, gy, gz)) return false;
+        if (UNK_CHECK) unkWould = false;
         // WALK_WAY (Rust `wing_on`, nav.rs): in the main pass of a build, from the top of a scaffolding column the bot
         // may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
@@ -1243,6 +1263,7 @@ public final class Nav {
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
             if (NavDiag.ON && NavDiag.watch != null) NavDiag.seen(i, expanded, once, heap.size(), maxExpand);
+            if (UNK && unknownOk && once && kept == null && expanded + heap.size() > maxExpand && unkStop()) break;
             expand(i, x, y, z, c, start, wingOn, stiltOn, scaffoldOk);
         }
         // (nothing left to expand: there is no route. Stopped by the budget: there may be one - the caller must not
@@ -1260,6 +1281,7 @@ public final class Nav {
             return found;
         }
         exhausted = heap.size() == 0 && expanded <= maxExpand;
+        if (UNK_CHECK && unkWould && exhausted) throw new IllegalStateException("MCBX_PFUNK=check: the search ran dry after its open list and count had passed the budget (expanded " + expanded + ")");
         totalExpanded += expanded;
         newExpanded = expanded;
         return false;
