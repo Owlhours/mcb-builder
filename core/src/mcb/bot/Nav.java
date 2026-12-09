@@ -419,7 +419,7 @@ public final class Nav {
     private boolean dryStartSpecial;
     private final DryPocket[] pockets = new DryPocket[16];
     private long dryClock;
-    /** (MCBX_PFDRY_STAT=<file>) counts appended to the file at exit */
+    /** (MCBX_STAT, see PerfSw) counts */
     static long dryAsks, dryHits, dryStores, dryGivenUp, dryStale, dryProbes;
 
     private static final class DryPocket {
@@ -502,7 +502,6 @@ public final class Nav {
     }
 
     private boolean drySearch(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand) {
-        dryStatHook();
         dryAsks++;
         // (gapGate, as search0 asks it: BuildState's `!cleaning`, no side effects)
         boolean gapNowQ = gapOn && (gapGate == null || gapGate.getAsBoolean());
@@ -622,19 +621,6 @@ public final class Nav {
         if (slot < 0) { slot = 0; for (int k = 1; k < pockets.length; k++) if (pockets[k].used < pockets[slot].used) slot = k; }
         pockets[slot] = p;
         dryStores++;
-    }
-
-    private static boolean dryStatOn;
-    private static void dryStatHook() {
-        if (dryStatOn) return;
-        dryStatOn = true;
-        String f = System.getenv("MCBX_PFDRY_STAT");
-        if (f == null) return;
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try (java.io.FileWriter w = new java.io.FileWriter(f, true)) {
-                w.write("pfdry asks=" + dryAsks + " hits=" + dryHits + " stores=" + dryStores + " given_up=" + dryGivenUp + " stale=" + dryStale + " probes=" + dryProbes + "\n");
-            } catch (java.io.IOException e) { /* (statistics only) */ }
-        }));
     }
 
     // ------------------------------------------------------------------ footing, remembered for one search

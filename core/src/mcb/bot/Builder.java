@@ -432,6 +432,7 @@ public final class Builder extends Supplies {
             status = died ? "died" : ticks - freed >= maxTicks ? "out of time" : "wall limit";
         }
         if (Trace.sink != null) Trace.sink.event(ticks, "run_end", Trace.NO, 0, 0, status);
+        PerfSw.stat(status + " t" + ticks);
         c.releaseKeys();
         c.holdAttack(false);
     }
@@ -1217,6 +1218,7 @@ public final class Builder extends Supplies {
                             sorted[sortedN++] = d << 32 | j;
                         }
                         java.util.Arrays.sort(sorted, 0, sortedN);
+                        PerfSw.deferSorts++;
                         sortedAt = 0; sortedOk = true; sX = bx; sY = by; sZ = bz; atSorted = true;
                     }
                     lastOk = true; lX = bx; lY = by; lZ = bz;
@@ -1224,10 +1226,12 @@ public final class Builder extends Supplies {
                         while (sortedAt < sortedN && done[(int) sorted[sortedAt]]) sortedAt++;
                         k = sortedAt < sortedN ? (int) sorted[sortedAt++] : -1;
                         fromSorted = true;
+                        PerfSw.deferSortedPicks++;
                         scan = DEFER_SORT_CHECK;
                     }
                 }
                 if (scan) {
+                    if (DEFER_SORT) PerfSw.deferScans++;
                     int k0 = k;
                     k = -1;
                     long best = Long.MAX_VALUE;

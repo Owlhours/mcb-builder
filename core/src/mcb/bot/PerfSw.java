@@ -26,4 +26,17 @@ final class PerfSw {
     static final int PFDRY = mode("MCBX_PFDRY");
     /** MCBX_DEFERSORT (mcsim e394a35 + bb16f35): the put-off pass picks from a sorted list while the bot stays put. */
     static final int DEFERSORT = mode("MCBX_DEFERSORT");
+
+    /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
+     *  appended to the file at the end of each build (Builder.run). */
+    static long deferSorts, deferSortedPicks, deferScans;
+    private static final String STAT = System.getenv("MCBX_STAT");
+    static void stat(String build) {
+        if (STAT == null) return;
+        try (java.io.FileWriter w = new java.io.FileWriter(STAT, true)) {
+            w.write(build + " pfcore=" + PFCORE + " pfdry=" + PFDRY + " defersort=" + DEFERSORT
+                + " | pfdry asks=" + Nav.dryAsks + " hits=" + Nav.dryHits + " stores=" + Nav.dryStores + " given_up=" + Nav.dryGivenUp + " stale=" + Nav.dryStale + " probes=" + Nav.dryProbes
+                + " | defersort sorts=" + deferSorts + " sorted_picks=" + deferSortedPicks + " scans=" + deferScans + "\n");
+        } catch (java.io.IOException e) { /* (counts only) */ }
+    }
 }
