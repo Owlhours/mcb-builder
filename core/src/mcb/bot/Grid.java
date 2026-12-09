@@ -221,6 +221,66 @@ public final class Grid {
         return h;
     }
 
+    // ------------------------------------------------------------------ MCBX_PFCELL
+    /** MCBX_PFCELL: the route search reads cells of a column it knows to be inside the grid by index (idx = idx(x, y, z)
+     *  of that column at level y; colIn: the column is inside), not through get()'s bounds tests and index arithmetic;
+     *  stand16 / rung / hang have such forms too. Same answers (MCBX_PFCELL=check compares every one with get()). */
+    static final boolean PFC = PerfSw.PFCELL != PerfSw.OFF, PFC_CHECK = PerfSw.PFCELL == PerfSw.CHECK;
+    int getAt(boolean colIn, int idx, int x, int y, int z, int dy) {
+        int yy = y + dy - y0;
+        int v;
+        if (colIn && yy >= 0 && yy < ny) { int j = idx + dy * nx * nz; if (REC && recOn) recRead(j); v = cur[j]; }
+        else v = get(x, y + dy, z);
+        if (PFC_CHECK && v != get(x, y + dy, z)) throw new IllegalStateException("MCBX_PFCELL=check: cell " + x + "," + (y + dy) + "," + z);
+        return v;
+    }
+    int stand16At(boolean colIn, int idx, int x, int y, int z) {
+        int a = getAt(colIn, idx, x, y, z, 0), b = getAt(colIn, idx, x, y, z, -1);
+        int r;
+        found: {
+            if ((StateInfo.hazard[a] || StateInfo.hazard[b])) { r = -1; break found; }
+            if (LAVA_MARGIN && lavaNear(x, y, z)) { r = -1; break found; }
+            if (SWIM && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) { r = -1; break found; }
+            int h;
+            int ta = colTopS(a);
+            if (hangFloor && hangPiece(a)) {
+                h = 2;
+            } else if (StateInfo.walkThrough[a]) {
+                int tb = colTopS(b);
+                if (tb < 16 || anyTopS(b) != tb) { r = -1; break found; }
+                h = tb - 16;
+            } else if (ta > 0 && ta < 16 && StateInfo.colBottom[a] == 0 && anyTopS(a) == ta) {
+                h = ta;
+                int over = colTopS(b) - 16;
+                if (over > h) { if (anyTopS(b) != colTopS(b)) { r = -1; break found; } h = over; }
+            } else { r = -1; break found; }
+            int top = h + 29;
+            int s1 = getAt(colIn, idx, x, y, z, 1);
+            if (StateInfo.hazard[s1]) { r = -1; break found; }
+            if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) { r = -1; break found; }
+            if (top > 32) {
+                int s2 = getAt(colIn, idx, x, y, z, 2);
+                if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) { r = -1; break found; }
+            }
+            r = h;
+        }
+        if (PFC_CHECK && r != stand16(x, y, z)) throw new IllegalStateException("MCBX_PFCELL=check: stand16 " + x + "," + y + "," + z);
+        return r;
+    }
+    int rungAt(boolean colIn, int idx, int x, int y, int z) {
+        int s = getAt(colIn, idx, x, y, z, 0), k = StateInfo.rung[s];
+        if (k <= 1) return k;
+        int b = getAt(colIn, idx, x, y, z, -1);
+        return StateInfo.rung[b] == 1 && StateInfo.rungFacing[b] == StateInfo.rungFacing[s] ? k : 0;
+    }
+    boolean hangAt(boolean colIn, int idx, int x, int y, int z) {
+        boolean r;
+        if (rungAt(colIn, idx, x, y, z) == 0) r = false;
+        else { int s1 = getAt(colIn, idx, x, y, z, 1); r = StateInfo.walkThrough[s1] || StateInfo.rung[s1] != 0; }
+        if (PFC_CHECK && r != hang(x, y, z)) throw new IllegalStateException("MCBX_PFCELL=check: hang " + x + "," + y + "," + z);
+        return r;
+    }
+
     /** (survival) MCB_LAVAGUARD: no stand with lava beside the feet, the head or the floor (a step, a knock-back or a
      *  flow away from burning). */
     static final boolean LAVA_MARGIN = Sw.env("MCB_LAVAGUARD") != null;

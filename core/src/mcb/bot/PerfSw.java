@@ -33,6 +33,10 @@ final class PerfSw {
     static final int PFMEMO = mode("MCBX_PFMEMO");
     /** MCBX_PFREPLAY: a search that found nothing is replayed while everything it read holds (see Nav.RPL). */
     static final int PFREPLAY = mode("MCBX_PFREPLAY");
+    /** MCBX_PFCELL: the route search's cell reads by index from a column known to be inside the grid (Grid.getAt). */
+    static final int PFCELL = mode("MCBX_PFCELL");
+    /** MCBX_PFRULE: the scaffold and tower rules' answers remembered per search (see Nav.PFR). */
+    static final int PFRULE = mode("MCBX_PFRULE");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */
