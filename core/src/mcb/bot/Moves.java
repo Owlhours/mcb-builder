@@ -101,9 +101,11 @@ abstract class Moves extends BuildState {
         nav.effort = 4;
         boolean ok;
         nav.dryAsk = true;   // (MCBX_PFDRY: only found / not found is read; towersOff, no mine rule, no scaffold rule)
+        long wq0 = PerfSw.STAT_ON ? System.nanoTime() : 0;
         try { ok = nav.ask(x, y, z, ax, ay, az, 20000, null); }
         finally { nav.dryAsk = false; nav.stopAt = null; nav.effort = 1; towersOff = false; }
         boolean certainNo = !ok && nav.exhausted;
+        if (PerfSw.STAT_ON) PerfSw.wayQ(0, ok, nav.exhausted, System.nanoTime() - wq0, nav.expanded);
         if (ok && witnessLearn) {
             if (!join) { exitNodes.clear(); exitCells.clear(); } else exitJoined++;
             for (int k = 0; k < nav.length; k++) {
@@ -126,7 +128,8 @@ abstract class Moves extends BuildState {
             }
         }
         boolean plainOk = ok;
-        if (!ok) { trapSearches++; nav.effort = 4; try { ok = breaking ? nav.ask(x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; } certainNo = !ok && nav.exhausted; }
+        if (!ok) { trapSearches++; nav.effort = 4; long wq1 = PerfSw.STAT_ON ? System.nanoTime() : 0; long s0 = nav.searches; try { ok = breaking ? nav.ask(x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; } certainNo = !ok && nav.exhausted;
+            if (PerfSw.STAT_ON) { PerfSw.wayQ(1, ok, nav.exhausted, System.nanoTime() - wq1, nav.expanded); if (nav.searches - s0 > 1) PerfSw.wq2again++; if (!ok && nav.exhausted && nav.expanded <= nav.lastBudget / 4) PerfSw.wq2small++; } }
         if (Builder.PARANOID && !plainOk && ok && verbose && wayOutLogs++ < 400) {
             StringBuilder sb = new StringBuilder("wayOut from " + rel(x, y, z) + " only with scaffolding:");
             for (int k = 0; k < Math.min(nav.length, 8); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRGwn".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("{").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" on ").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1] - 1, nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" h=").append(g.stand16(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("}");

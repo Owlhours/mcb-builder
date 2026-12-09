@@ -354,8 +354,10 @@ public final class Nav {
      * by a scaffolding move.
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
-        if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && g.outside == null && g.cur.length < (1 << 30)
+        if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && (g.outside == null || DRY_OUT) && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return drySearch(sx, sy, sz, gx, gy, gz, maxExpand);
+        if (RPL && stopAt == null && goalAny == null && mine == null && kept == null && !snowOn && g.cur.length < (1 << 30)
+            && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return rplSearch(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
         return search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
     }
 
@@ -365,7 +367,39 @@ public final class Nav {
         if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); footEpoch++; }
         footStamp = (footEpoch & 0xFFFF) << 16;
         footOn = !footMemoOff;
+        if (PFR) return search1r(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
         try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
+    }
+
+    // ------------------------------------------------------------------ MCBX_PFRULE
+    /** The scaffold rule's and the tower rule's answers remembered per cell and search (BuildState.scaffoldOk / towerOk
+     *  read the grid's target and the bot's state, which do not change while a search runs, and have no side effects);
+     *  cells outside the grid are asked every time. MCBX_PFRULE=check asks the rule again at every remembered answer. */
+    static final boolean PFR = PerfSw.PFRULE != PerfSw.OFF, PFR_CHECK = PerfSw.PFRULE == PerfSw.CHECK;
+    private int[] ruleMemo;
+    private int ruleEpoch, ruleStamp;
+    private static final int R_KS = 1, R_FS = 2, R_KT = 4, R_FT = 8;
+
+    private boolean search1r(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        if (ruleMemo == null) ruleMemo = new int[g.cur.length];
+        if ((++ruleEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(ruleMemo, 0); ruleEpoch++; }
+        ruleStamp = (ruleEpoch & 0xFFFF) << 16;
+        final CellRule so = scaffoldOk, to = towerRule;
+        CellRule sm = so == null ? null : (x, y, z) -> ruleAsk(so, R_KS, R_FS, x, y, z);
+        if (to != null) towerRule = (x, y, z) -> ruleAsk(to, R_KT, R_FT, x, y, z);
+        try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, sm); } finally { footOn = false; towerRule = to; }
+    }
+
+    private boolean ruleAsk(CellRule r, int known, int yes, int x, int y, int z) {
+        int dx = x - gx0, dy = y - gy0, dz = z - gz0;
+        if ((dx | dy | dz) < 0 || dx >= gnx || dy >= gny || dz >= gnz) return r.ok(x, y, z);
+        int i = (dy * gnz + dz) * gnx + dx;
+        int v = ruleMemo[i];
+        if ((v & 0xFFFF0000) != ruleStamp) v = ruleStamp;
+        if ((v & known) == 0) { v |= known | (r.ok(x, y, z) ? yes : 0); ruleMemo[i] = v; }
+        boolean a = (v & yes) != 0;
+        if (PFR_CHECK && a != r.ok(x, y, z)) throw new IllegalStateException("MCBX_PFRULE=check: rule answer " + x + "," + y + "," + z);
+        return a;
     }
 
     // ------------------------------------------------------------------ MCBX_PFDRY (mcsim 9fa2369, "pfdry")
@@ -402,6 +436,11 @@ public final class Nav {
      * it must find nothing, and every state it tries or expands must be in the pocket.
      */
     static final boolean DRY = PerfSw.PFDRY != PerfSw.OFF, DRY_CHECK = PerfSw.PFDRY == PerfSw.CHECK;
+    /** MCBX_PFDRYOUT (with MCBX_PFDRY): pockets also where the grid has an outside world (Grid.outside: the client env).
+     *  The cells outside the grid that the expansions read are kept with their answers like those inside, and checked
+     *  through Grid.outsideGet at each use (a cached answer of this outsideEpoch is what a fresh read gives: the planner
+     *  and the game take turns; a miss reads the world, which only reads loaded chunks: BotClient.loaded first). */
+    static final boolean DRY_OUT = DRY && PerfSw.PFDRYOUT != PerfSw.OFF;
     /** Set by the callers that read nothing of the search but found / not found and ask under the plain rules with
      *  towersOff (Moves.plainWayOut, the first question of Moves.wayOut). */
     public boolean dryAsk;
@@ -427,6 +466,7 @@ public final class Nav {
         int[] keys, cells;            // sorted: states (cell << 1 | class), their cells
         int[] reads; char[] vals;     // cells read, and what they held
         int[] scaf; boolean[] scafIn; // scaffold-set questions, and the answers
+        long[] outKeys; int[] outVals;   // (DRY_OUT) cells outside the grid read, and what they held
         int maxFall16, start, startH, count, lastBad = -1; boolean hangFloor, gapNow, startSpecial;
         long used;
         boolean hasState(int k) { return java.util.Arrays.binarySearch(keys, k) >= 0; }
@@ -444,7 +484,7 @@ public final class Nav {
     /** A question of the scaffold set (listed while a pocket is made). */
     private boolean scafHas(int i) {
         boolean r = scaffold.contains(i);
-        if (DRY && dryRec && dryVerify == null) {
+        if ((DRY && dryRec && dryVerify == null) || (RPL && rplRec)) {
             long b = 1L << i; int w = i >>> 6;
             if ((scafMark[w] & b) == 0) {
                 scafMark[w] |= b;
@@ -563,6 +603,7 @@ public final class Nav {
             boolean same = true;
             for (int k = 0; k < p.reads.length && same; k++) if (cur[p.reads[k]] != p.vals[k]) { same = false; p.lastBad = k; }
             for (int k = 0; k < p.scaf.length && same; k++) same = scaffold.contains(p.scaf[k]) == p.scafIn[k];
+            if (p.outKeys != null) for (int k = 0; k < p.outKeys.length && same; k++) same = g.outsideAt(p.outKeys[k]) == p.outVals[k];
             if (!same) { dryStale++; continue; }   // (kept: a cell changed in thought may be put back)
             p.used = ++dryClock;
             return p;
@@ -615,6 +656,7 @@ public final class Nav {
         p.scaf = java.util.Arrays.copyOf(scafList, scafN);
         p.scafIn = new boolean[scafN];
         for (int k = 0; k < scafN; k++) p.scafIn[k] = scaffold.contains(p.scaf[k]);
+        if (g.outside != null) { p.outKeys = java.util.Arrays.copyOf(g.recOutKey, g.recOutN); p.outVals = java.util.Arrays.copyOf(g.recOutVal, g.recOutN); }
         p.maxFall16 = maxFall16; p.hangFloor = g.hangFloor; p.gapNow = gapNowQ;
         p.start = g.idx(sx, sy, sz); p.startSpecial = dryStartSpecial; p.startH = startH; p.count = expanded;
         p.live = true; p.used = ++dryClock;
@@ -624,6 +666,141 @@ public final class Nav {
         pockets[slot] = p;
         dryStores++;
     }
+
+    // ------------------------------------------------------------------ MCBX_PFREPLAY
+    /**
+     * A search is a function of what it reads. A question that found nothing is kept with everything it read: its
+     * parameters (start, goal, budget and what cuts it, startH, the cost and estimate settings, the switches it asks),
+     * every grid cell read through Grid.get (inside and outside the grid) and every scaffold-set question, with the
+     * answers; every answer of the scaffold rule and of the tower rule (both read only the bot's state, no side
+     * effects; asked again at each use); the blocked edges as a whole; and what the gates said (gapGate, wingGate,
+     * stiltGate, asked again as search0 asks them). The same question asked again while all of that still holds gets
+     * what the search left: false, and the same expanded / exhausted / newExpanded / wentOnce / lastBudget / keptBudget /
+     * totalExpanded step / virtualStand / gapNow. Only questions with no stop cells, no goalAny, no mine rule, not kept
+     * (and not snowOn). For Moves.wayOut's second question (scaffold rule, out of budget: 43 % of the client env's
+     * main thread). MCBX_PFREPLAY=check runs the real search beside every replay and compares all of it.
+     */
+    static final boolean RPL = PerfSw.PFREPLAY != PerfSw.OFF, RPL_CHECK = PerfSw.PFREPLAY == PerfSw.CHECK;
+    private boolean rplRec;
+    private CellRule rplOrigScaf, rplOrigTower;
+    private final it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap rplScafAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap(), rplTowerAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap();
+    private final Replay[] replays = new Replay[16];
+    private long rplClock;
+    static long rplAsks, rplHits, rplStores, rplStale;
+
+    private static final class Replay {
+        boolean live; long used;
+        // the question
+        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, towerPenalty, perchPenalty;
+        boolean hangFloor, gapOn, towersOn, freeStilts, scafRule, towerRuleSet, gapNow, wingOn, stiltOn;
+        long[] blocked;
+        // what it read
+        int[] reads; char[] vals; long[] outKeys; int[] outVals; int[] scaf; boolean[] scafIn;
+        long[] scafQ; boolean[] scafQAns; long[] towerQ; boolean[] towerQAns;
+        // what it left
+        int expanded, newExpanded, lastBudget, keptBudget; long totalStep; boolean exhausted, wentOnce, virtualStand;
+    }
+
+    private long[] blockedSorted() { long[] b = blockedEdges.toLongArray(); java.util.Arrays.sort(b); return b; }
+
+    private boolean rplSame(Replay r, int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        return r.sx == sx && r.sy == sy && r.sz == sz && r.gx == gx && r.gy == gy && r.gz == gz && r.maxExpand == maxExpand && r.effort == effort
+            && r.extraEffort == extraEffort && r.onceAfter == onceAfter && r.startH == startH && r.maxFall16 == maxFall16 && r.climbH == climbH
+            && r.scaffoldPenalty == scaffoldPenalty && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.hangFloor == g.hangFloor
+            && r.gapOn == gapOn && r.towersOn == towersOn && r.freeStilts == freeStilts && r.scafRule == (scaffoldOk != null) && r.towerRuleSet == (towerRule != null);
+    }
+
+    private static int kx(long k) { return (int) (k >> 38); }
+    private static int kz(long k) { return (int) (k << 26 >> 38); }
+    private static int ky(long k) { return (int) (k << 52 >> 52); }
+
+    /** Does replay r still hold (everything it read reads the same)? Asks the gates and rules as the search would. */
+    private boolean rplValid(Replay r, CellRule scaffoldOk) {
+        boolean gn = gapOn && (gapGate == null || gapGate.getAsBoolean());
+        if (gn != r.gapNow) return false;
+        boolean wo = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
+        if (wo != r.wingOn) return false;
+        boolean so = wo && stiltGate != null && stiltGate.getAsBoolean();
+        if (so != r.stiltOn) return false;
+        if (!java.util.Arrays.equals(r.blocked, blockedEdges.isEmpty() ? EMPTY_L : blockedSorted())) return false;
+        char[] cur = g.cur;
+        for (int k = 0; k < r.reads.length; k++) if (cur[r.reads[k]] != r.vals[k]) return false;
+        for (int k = 0; k < r.scaf.length; k++) if (scaffold.contains(r.scaf[k]) != r.scafIn[k]) return false;
+        if (r.outKeys != null) for (int k = 0; k < r.outKeys.length; k++) if (g.outsideAt(r.outKeys[k]) != r.outVals[k]) return false;
+        for (int k = 0; k < r.scafQ.length; k++) { long q = r.scafQ[k]; if (scaffoldOk.ok(kx(q), ky(q), kz(q)) != r.scafQAns[k]) return false; }
+        for (int k = 0; k < r.towerQ.length; k++) { long q = r.towerQ[k]; if (towerRule.ok(kx(q), ky(q), kz(q)) != r.towerQAns[k]) return false; }
+        return true;
+    }
+    private static final long[] EMPTY_L = new long[0];
+
+    private boolean rplSearch(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        rplAsks++;
+        for (Replay r : replays) {
+            if (r == null || !r.live || !rplSame(r, sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk)) continue;
+            if (!rplValid(r, scaffoldOk)) { rplStale++; continue; }
+            rplHits++;
+            r.used = ++rplClock;
+            if (RPL_CHECK) {
+                long t0 = totalExpanded;
+                boolean res = search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+                if (res || expanded != r.expanded || exhausted != r.exhausted || newExpanded != r.newExpanded || wentOnce != r.wentOnce || lastBudget != r.lastBudget
+                    || keptBudget != r.keptBudget || totalExpanded - t0 != r.totalStep || virtualStand != r.virtualStand || gapNow != r.gapNow || length != 0 || reached != -1)
+                    throw new IllegalStateException("MCBX_PFREPLAY=check: replay of " + sx + "," + sy + "," + sz + " -> " + gx + "," + gy + "," + gz + " differs: found " + res + " expanded " + expanded + "/" + r.expanded + " exhausted " + exhausted + "/" + r.exhausted + " wentOnce " + wentOnce + "/" + r.wentOnce);
+                return false;
+            }
+            // what search0 leaves after such a question (not continued, not found)
+            epoch++; heap.clear(); once = false; length = 0; searches++; reached = -1;
+            tx = gx; ty = gy; tz = gz; gapNow = r.gapNow;
+            scaffoldMoves = 0; towerMoves = 0; gapMoves = 0;
+            expanded = r.expanded; newExpanded = r.newExpanded; exhausted = r.exhausted; wentOnce = r.wentOnce; lastBudget = r.lastBudget; keptBudget = r.keptBudget;
+            totalExpanded += r.totalStep; virtualStand = r.virtualStand;
+            return false;
+        }
+        // a real search, listed
+        if (scafMark == null) scafMark = new long[(g.cur.length + 63) >>> 6];
+        scafN = 0; rplScafAns.clear(); rplTowerAns.clear();
+        rplOrigScaf = scaffoldOk; rplOrigTower = towerRule;
+        CellRule rs = scaffoldOk == null ? null : (x, y, z) -> { boolean a = rplOrigScaf.ok(x, y, z); rplScafAns.put(Grid.outKey(x, y, z), a); return a; };
+        if (towerRule != null) towerRule = (x, y, z) -> { boolean a = rplOrigTower.ok(x, y, z); rplTowerAns.put(Grid.outKey(x, y, z), a); return a; };
+        long t0 = totalExpanded;
+        boolean blockedWas = !blockedEdges.isEmpty();
+        long[] blocked = blockedWas ? blockedSorted() : EMPTY_L;
+        rplWing = false; rplStilt = false;
+        g.recStart(); rplRec = true;
+        boolean res;
+        try { res = search1(sx, sy, sz, gx, gy, gz, maxExpand, rs); }
+        finally {
+            rplRec = false; g.recStop(); towerRule = rplOrigTower; rplOrigScaf = null; rplOrigTower = null;
+            for (int k = 0; k < scafN; k++) scafMark[scafList[k] >>> 6] = 0;
+        }
+        if (res || g.recN + g.recOutN > (1 << 21)) return res;
+        Replay r = new Replay();
+        r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.onceAfter = onceAfter;
+        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty;
+        r.hangFloor = g.hangFloor; r.gapOn = gapOn; r.towersOn = towersOn; r.freeStilts = freeStilts; r.scafRule = scaffoldOk != null; r.towerRuleSet = towerRule != null;
+        r.gapNow = gapNow; r.wingOn = rplWing; r.stiltOn = rplStilt;
+        r.blocked = blocked;
+        r.reads = java.util.Arrays.copyOf(g.recList, g.recN); r.vals = new char[g.recN];
+        for (int k = 0; k < g.recN; k++) r.vals[k] = g.cur[r.reads[k]];
+        if (g.outside != null) { r.outKeys = java.util.Arrays.copyOf(g.recOutKey, g.recOutN); r.outVals = java.util.Arrays.copyOf(g.recOutVal, g.recOutN); }
+        r.scaf = java.util.Arrays.copyOf(scafList, scafN); r.scafIn = new boolean[scafN];
+        for (int k = 0; k < scafN; k++) r.scafIn[k] = scaffold.contains(r.scaf[k]);
+        r.scafQ = rplScafAns.keySet().toLongArray(); r.scafQAns = new boolean[r.scafQ.length];
+        for (int k = 0; k < r.scafQ.length; k++) r.scafQAns[k] = rplScafAns.get(r.scafQ[k]);
+        r.towerQ = rplTowerAns.keySet().toLongArray(); r.towerQAns = new boolean[r.towerQ.length];
+        for (int k = 0; k < r.towerQ.length; k++) r.towerQAns[k] = rplTowerAns.get(r.towerQ[k]);
+        r.expanded = expanded; r.newExpanded = newExpanded; r.exhausted = exhausted; r.wentOnce = wentOnce; r.lastBudget = lastBudget; r.keptBudget = keptBudget;
+        r.totalStep = totalExpanded - t0; r.virtualStand = virtualStand;
+        r.live = true; r.used = ++rplClock;
+        int slot = -1;
+        for (int k = 0; k < replays.length; k++) if (replays[k] == null || !replays[k].live) { slot = k; break; }
+        if (slot < 0) { slot = 0; for (int k = 1; k < replays.length; k++) if (replays[k].used < replays[slot].used) slot = k; }
+        replays[slot] = r;
+        rplStores++;
+        return false;
+    }
+    /** (PFREPLAY) what search0 asked the wing and stilt gates in the listed search */
+    private boolean rplWing, rplStilt;
 
     // ------------------------------------------------------------------ footing, remembered for one search
     /** The route search asks the same cells' footing (Grid.stand16, Grid.hang) many times over: from every neighbour
@@ -684,6 +861,13 @@ public final class Nav {
         }
         return s >= 0 && s < NARROW.length && NARROW[s];
     }
+    /** (MCBX_PFCELL) narrowExposed of a cell inside the grid, by its index: the two cells that settle nearly every call
+     *  by index, the rest as narrowExposed */
+    private boolean narrowExposedAt(int i, int x, int y, int z) {
+        int a = g.getAt(true, i, x, y, z, 0), b = g.getAt(true, i, x, y, z, -1);
+        if (!StateInfo.walkThrough[a] || !narrowTop(b)) return false;
+        return narrowExposed(x, y, z);
+    }
     private boolean narrowExposed(int x, int y, int z) {
         int a = g.get(x, y, z), b = g.get(x, y - 1, z);
         if (!StateInfo.walkThrough[a] || !narrowTop(b)) return false;
@@ -698,7 +882,74 @@ public final class Nav {
         return false;
     }
 
+    // ------------------------------------------------------------------ MCBX_PFMEMO
+    /** The footing memo read by index: in the expansion's walk to the four sides the memo cells of (nx,y,nz) and
+     *  (nx,y+1,nz) are the expanded cell's index +-1 / +-nx (+ nx*nz), with the bounds tested once per side, not in
+     *  memoCell at every question; and narrowExposed (fall-limited searches: client, capped) is remembered per cell and
+     *  search like stand16 (it reads the grid and maxFall16 only, which do not change in a search; narrowRefused
+     *  counts as before). MCBX_PFMEMO=check compares every index with memoCell and every remembered narrowExposed. */
+    static final boolean PFM = PerfSw.PFMEMO != PerfSw.OFF, PFM_CHECK = PerfSw.PFMEMO == PerfSw.CHECK;
+    private static final int K_NAR = 1 << 14, F_NAR = 1 << 15;
+    private static final int[] DI = {1, -1, 0, 0};   // (index step per side: DX; DZ's steps are +-gnx)
+
+    /** memoCell for a cell known to be inside the grid, by its index. */
+    private int memoAt(int i) {
+        if (!footOn) return -1;
+        if ((foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
+        return i;
+    }
+
+    /** (MCBX_PFCELL) Grid.get(x, y + dy, z) of a column inside the grid (colIn) by its index idx at level y */
+    private int gAt(boolean colIn, int idx, int x, int y, int z, int dy) { return Grid.PFC ? g.getAt(colIn, idx, x, y, z, dy) : g.get(x, y + dy, z); }
+
+    private int s16m(int i, int x, int y, int z) {
+        if (maxFall16 != NO_FALL_LIMIT) {
+            boolean nar;
+            if (i >= 0) {
+                int v = foot[i];
+                if ((v & K_NAR) == 0) { v |= K_NAR | ((Grid.PFC ? narrowExposedAt(i, x, y, z) : narrowExposed(x, y, z)) ? F_NAR : 0); foot[i] = v; }
+                nar = (v & F_NAR) != 0;
+                if (PFM_CHECK && nar != narrowExposed(x, y, z)) throw new IllegalStateException("MCBX_PFMEMO=check: narrowExposed " + x + "," + y + "," + z);
+            } else nar = narrowExposed(x, y, z);
+            if (nar) { narrowRefused++; return -1; }
+        }
+        if (i < 0) return g.stand16(x, y, z);
+        int v = foot[i];
+        if ((v & K_S16) == 0) { v |= K_S16 | ((Grid.PFC ? g.stand16At(true, i, x, y, z) : g.stand16(x, y, z)) + 1) << 1; foot[i] = v; }
+        int h = ((v >> 1) & 31) - 1;
+        if (FOOT_CHECK && h != g.stand16(x, y, z)) throw new IllegalStateException("footing memo: stand16 " + x + "," + y + "," + z);
+        return h;
+    }
+
+    /** (check) s16 worked out afresh, without the memo */
+    private int pfmFresh(int x, int y, int z) { return maxFall16 != NO_FALL_LIMIT && narrowExposed(x, y, z) ? -1 : g.stand16(x, y, z); }
+
+    private boolean hangsM(int i, int x, int y, int z) {
+        if (i < 0) return g.hang(x, y, z);
+        int v = foot[i];
+        if ((v & K_HANG) == 0) { v |= K_HANG | ((Grid.PFC ? g.hangAt(true, i, x, y, z) : g.hang(x, y, z)) ? F_HANG : 0); foot[i] = v; }
+        return (v & F_HANG) != 0;
+    }
+
+    private boolean doorFreeM(int i, int x, int y, int z) {
+        if (i < 0) return doorFree0(x, y, z);
+        int v = foot[i];
+        if ((v & K_DOOR) == 0) { v |= K_DOOR | ((Grid.PFC ? doorFree0At(i, x, y, z) : doorFree0(x, y, z)) ? 0 : F_DOOR); foot[i] = v; }
+        return (v & F_DOOR) == 0;
+    }
+    private boolean doorFree0At(int i, int x, int y, int z) {
+        int a = g.getAt(true, i, x, y, z, 0), b = g.getAt(true, i, x, y, z, 1);
+        return StateInfo.doorEdges[a] == 0 && StateInfo.doorEdges[b] == 0 && !StateInfo.closedGate[a] && !StateInfo.closedGate[b];
+    }
+
+    /** doorway with the memo cells of the expanded cell (mOwn) and of the cell beside it (mN) given */
+    private int doorwayM(int x, int y, int z, int d, int nx, int nz, int mOwn, int mN) {
+        if (footOn && doorFreeM(mOwn, x, y, z) && doorFreeM(mN, nx, y, nz)) return 0;
+        return doorway0(x, y, z, d, nx, nz);
+    }
+
     private int s16(int x, int y, int z) {
+        if (PFM) return s16m(memoCell(x, y, z), x, y, z);
         if (maxFall16 != NO_FALL_LIMIT && narrowExposed(x, y, z)) { narrowRefused++; return -1; }
         int i = memoCell(x, y, z);
         if (i < 0) return g.stand16(x, y, z);
@@ -811,6 +1062,7 @@ public final class Nav {
         // may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
         final boolean stiltOn = wingOn && stiltGate != null && stiltGate.getAsBoolean();
+        if (RPL && rplRec) { rplWing = wingOn; rplStilt = stiltOn; }
         gapNow = gapOn && (gapGate == null || gapGate.getAsBoolean());
         if (resume && (kept.tx != gx || kept.ty != gy || kept.tz != gz)) {
             // aim the search at this question's goal: every open cell gets its key for the new goal (entries that
@@ -921,7 +1173,7 @@ public final class Nav {
         // (where the bot sinks to by digging or mining, it stands on whatever is below: on a post or wall that
         // is half a block up, and the head room is wanted for that - a drop planned from the top of a fence
         // under a ceiling as if from the floor left the bot there for good)
-        int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[g.get(x, y - 1, z)] - 16) : s16(x, y, z);
+        int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[gAt(true, i, x, y, z, -1)] - 16) : s16(x, y, z);
         if (DRY && dryRec && !dryProbe) dryExpanded(i, how[i], i == start && h < 0 && startH >= 0);
         if (i == start && h < 0 && startH >= 0) h = startH;
         if (h < 0 && Grid.SWIM && !virtualStand && g.swimCell(x, y, z)) { swimMoves(i, x, y, z, c); return; }
@@ -934,35 +1186,52 @@ public final class Nav {
             }
             return;
         }
-        boolean headUp = g.passable(x, y + 2, z) || (dug && g.passable(x, y + 3, z) && false);
+        boolean headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)] || (dug && StateInfo.walkThrough[gAt(true, i, x, y, z, 3)] && false);
         if (dug) headUp = true;
         // (SNOW: only what is dug is open; powder snow above the head stays)
-        if (how[i] == SNOW) headUp = g.passable(x, y + 2, z);
+        if (how[i] == SNOW) headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)];
         // (FLOOD_SEAL) no jump up a block while the feet are in water deeper than a thin film (26.2: the jump in
         // water is a slow rise that ends short of the block's top - the bot waded into dips and stayed there)
-        boolean noJump = Body.FLOOD_SEAL && !virtualStand && !dug && wadeDeep(g.get(x, y, z));
-        boolean floorTower = onTower || g.isTower(x, y - 1, z);
+        boolean noJump = Body.FLOOD_SEAL && !virtualStand && !dug && wadeDeep(gAt(true, i, x, y, z, 0));
+        boolean floorTower = onTower || StateInfo.scaffolding[gAt(true, i, x, y, z, -1)];
         boolean onScaffold = !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z));
         int leave = onScaffold ? C_ABANDON : 0;
+        final int mOwn = PFM ? memoAt(i) : -1;
+        final boolean upIn = y + 1 - gy0 < gny;
         for (int d = 0; d < 4; d++) {
             int nx = x + DX[d], nz = z + DZ[d];
+            final boolean sideIn; final int ni;
+            if (Grid.PFC) { int ddx = nx - gx0, ddz = nz - gz0; sideIn = ddx >= 0 && ddx < gnx && ddz >= 0 && ddz < gnz; ni = i + DI[d] + DZ[d] * gnx; } else { sideIn = false; ni = 0; }
+            int mN = -1, mN1 = -1;
+            if (PFM) {
+                int ddx = nx - gx0, ddz = nz - gz0;
+                if (ddx >= 0 && ddx < gnx && ddz >= 0 && ddz < gnz) {
+                    int nj = i + DI[d] + DZ[d] * gnx;
+                    mN = memoAt(nj);
+                    if (upIn) mN1 = memoAt(nj + gnxz);
+                }
+                if (PFM_CHECK && (mOwn != memoCell(x, y, z) || mN != memoCell(nx, y, nz) || mN1 != memoCell(nx, y + 1, nz)))
+                    throw new IllegalStateException("MCBX_PFMEMO=check: memo index beside " + x + "," + y + "," + z + " side " + d);
+            }
             // doors and gates: closed ones are opened to walk through on the level; nothing else goes through a door leaf
-            int door = doorway(x, y, z, d, nx, nz);
+            int door = PFM ? doorwayM(x, y, z, d, nx, nz, mOwn, mN) : doorway(x, y, z, d, nx, nz);
+            if (PFM_CHECK && door != doorway(x, y, z, d, nx, nz)) throw new IllegalStateException("MCBX_PFMEMO=check: doorway " + x + "," + y + "," + z + " side " + d);
             if (door != 0) {
                 if (door > 0 && h == 0 && !virtualStand) {
-                    int nb = g.get(nx, y, nz);
-                    int floor = g.get(nx, y - 1, nz);
-                    boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && g.passable(nx, y + 1, nz) : s16(nx, y, nz) == 0;
+                    int nb = gAt(sideIn, ni, nx, y, nz, 0);
+                    int floor = gAt(sideIn, ni, nx, y, nz, -1);
+                    boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] : s16(nx, y, nz) == 0;
                     if (stand) relax(i, nx, y, nz, c + C_WALK + C_GATE, GATE);
                 }
                 continue;
             }
             // ladders: onto one beside the bot ...
-            if (h <= 8 && hangs(nx, y, nz)) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
-            int hu = headUp ? s16(nx, y + 1, nz) : -1;
-            int hl = s16(nx, y, nz);
+            if (h <= 8 && (PFM ? hangsM(mN, nx, y, nz) : hangs(nx, y, nz))) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
+            int hu = headUp ? (PFM ? s16m(mN1, nx, y + 1, nz) : s16(nx, y + 1, nz)) : -1;
+            int hl = PFM ? s16m(mN, nx, y, nz) : s16(nx, y, nz);
+            if (PFM_CHECK && (hl != pfmFresh(nx, y, nz) || hu != (headUp ? pfmFresh(nx, y + 1, nz) : -1))) throw new IllegalStateException("MCBX_PFMEMO=check: footing beside " + x + "," + y + "," + z + " side " + d);
             // ... or down one through the closed trapdoor in the floor beside the bot
-            if (h == 0 && hl == 0 && g.rung(nx, y - 1, nz) == 3) relax(i, nx, y - 1, nz, c + C_WALK + C_GATE + C_DESCEND, LADDER);
+            if (h == 0 && hl == 0 && (Grid.PFC ? g.rungAt(sideIn, ni - gnxz, nx, y - 1, nz) : g.rung(nx, y - 1, nz)) == 3) relax(i, nx, y - 1, nz, c + C_WALK + C_GATE + C_DESCEND, LADDER);
             if (hl >= 0) {
                 int rise = hl - h;
                 // stepping up needs the head room on this side too
@@ -984,7 +1253,7 @@ public final class Nav {
                 // (relaxed inside)
             } else if (mine != null && mineThrough(i, nx, y, nz, c)) {
                 // (relaxed inside)
-            } else if (g.passable(nx, y, nz) && g.passable(nx, y + 1, nz) && headClear(nx, y, nz, h)) {
+            } else if (StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 0)] && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] && headClear(nx, y, nz, h)) {
                 boolean stepDown = false;
                 // (SWIM) into the water beside or below: the first cell down the column that is not air
                 if (Grid.SWIM && !virtualStand) {
@@ -1009,17 +1278,17 @@ public final class Nav {
                 }
                 // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
                 if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
-                    && (virtualStand || Ray.fullOutline(g.get(x, y - 1, z))) && (g.isAir(nx, y - 1, nz) || (Body.FLOOD_SEAL && StateInfo.water[g.get(nx, y - 1, nz)])) && scaffoldOk.ok(nx, y - 1, nz)) {
+                    && (virtualStand || Ray.fullOutline(gAt(true, i, x, y, z, -1))) && ((gAt(sideIn, ni, nx, y, nz, -1) == 0) || (Body.FLOOD_SEAL && StateInfo.water[gAt(sideIn, ni, nx, y, nz, -1)])) && scaffoldOk.ok(nx, y - 1, nz)) {
                     // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
                     relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
                 }
                 // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
                 // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
                 // column that stands on something
-                if (wingOn && h == 0 && !stepDown && floorTower && !dug && (onTower || !virtualStand) && !g.isTower(x, y, z) && !g.isTower(x, y + 1, z)) {
-                    if (g.isAir(nx, y - 1, nz) && g.isAir(nx, y, nz) && towerRule != null && towerRule.ok(nx, y - 1, nz)) {
+                if (wingOn && h == 0 && !stepDown && floorTower && !dug && (onTower || !virtualStand) && !StateInfo.scaffolding[gAt(true, i, x, y, z, 0)] && !StateInfo.scaffolding[gAt(true, i, x, y, z, 1)]) {
+                    if ((gAt(sideIn, ni, nx, y, nz, -1) == 0) && (gAt(sideIn, ni, nx, y, nz, 0) == 0) && towerRule != null && towerRule.ok(nx, y - 1, nz)) {
                         if (wingDist(i) < WING_LEN) relax(i, nx, y, nz, c + C_TOWER + towerPenalty, WING);
-                        else if (stiltOn && g.isAir(x, y - 2, z) && scaffoldOk.ok(x, y - 2, z))
+                        else if (stiltOn && (gAt(true, i, x, y, z, -2) == 0) && scaffoldOk.ok(x, y - 2, z))
                             relax(i, nx, y, nz, c + C_TOWER + towerPenalty + C_PILLAR + scaffoldPenalty, STILT);
                     }
                 }
@@ -1031,14 +1300,14 @@ public final class Nav {
         if (gapNow && h == 0 && !dug && headUp && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
             && !(floorTower || onScaffold || virtualStand)) gapMoves(i, x, y, z, c);
         // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
-        if (scaffoldOk != null && h == 0 && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
-            && (virtualStand || dug || flatTop(g.get(x, y - 1, z)))) {
+        if (scaffoldOk != null && h == 0 && headUp && (gAt(true, i, x, y, z, 0) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 1)] && scaffoldOk.ok(x, y, z)
+            && (virtualStand || dug || flatTop(gAt(true, i, x, y, z, -1)))) {
             relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
         }
         // standing on a fence or wall (half a block up in an empty cell): a jump still clears the cell, the block
         // goes onto the post
-        if (scaffoldOk != null && h > 0 && h <= 8 && !virtualStand && !dug && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
-            && StateInfo.colTop[g.get(x, y - 1, z)] == 16 + h && !StateInfo.interactive[g.get(x, y - 1, z)]) {
+        if (scaffoldOk != null && h > 0 && h <= 8 && !virtualStand && !dug && headUp && (gAt(true, i, x, y, z, 0) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 1)] && scaffoldOk.ok(x, y, z)
+            && StateInfo.colTop[gAt(true, i, x, y, z, -1)] == 16 + h && !StateInfo.interactive[gAt(true, i, x, y, z, -1)]) {
             relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
         }
         // last resort: break the block of the build underfoot and drop to whatever is below
@@ -1053,7 +1322,7 @@ public final class Nav {
             }
         }
         // the same when standing half a block up on a post or wall below (nothing in the own cell): break the post
-        if (mine != null && !virtualStand && !dug && h > 0 && g.passable(x, y, z) && g.in(x, y - 1, z) && !scafHas(g.idx(x, y - 1, z))) {
+        if (mine != null && !virtualStand && !dug && h > 0 && StateInfo.walkThrough[gAt(true, i, x, y, z, 0)] && g.in(x, y - 1, z) && !scafHas(g.idx(x, y - 1, z))) {
             int t = mineAt(x, y - 1, z);
             if (t > 0) {
                 for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
@@ -1088,14 +1357,14 @@ public final class Nav {
         }
         // scaffolding columns: rise inside one, sink through one, or put one up / make one taller
         if (h == 0) {
-            boolean sHere = !virtualStand && g.isTower(x, y, z);
-            boolean head2 = g.passable(x, y + 2, z);
+            boolean sHere = !virtualStand && StateInfo.scaffolding[gAt(true, i, x, y, z, 0)];
+            boolean head2 = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)];
             if (sHere && head2) relax(i, x, y + 1, z, c + C_CLIMB, CLIMB);
-            if (!virtualStand && !dug && g.isTower(x, y - 1, z) && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
-            if (towerRule != null && !sHere && !dug && head2 && g.isAir(x, y, z) && (onTower || towerBase(x, y, z)) && towerRule.ok(x, y, z)) {
+            if (!virtualStand && !dug && StateInfo.scaffolding[gAt(true, i, x, y, z, -1)] && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
+            if (towerRule != null && !sHere && !dug && head2 && (gAt(true, i, x, y, z, 0) == 0) && (onTower || towerBase(x, y, z)) && towerRule.ok(x, y, z)) {
                 // a new column that starts up on the build (not on the ground, not on another column) is harder to
                 // get back to when it has to come down
-                boolean perched = !onTower && y > g.oy && !StateInfo.scaffolding[g.get(x, y - 1, z)];
+                boolean perched = !onTower && y > g.oy && !StateInfo.scaffolding[gAt(true, i, x, y, z, -1)];
                 relax(i, x, y + 1, z, c + C_TOWER + towerPenalty + (perched ? perchPenalty : 0), TOWER);
             }
         }

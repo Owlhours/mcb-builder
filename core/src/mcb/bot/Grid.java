@@ -75,16 +75,16 @@ public final class Grid {
                 return v;
             }
             if (PF_CHECK && in(x, y, z)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get bounds");
-            if (outside != null) return outsideGet(x, y, z);
+            if (outside != null) { int v = outsideGet(x, y, z); if (REC && recOn) recOut(x, y, z, v); return v; }
             return y < y0 ? groundState : 0;
         }
-        if (!in(x, y, z)) { if (outside != null) return outsideGet(x, y, z); return y < y0 ? groundState : 0; }
+        if (!in(x, y, z)) { if (outside != null) { int v = outsideGet(x, y, z); if (REC && recOn) recOut(x, y, z, v); return v; } return y < y0 ? groundState : 0; }
         if (REC && recOn) recRead(idx(x, y, z));
         return cur[idx(x, y, z)];
     }
 
     /** (MCBX_PFDRY, Nav's dry pockets) While recOn: the cells of the grid that get() has read, each once (recList). */
-    static final boolean REC = PerfSw.PFDRY != PerfSw.OFF;
+    static final boolean REC = PerfSw.PFDRY != PerfSw.OFF || PerfSw.PFREPLAY != PerfSw.OFF;
     boolean recOn;
     long[] recMark;
     int[] recList = new int[0];
@@ -98,7 +98,25 @@ public final class Grid {
         recList[recN++] = i;
     }
     /** Starts a list (empty). */
-    void recStart() { if (recMark == null) recMark = new long[(cur.length + 63) >>> 6]; recN = 0; recOn = true; }
+    void recStart() { if (recMark == null) recMark = new long[(cur.length + 63) >>> 6]; recN = 0; recOutN = 0; recOutSeen.clear(); recOn = true; }
+    /** (MCBX_PFDRY with an outside world) the cells outside the grid that get() has read while recOn, with the answers */
+    long[] recOutKey = new long[0];
+    int[] recOutVal = new int[0];
+    int recOutN;
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet recOutSeen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    static long outKey(int x, int y, int z) { return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF); }
+    private void recOut(int x, int y, int z, int v) {
+        long k = outKey(x, y, z);
+        if (!recOutSeen.add(k)) return;
+        if (recOutN == recOutKey.length) { int n = Math.max(256, recOutN * 2); recOutKey = java.util.Arrays.copyOf(recOutKey, n); recOutVal = java.util.Arrays.copyOf(recOutVal, n); }
+        recOutKey[recOutN] = k; recOutVal[recOutN++] = v;
+    }
+    /** What lies outside the grid at a key of outKey, as get() reads it (through the outside cache: within one
+     *  outsideEpoch a cached answer is the answer a fresh read gives, see outsideGet). */
+    int outsideAt(long k) {
+        int x = (int) (k >> 38), z = (int) (k << 26 >> 38), y = (int) (k << 52 >> 52);
+        return outsideGet(x, y, z);
+    }
     /** Stops listing and forgets the marks (the list stays until the next recStart). */
     void recStop() { recOn = false; for (int k = 0; k < recN; k++) recMark[recList[k] >>> 6] = 0; }
 
@@ -201,6 +219,66 @@ public final class Grid {
             if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) return -1;
         }
         return h;
+    }
+
+    // ------------------------------------------------------------------ MCBX_PFCELL
+    /** MCBX_PFCELL: the route search reads cells of a column it knows to be inside the grid by index (idx = idx(x, y, z)
+     *  of that column at level y; colIn: the column is inside), not through get()'s bounds tests and index arithmetic;
+     *  stand16 / rung / hang have such forms too. Same answers (MCBX_PFCELL=check compares every one with get()). */
+    static final boolean PFC = PerfSw.PFCELL != PerfSw.OFF, PFC_CHECK = PerfSw.PFCELL == PerfSw.CHECK;
+    int getAt(boolean colIn, int idx, int x, int y, int z, int dy) {
+        int yy = y + dy - y0;
+        int v;
+        if (colIn && yy >= 0 && yy < ny) { int j = idx + dy * nx * nz; if (REC && recOn) recRead(j); v = cur[j]; }
+        else v = get(x, y + dy, z);
+        if (PFC_CHECK && v != get(x, y + dy, z)) throw new IllegalStateException("MCBX_PFCELL=check: cell " + x + "," + (y + dy) + "," + z);
+        return v;
+    }
+    int stand16At(boolean colIn, int idx, int x, int y, int z) {
+        int a = getAt(colIn, idx, x, y, z, 0), b = getAt(colIn, idx, x, y, z, -1);
+        int r;
+        found: {
+            if ((StateInfo.hazard[a] || StateInfo.hazard[b])) { r = -1; break found; }
+            if (LAVA_MARGIN && lavaNear(x, y, z)) { r = -1; break found; }
+            if (SWIM && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) { r = -1; break found; }
+            int h;
+            int ta = colTopS(a);
+            if (hangFloor && hangPiece(a)) {
+                h = 2;
+            } else if (StateInfo.walkThrough[a]) {
+                int tb = colTopS(b);
+                if (tb < 16 || anyTopS(b) != tb) { r = -1; break found; }
+                h = tb - 16;
+            } else if (ta > 0 && ta < 16 && StateInfo.colBottom[a] == 0 && anyTopS(a) == ta) {
+                h = ta;
+                int over = colTopS(b) - 16;
+                if (over > h) { if (anyTopS(b) != colTopS(b)) { r = -1; break found; } h = over; }
+            } else { r = -1; break found; }
+            int top = h + 29;
+            int s1 = getAt(colIn, idx, x, y, z, 1);
+            if (StateInfo.hazard[s1]) { r = -1; break found; }
+            if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) { r = -1; break found; }
+            if (top > 32) {
+                int s2 = getAt(colIn, idx, x, y, z, 2);
+                if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) { r = -1; break found; }
+            }
+            r = h;
+        }
+        if (PFC_CHECK && r != stand16(x, y, z)) throw new IllegalStateException("MCBX_PFCELL=check: stand16 " + x + "," + y + "," + z);
+        return r;
+    }
+    int rungAt(boolean colIn, int idx, int x, int y, int z) {
+        int s = getAt(colIn, idx, x, y, z, 0), k = StateInfo.rung[s];
+        if (k <= 1) return k;
+        int b = getAt(colIn, idx, x, y, z, -1);
+        return StateInfo.rung[b] == 1 && StateInfo.rungFacing[b] == StateInfo.rungFacing[s] ? k : 0;
+    }
+    boolean hangAt(boolean colIn, int idx, int x, int y, int z) {
+        boolean r;
+        if (rungAt(colIn, idx, x, y, z) == 0) r = false;
+        else { int s1 = getAt(colIn, idx, x, y, z, 1); r = StateInfo.walkThrough[s1] || StateInfo.rung[s1] != 0; }
+        if (PFC_CHECK && r != hang(x, y, z)) throw new IllegalStateException("MCBX_PFCELL=check: hang " + x + "," + y + "," + z);
+        return r;
     }
 
     /** (survival) MCB_LAVAGUARD: no stand with lava beside the feet, the head or the floor (a step, a knock-back or a
