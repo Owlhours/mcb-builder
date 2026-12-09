@@ -48,16 +48,59 @@ public final class Grid {
     public Outside outside;
 
     public int idx(int x, int y, int z) { return ((y - y0) * nz + (z - z0)) * nx + (x - x0); }
-    public boolean in(int x, int y, int z) { return x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz; }
+    public boolean in(int x, int y, int z) {
+        if (PF) {
+            int dx = x - x0, dy = y - y0, dz = z - z0;
+            boolean r = (dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz;
+            if (PF_CHECK && r != (x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.in");
+            return r;
+        }
+        return x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz;
+    }
+    /** (MCBX_PFCORE, see Nav.PF) the bounds tests on the offsets from the origin (three subtractions, not three
+     *  additions per call), and get() makes the index from those offsets */
+    static final boolean PF = PerfSw.PFCORE != PerfSw.OFF, PF_CHECK = PerfSw.PFCORE == PerfSw.CHECK;
     public int xOf(int i) { return x0 + i % nx; }
     public int zOf(int i) { return z0 + (i / nx) % nz; }
     public int yOf(int i) { return y0 + i / (nx * nz); }
 
     /** Believed state at a world position; below the site it is ground, elsewhere outside it is air. */
     public int get(int x, int y, int z) {
+        if (PF) {
+            int dx = x - x0, dy = y - y0, dz = z - z0;
+            if ((dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz) {
+                if (REC && recOn) recRead((dy * nz + dz) * nx + dx);
+                int v = cur[(dy * nz + dz) * nx + dx];
+                if (PF_CHECK && v != cur[idx(x, y, z)]) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get");
+                return v;
+            }
+            if (PF_CHECK && in(x, y, z)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get bounds");
+            if (outside != null) return outsideGet(x, y, z);
+            return y < y0 ? groundState : 0;
+        }
         if (!in(x, y, z)) { if (outside != null) return outsideGet(x, y, z); return y < y0 ? groundState : 0; }
+        if (REC && recOn) recRead(idx(x, y, z));
         return cur[idx(x, y, z)];
     }
+
+    /** (MCBX_PFDRY, Nav's dry pockets) While recOn: the cells of the grid that get() has read, each once (recList). */
+    static final boolean REC = PerfSw.PFDRY != PerfSw.OFF;
+    boolean recOn;
+    long[] recMark;
+    int[] recList = new int[0];
+    int recN;
+    private void recRead(int i) {
+        long b = 1L << i;
+        int w = i >>> 6;
+        if ((recMark[w] & b) != 0) return;
+        recMark[w] |= b;
+        if (recN == recList.length) recList = java.util.Arrays.copyOf(recList, Math.max(1024, recN * 2));
+        recList[recN++] = i;
+    }
+    /** Starts a list (empty). */
+    void recStart() { if (recMark == null) recMark = new long[(cur.length + 63) >>> 6]; recN = 0; recOn = true; }
+    /** Stops listing and forgets the marks (the list stays until the next recStart). */
+    void recStop() { recOn = false; for (int k = 0; k < recN; k++) recMark[recList[k] >>> 6] = 0; }
 
     /** Outside cache: what lies outside the grid (Grid.outside, the client's real world: a chunk lookup and a
      *  state-to-id lookup each time) is read once per cell between two ticks of the body

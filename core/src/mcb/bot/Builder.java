@@ -432,6 +432,7 @@ public final class Builder extends Supplies {
             status = died ? "died" : ticks - freed >= maxTicks ? "out of time" : "wall limit";
         }
         if (Trace.sink != null) Trace.sink.event(ticks, "run_end", Trace.NO, 0, 0, status);
+        PerfSw.stat(status + " t" + ticks);
         c.releaseKeys();
         c.holdAttack(false);
     }
@@ -1175,6 +1176,8 @@ public final class Builder extends Supplies {
     final IntOpenHashSet skipScaffold = new IntOpenHashSet();
     public long scafRetried;
 
+    static final boolean DEFER_SORT = PerfSw.DEFERSORT != PerfSw.OFF, DEFER_SORT_CHECK = PerfSw.DEFERSORT == PerfSw.CHECK;
+
     void deferredPass(boolean traps) {
         if (timeShort()) return;
         if (!skipScaffold.isEmpty()) {
@@ -1193,14 +1196,52 @@ public final class Builder extends Supplies {
             int[] cells = deferred.toIntArray();
             boolean[] done = new boolean[cells.length];
             egCellsNow = cells; egDoneNow = done;
+            // (MCBX_DEFERSORT, mcsim e394a35 + bb16f35) the scan picks, again and again, the first of the nearest cells
+            // not yet done: while the bot stays where it is, those picks are the cells not done in the order of
+            // (distance, position in the list). So the second pick from one spot sorts them once (distance << 32 | j) and
+            // later picks from that spot read on, passing over cells done meanwhile (egSweep, climbSweep mark them).
+            long[] sorted = null; int sortedN = 0, sortedAt = 0;
+            boolean sortedOk = false, lastOk = false;
+            int sX = 0, sY = 0, sZ = 0, lX = 0, lY = 0, lZ = 0;
             for (int n = 0; n < cells.length; n++) {
                 boundCheck(); dropWatch();   // (hugefix: BOUND, DROPWATCH in the passes over put-off cells too)
                 int bx = cx(), by = cy(), bz = cz(), k = -1;
-                long best = Long.MAX_VALUE;
-                for (int j = 0; j < cells.length; j++) {
-                    if (done[j]) continue;
-                    long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + 2L * Math.abs(g.yOf(cells[j]) - by);
-                    if (d < best) { best = d; k = j; }
+                boolean scan = true, fromSorted = false;
+                if (DEFER_SORT) {
+                    boolean atSorted = sortedOk && sX == bx && sY == by && sZ == bz;
+                    if (!atSorted && lastOk && lX == bx && lY == by && lZ == bz) {
+                        if (sorted == null) sorted = new long[cells.length];
+                        sortedN = 0;
+                        for (int j = 0; j < cells.length; j++) {
+                            if (done[j]) continue;
+                            long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + 2L * Math.abs(g.yOf(cells[j]) - by);
+                            sorted[sortedN++] = d << 32 | j;
+                        }
+                        java.util.Arrays.sort(sorted, 0, sortedN);
+                        PerfSw.deferSorts++;
+                        sortedAt = 0; sortedOk = true; sX = bx; sY = by; sZ = bz; atSorted = true;
+                    }
+                    lastOk = true; lX = bx; lY = by; lZ = bz;
+                    if (atSorted) {
+                        while (sortedAt < sortedN && done[(int) sorted[sortedAt]]) sortedAt++;
+                        k = sortedAt < sortedN ? (int) sorted[sortedAt++] : -1;
+                        fromSorted = true;
+                        PerfSw.deferSortedPicks++;
+                        scan = DEFER_SORT_CHECK;
+                    }
+                }
+                if (scan) {
+                    if (DEFER_SORT) PerfSw.deferScans++;
+                    int k0 = k;
+                    k = -1;
+                    long best = Long.MAX_VALUE;
+                    for (int j = 0; j < cells.length; j++) {
+                        if (done[j]) continue;
+                        long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + 2L * Math.abs(g.yOf(cells[j]) - by);
+                        if (d < best) { best = d; k = j; }
+                    }
+                    if (fromSorted && k0 != k)
+                        throw new IllegalStateException("MCBX_DEFERSORT=check: put-off pass pick " + k0 + " from the sorted list, the scan picks " + k + " (of " + cells.length + ", tick " + ticks + ")");
                 }
                 if (k < 0) break;
                 done[k] = true;

@@ -100,8 +100,9 @@ abstract class Moves extends BuildState {
         nav.stopAt = join ? exitNodes : null;
         nav.effort = 4;
         boolean ok;
+        nav.dryAsk = true;   // (MCBX_PFDRY: only found / not found is read; towersOff, no mine rule, no scaffold rule)
         try { ok = nav.ask(x, y, z, ax, ay, az, 20000, null); }
-        finally { nav.stopAt = null; nav.effort = 1; towersOff = false; }
+        finally { nav.dryAsk = false; nav.stopAt = null; nav.effort = 1; towersOff = false; }
         boolean certainNo = !ok && nav.exhausted;
         if (ok && witnessLearn) {
             if (!join) { exitNodes.clear(); exitCells.clear(); } else exitJoined++;
@@ -179,8 +180,9 @@ abstract class Moves extends BuildState {
         boolean join = thoughtLearn ? !thoughtNodes.isEmpty() : remembered && exitValid && witnessUsable && !exitNodes.isEmpty();
         nav.stopAt = join ? (thoughtLearn ? thoughtNodes : exitNodes) : null;
         boolean ok;
+        nav.dryAsk = true;   // (MCBX_PFDRY: only found / not found is read; towersOff, no mine rule, no scaffold rule)
         try { ok = nav.search(x, y, z, ax, ay, az, 20000, null); }
-        finally { nav.stopAt = null; towersOff = wasOff; nav.effort = 1; nav.mine = keep; }
+        finally { nav.dryAsk = false; nav.stopAt = null; towersOff = wasOff; nav.effort = 1; nav.mine = keep; }
         if (ok && thoughtLearn) {
             for (int k = 0; k < nav.length; k++) {
                 int px = nav.path[k * 3], py = nav.path[k * 3 + 1], pz = nav.path[k * 3 + 2];
