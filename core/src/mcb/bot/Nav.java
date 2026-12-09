@@ -1053,6 +1053,56 @@ public final class Nav {
     static final int L_NONE = 0, L_STAND = 1, L_HANG = 2, L_SOLID = 3;
 
     private int landing(int x, int ty, int z) {
+        if (PFL && PFM && footOn) return landingPfl(x, ty, z);
+        return landingOld(x, ty, z);
+    }
+
+    // ------------------------------------------------------------------ MCBX_PFLAND
+    /** MCBX_PFLAND (with MCBX_PFMEMO): landing's scan down a column inside the grid by memo index (one index per level,
+     *  a step of nx*nz), with s16m / hangsM / the cell read by that index, instead of three memoCell calls per level
+     *  (memo test, s16, hangs). Same answers, same memo writes; MCBX_PFLAND=check compares each answer with a scan
+     *  that does not use the memo. */
+    static final boolean PFL = PerfSw.PFLAND != PerfSw.OFF, PFL_CHECK = PerfSw.PFLAND == PerfSw.CHECK;
+    private int landingPfl(int x, int ty, int z) {
+        int dx = x - gx0, dz = z - gz0;
+        if (dx < 0 || dx >= gnx || dz < 0 || dz >= gnz) return landingOld(x, ty, z);   // (column outside: no memo cell anywhere)
+        final int top = ty, col = dz * gnx + dx, y0 = g.y0;
+        int res = ((y0 - 1) << 2) | L_NONE;
+        for (; ty >= y0; ty--) {
+            int dy = ty - gy0;
+            if (dy < gny) {
+                int i = memoAt(dy * gnxz + col);
+                if ((foot[i] & K_LAND) != 0) { res = landVal[i]; break; }
+                if (s16m(i, x, ty, z) >= 0) { res = (ty << 2) | L_STAND; break; }
+                if (hangsM(i, x, ty, z)) { res = (ty << 2) | L_HANG; break; }
+                if (!StateInfo.walkThrough[gAt(true, i, x, ty, z, 0)]) { res = (ty << 2) | L_SOLID; break; }
+            } else {
+                if (s16(x, ty, z) >= 0) { res = (ty << 2) | L_STAND; break; }
+                if (hangs(x, ty, z)) { res = (ty << 2) | L_HANG; break; }
+                if (!g.passable(x, ty, z)) { res = (ty << 2) | L_SOLID; break; }
+            }
+        }
+        for (int yy = top, end = Math.max(res >> 2, y0); yy >= end; yy--) {
+            int dy = yy - gy0;
+            if (dy >= gny) continue;
+            int i = memoAt(dy * gnxz + col);
+            if ((foot[i] & K_LAND) != 0) break;
+            foot[i] |= K_LAND; landVal[i] = res;
+        }
+        if (PFL_CHECK) landingPflCheck(x, top, z, res);
+        return res;
+    }
+    private void landingPflCheck(int x, int top, int z, int res) {
+        int r2 = ((g.y0 - 1) << 2) | L_NONE;
+        for (int yy = top; yy >= g.y0; yy--) {
+            if (pfmFresh(x, yy, z) >= 0) { r2 = (yy << 2) | L_STAND; break; }
+            if (g.hang(x, yy, z)) { r2 = (yy << 2) | L_HANG; break; }
+            if (!g.passable(x, yy, z)) { r2 = (yy << 2) | L_SOLID; break; }
+        }
+        if (r2 != res) throw new IllegalStateException("MCBX_PFLAND=check: landing " + x + "," + top + "," + z + ": " + res + " != " + r2);
+    }
+
+    private int landingOld(int x, int ty, int z) {
         final int top = ty;
         boolean memo = footOn;
         int res = ((g.y0 - 1) << 2) | L_NONE;

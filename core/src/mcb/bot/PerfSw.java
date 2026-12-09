@@ -37,6 +37,8 @@ final class PerfSw {
     static final int PFCELL = mode("MCBX_PFCELL");
     /** MCBX_PFRULE: the scaffold and tower rules' answers remembered per search (see Nav.PFR). */
     static final int PFRULE = mode("MCBX_PFRULE");
+    /** MCBX_PFLAND (with PFMEMO): Nav.landing's column scan by memo index (see Nav.PFL). */
+    static final int PFLAND = mode("MCBX_PFLAND");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */
