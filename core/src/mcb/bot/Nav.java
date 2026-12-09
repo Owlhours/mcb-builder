@@ -1221,7 +1221,7 @@ public final class Nav {
         int leave = onScaffold ? C_ABANDON : 0;
         final int mOwn = PFM ? memoAt(i) : -1;
         final boolean upIn = y + 1 - gy0 < gny;
-        for (int d = 0; d < 4; d++) sideMoves(i, x, y, z, c, d, h, dug, onTower, headUp, noJump, floorTower, leave, mOwn, upIn, wingOn, stiltOn, scaffoldOk);
+        sideMoves(i, x, y, z, c, h, dug, onTower, headUp, noJump, floorTower, leave, mOwn, upIn, wingOn, stiltOn, scaffoldOk);
         upMoves(i, x, y, z, c, h, dug, headUp, floorTower, onScaffold, scaffoldOk);
         if (mine != null) mineMoves(i, x, y, z, c, h, dug, floorTower);
         sinkMoves(i, x, y, z, c, h, dug, onTower, floorTower);
@@ -1240,10 +1240,11 @@ public final class Nav {
         }
     }
 
-    /** expand: the moves to side d (was the body of expand's loop over the four sides; `continue` is `return`). */
-    private void sideMoves(int i, int x, int y, int z, int c, int d, int h, boolean dug, boolean onTower, boolean headUp, boolean noJump,
+    /** expand: the moves to the four sides (expand's loop over the sides; the loop stays here, so that the call sites
+     *  inside keep their frequency per call of this method for C2's inlining decisions). */
+    private void sideMoves(int i, int x, int y, int z, int c, int h, boolean dug, boolean onTower, boolean headUp, boolean noJump,
                            boolean floorTower, int leave, int mOwn, boolean upIn, boolean wingOn, boolean stiltOn, CellRule scaffoldOk) {
-        {
+        for (int d = 0; d < 4; d++) {
             int nx = x + DX[d], nz = z + DZ[d];
             final boolean sideIn; final int ni;
             if (Grid.PFC) { int ddx = nx - gx0, ddz = nz - gz0; sideIn = ddx >= 0 && ddx < gnx && ddz >= 0 && ddz < gnz; ni = i + DI[d] + DZ[d] * gnx; } else { sideIn = false; ni = 0; }
@@ -1267,10 +1268,10 @@ public final class Nav {
                     boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] : s16(nx, y, nz) == 0;
                     if (stand) relax(i, nx, y, nz, c + C_WALK + C_GATE, GATE);
                 }
-                return;
+                continue;
             }
             // ladders: onto one beside the bot ...
-            if (h <= 8 && (PFM ? hangsM(mN, nx, y, nz) : hangs(nx, y, nz))) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); return; }
+            if (h <= 8 && (PFM ? hangsM(mN, nx, y, nz) : hangs(nx, y, nz))) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
             int hu = headUp ? (PFM ? s16m(mN1, nx, y + 1, nz) : s16(nx, y + 1, nz)) : -1;
             int hl = PFM ? s16m(mN, nx, y, nz) : s16(nx, y, nz);
             if (PFM_CHECK) pfmCheckFoot(x, y, z, d, nx, nz, headUp, hl, hu);
