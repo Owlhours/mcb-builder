@@ -282,21 +282,27 @@ public final class Nav {
         return false;
     }
 
+    private void relaxCheck(boolean in, int i, int x, int y, int z) {
+        if (in != g.in(x, y, z)) throw pfDiff("relax: inside " + in + " for " + x + "," + y + "," + z);
+        if (i >= 0 && i != g.idx(x, y, z)) throw pfDiff("relax: index " + i + " for " + x + "," + y + "," + z);
+    }
     private void relax(int from, int x, int y, int z, int c, byte h) {
-        int i;
-        if (PF) {
-            int dx = x - gx0, dy = y - gy0, dz = z - gz0;
-            boolean in = (dx | dy | dz) >= 0 && dx < gnx && dy < gny && dz < gnz;
-            if (PF_CHECK && in != g.in(x, y, z)) throw pfDiff("relax: inside " + in + " for " + x + "," + y + "," + z);
-            if (!in) return;
-            if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
-            i = (dy * gnz + dz) * gnx + dx;
-            if (PF_CHECK && i != g.idx(x, y, z)) throw pfDiff("relax: index " + i + " for " + x + "," + y + "," + z);
-        } else {
+        if (!PF) { relaxOld(from, x, y, z, c, h); return; }
+        int dx = x - gx0, dy = y - gy0, dz = z - gz0;
+        boolean in = (dx | dy | dz) >= 0 && dx < gnx && dy < gny && dz < gnz;
+        if (PF_CHECK) relaxCheck(in, -1, x, y, z);
+        if (!in) return;
+        if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
+        int i = (dy * gnz + dz) * gnx + dx;
+        if (PF_CHECK) relaxCheck(true, i, x, y, z);
+        relaxAt(from, i, x, y, z, c, h);
+    }
+    private void relaxOld(int from, int x, int y, int z, int c, byte h) {
         if (!g.in(x, y, z)) return;
         if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
-        i = g.idx(x, y, z);
-        }
+        relaxAt(from, g.idx(x, y, z), x, y, z, c, h);
+    }
+    private void relaxAt(int from, int i, int x, int y, int z, int c, byte h) {
         if (DRY && dryRec) { if (dryProbe) { dryProbeTarget(i, h); return; } dryTried(i, h); }
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;
@@ -826,21 +832,24 @@ public final class Nav {
     /** The memo cell of (x,y,z) for this search, or -1 (not remembered) outside the grid. Answers for cells at the
      *  grid's edges also read what lies outside it (Grid.outside: the client's real world): the planner and the game
      *  take turns (the client mod's Job, the headless runs), so that does not change during a search either. */
+    // (javaspeed) memoCell and relax run per cell: kept under C2's 325-byte limit for inlining hot calls (see Grid.get)
     private int memoCell(int x, int y, int z) {
-        if (PF) {
-            int dx = x - gx0, dy = y - gy0, dz = z - gz0;
-            int i = !footOn || (dx | dy | dz) < 0 || dx >= gnx || dy >= gny || dz >= gnz ? -1 : (dy * gnz + dz) * gnx + dx;
-            if (PF_CHECK) {
-                int o = !footOn || y < g.y0 || y >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz ? -1 : g.idx(x, y, z);
-                if (o != i) throw pfDiff("memo cell " + i + ", old " + o + " for " + x + "," + y + "," + z);
-            }
-            if (i >= 0 && (foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
-            return i;
-        }
+        if (!PF) return memoCellOld(x, y, z);
+        int dx = x - gx0, dy = y - gy0, dz = z - gz0;
+        int i = !footOn || (dx | dy | dz) < 0 || dx >= gnx || dy >= gny || dz >= gnz ? -1 : (dy * gnz + dz) * gnx + dx;
+        if (PF_CHECK) memoCellCheck(x, y, z, i);
+        if (i >= 0 && (foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
+        return i;
+    }
+    private int memoCellOld(int x, int y, int z) {
         if (!footOn || y < g.y0 || y >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz) return -1;
         int i = g.idx(x, y, z);
         if ((foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
         return i;
+    }
+    private void memoCellCheck(int x, int y, int z, int i) {
+        int o = !footOn || y < g.y0 || y >= g.y0 + g.ny || x < g.x0 || x >= g.x0 + g.nx || z < g.z0 || z >= g.z0 + g.nz ? -1 : g.idx(x, y, z);
+        if (o != i) throw pfDiff("memo cell " + i + ", old " + o + " for " + x + "," + y + "," + z);
     }
 
     /**

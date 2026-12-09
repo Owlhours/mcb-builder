@@ -49,14 +49,13 @@ public final class Grid {
 
     public int idx(int x, int y, int z) { return ((y - y0) * nz + (z - z0)) * nx + (x - x0); }
     public boolean in(int x, int y, int z) {
-        if (PF) {
-            int dx = x - x0, dy = y - y0, dz = z - z0;
-            boolean r = (dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz;
-            if (PF_CHECK && r != (x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.in");
-            return r;
-        }
-        return x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz;
+        if (!PF) return inOld(x, y, z);
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        boolean r = (dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz;
+        if (PF_CHECK && r != inOld(x, y, z)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.in");
+        return r;
     }
+    private boolean inOld(int x, int y, int z) { return x >= x0 && x < x0 + nx && y >= y0 && y < y0 + ny && z >= z0 && z < z0 + nz; }
     /** (MCBX_PFCORE, see Nav.PF) the bounds tests on the offsets from the origin (three subtractions, not three
      *  additions per call), and get() makes the index from those offsets */
     static final boolean PF = PerfSw.PFCORE != PerfSw.OFF, PF_CHECK = PerfSw.PFCORE == PerfSw.CHECK;
@@ -65,22 +64,33 @@ public final class Grid {
     public int yOf(int i) { return y0 + i / (nx * nz); }
 
     /** Believed state at a world position; below the site it is ground, elsewhere outside it is air. */
+    // (javaspeed) get/in are called per cell from the route searches and must stay small: C2 inlines a hot call only
+    // when the callee's bytecode is at most FreqInlineSize (325 bytes), counted before the static-final switches are
+    // folded away. The old path, the outside path and the check mode therefore live in their own methods.
     public int get(int x, int y, int z) {
-        if (PF) {
-            int dx = x - x0, dy = y - y0, dz = z - z0;
-            if ((dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz) {
-                if (REC && recOn) recRead((dy * nz + dz) * nx + dx);
-                int v = cur[(dy * nz + dz) * nx + dx];
-                if (PF_CHECK && v != cur[idx(x, y, z)]) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get");
-                return v;
-            }
-            if (PF_CHECK && in(x, y, z)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get bounds");
-            if (outside != null) { int v = outsideGet(x, y, z); if (REC && recOn) recOut(x, y, z, v); return v; }
-            return y < y0 ? groundState : 0;
+        if (!PF) return getOld(x, y, z);
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        if ((dx | dy | dz) >= 0 && dx < nx && dy < ny && dz < nz) {
+            int i = (dy * nz + dz) * nx + dx;
+            if (REC && recOn) recRead(i);
+            int v = cur[i];
+            if (PF_CHECK) getCheck(x, y, z, v);
+            return v;
         }
+        return getOut(x, y, z);
+    }
+    private int getOld(int x, int y, int z) {
         if (!in(x, y, z)) { if (outside != null) { int v = outsideGet(x, y, z); if (REC && recOn) recOut(x, y, z, v); return v; } return y < y0 ? groundState : 0; }
         if (REC && recOn) recRead(idx(x, y, z));
         return cur[idx(x, y, z)];
+    }
+    private int getOut(int x, int y, int z) {
+        if (PF_CHECK && in(x, y, z)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get bounds");
+        if (outside != null) { int v = outsideGet(x, y, z); if (REC && recOn) recOut(x, y, z, v); return v; }
+        return y < y0 ? groundState : 0;
+    }
+    private void getCheck(int x, int y, int z, int v) {
+        if (v != cur[idx(x, y, z)]) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get");
     }
 
     /** (MCBX_PFDRY, Nav's dry pockets) While recOn: the cells of the grid that get() has read, each once (recList). */
