@@ -1960,6 +1960,9 @@ abstract class Moves extends BuildState {
                     int hi = g.in(x, y + 2, z) ? g.idx(x, y + 2, z) : -1;
                     if (hi >= 0 && g.tgt[hi] != 0 && (StateInfo.chest[w] || StateInfo.interactive[w])) { why = "container over the head"; break; }
                     settle();
+                    // (straight after a chest screen the client's attack delay is still running: a vanilla client resets it
+                    // only on a tick with the attack button up - one such tick first, or no swing ever lands)
+                    c.holdAttack(false); tick();
                     var e = c.eye();
                     double ax = x + 0.5, ay = y + 2.1, az = z + 0.5;
                     boolean fb = findBreak(x, y + 2, z, e.x, e.y, e.z, click);
