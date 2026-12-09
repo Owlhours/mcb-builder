@@ -450,6 +450,7 @@ public final class Env {
      * a tick (queued or still packed, as LevelChunkTicks.count counts them). Same answer, read-only. Off by default.
      */
     static final boolean X_SCHEDWORK = "1".equals(System.getenv("MCBX_SCHEDWORK"));
+    static final boolean X_ADVOFF = "1".equals(System.getenv("MCBX_ADVOFF"));
     private java.util.Collection<?>[] tickContainers;
     private static boolean anyTicks(java.util.Collection<?> containers) {
         for (Object c : containers) if (((net.minecraft.world.ticks.LevelChunkTicks<?>) c).count() != 0) return true;
@@ -767,6 +768,12 @@ public final class Env {
         // join where the work is, not at the world spawn (which would load and send the whole spawn area first)
         player.snapTo(x, y, z, 0.0f, 0.0f);
         server.getPlayerList().placeNewPlayer(conn, player, CommonListenerCookie.createInitial(profile, false));
+        // (javaspeed, owner decision 12-09) MCBX_ADVOFF=1: no advancements for the bot. Its advancement listeners are taken
+        // out right after it joined, so no trigger tests or awards anything for it from here on (the inventory trigger
+        // alone tested ~1,500 recipe criteria on every slot change: ~10 % of a depot run's server thread). What changes:
+        // no recipe unlocks, no advancement progress, and no XP from challenge advancements (survival kit: netherite hoe
+        // and armour, 100 XP each), so survival rows are compared against a baseline that has this on. Headless only.
+        if (X_ADVOFF && live == null) player.getAdvancements().clearTriggers();
         player.setGameMode(GameType.SURVIVAL);
         player.getInventory().clearContent();
         client.attach();
