@@ -88,7 +88,8 @@ public final class SiteCache {
             sb.append("hook.fixedSeed ").append(longField(hook, "fixedSeed").getLong(null)).append('\n');
             sb.append("hook.R ").append(randomState((RandomSource) field(hook, "R").get(null))).append('\n');
         }
-        for (Entity e : level.getAllEntities()) sb.append("entity ").append(e.getUUID()).append(' ').append(e.getId()).append(' ').append(randomState(e.getRandom())).append('\n');
+        for (Entity e : level.getAllEntities()) sb.append("entity ").append(e.getUUID()).append(' ').append(e.getId()).append(' ').append(randomState(e.getRandom()))
+            .append(' ').append(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath()).append(' ').append(e.blockPosition().getX()).append(' ').append(e.blockPosition().getY()).append(' ').append(e.blockPosition().getZ()).append('\n');
         for (Object e : tickMap(level, "active").values()) sb.append("active ").append(((Entity) e).getUUID()).append('\n');
         // the world as it is now, on disk
         level.save(null, true, false);
@@ -117,7 +118,18 @@ public final class SiteCache {
         ServerLevel level = env.level;
         // entities read from disk wait in the entity manager's inbox until it ticks; generated chunks have theirs at once
         Object manager = field(ServerLevel.class, "entityManager").get(level);
-        for (int i = 0; i < 4; i++) manager.getClass().getMethod("tick").invoke(manager);
+        // (their region read is answered through a queue on the server thread's own task list: run that list, as the
+        // server does between ticks, until the inbox has them)
+        java.lang.reflect.Method runAll = null;
+        for (Class<?> k = env.server.getClass(); k != null && runAll == null; k = k.getSuperclass()) {
+            try { runAll = k.getDeclaredMethod("runAllTasks"); runAll.setAccessible(true); } catch (NoSuchMethodException e) { /* up */ }
+        }
+        for (int i = 0; i < 8; i++) {
+            if (runAll != null) runAll.invoke(env.server);
+            int guard = 0;
+            while (level.getChunkSource().pollTask() && ++guard < 10000) { }
+            manager.getClass().getMethod("tick").invoke(manager);
+        }
         Map<UUID, Entity> have = new HashMap<>();
         for (Entity e : level.getAllEntities()) have.put(e.getUUID(), e);
         List<String[]> ents = new ArrayList<>();
@@ -137,7 +149,15 @@ public final class SiteCache {
                 default -> { }
             }
         }
-        if (ents.size() != have.size()) throw new IllegalStateException("MCBX_SITECACHE " + dir.getFileName() + ": " + have.size() + " entities loaded, " + ents.size() + " kept");
+        if (ents.size() != have.size()) {
+            StringBuilder why = new StringBuilder("MCBX_SITECACHE " + dir.getFileName() + ": " + have.size() + " entities loaded, " + ents.size() + " kept; not loaded:");
+            for (String[] p : ents) if (!have.containsKey(UUID.fromString(p[1])) && p.length > 9) {
+                int ex = Integer.parseInt(p[7]), ez = Integer.parseInt(p[9]);
+                why.append(' ').append(p[6]).append('@').append(ex).append(',').append(p[8]).append(',').append(ez).append("(chunk ").append(ex >> 4).append(',').append(ez >> 4)
+                    .append(level.hasChunk(ex >> 4, ez >> 4) ? " loaded" : " NOT loaded").append(')');
+            }
+            throw new IllegalStateException(why.toString());
+        }
         // ids, the level's entity order (by id map) and the entities' own randoms as they were
         Object lookup = field(manager.getClass(), "visibleEntityStorage").get(manager);
         @SuppressWarnings("unchecked") it.unimi.dsi.fastutil.ints.Int2ObjectMap<Object> byId = (it.unimi.dsi.fastutil.ints.Int2ObjectMap<Object>) field(lookup.getClass(), "byId").get(lookup);
