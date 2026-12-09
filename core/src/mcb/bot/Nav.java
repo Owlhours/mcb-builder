@@ -354,7 +354,7 @@ public final class Nav {
      * by a scaffolding move.
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
-        if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && g.outside == null && g.cur.length < (1 << 30)
+        if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && (g.outside == null || DRY_OUT) && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return drySearch(sx, sy, sz, gx, gy, gz, maxExpand);
         return search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
     }
@@ -402,6 +402,11 @@ public final class Nav {
      * it must find nothing, and every state it tries or expands must be in the pocket.
      */
     static final boolean DRY = PerfSw.PFDRY != PerfSw.OFF, DRY_CHECK = PerfSw.PFDRY == PerfSw.CHECK;
+    /** MCBX_PFDRYOUT (with MCBX_PFDRY): pockets also where the grid has an outside world (Grid.outside: the client env).
+     *  The cells outside the grid that the expansions read are kept with their answers like those inside, and checked
+     *  through Grid.outsideGet at each use (a cached answer of this outsideEpoch is what a fresh read gives: the planner
+     *  and the game take turns; a miss reads the world, which only reads loaded chunks: BotClient.loaded first). */
+    static final boolean DRY_OUT = DRY && PerfSw.PFDRYOUT != PerfSw.OFF;
     /** Set by the callers that read nothing of the search but found / not found and ask under the plain rules with
      *  towersOff (Moves.plainWayOut, the first question of Moves.wayOut). */
     public boolean dryAsk;
@@ -427,6 +432,7 @@ public final class Nav {
         int[] keys, cells;            // sorted: states (cell << 1 | class), their cells
         int[] reads; char[] vals;     // cells read, and what they held
         int[] scaf; boolean[] scafIn; // scaffold-set questions, and the answers
+        long[] outKeys; int[] outVals;   // (DRY_OUT) cells outside the grid read, and what they held
         int maxFall16, start, startH, count, lastBad = -1; boolean hangFloor, gapNow, startSpecial;
         long used;
         boolean hasState(int k) { return java.util.Arrays.binarySearch(keys, k) >= 0; }
@@ -563,6 +569,7 @@ public final class Nav {
             boolean same = true;
             for (int k = 0; k < p.reads.length && same; k++) if (cur[p.reads[k]] != p.vals[k]) { same = false; p.lastBad = k; }
             for (int k = 0; k < p.scaf.length && same; k++) same = scaffold.contains(p.scaf[k]) == p.scafIn[k];
+            if (p.outKeys != null) for (int k = 0; k < p.outKeys.length && same; k++) same = g.outsideAt(p.outKeys[k]) == p.outVals[k];
             if (!same) { dryStale++; continue; }   // (kept: a cell changed in thought may be put back)
             p.used = ++dryClock;
             return p;
@@ -615,6 +622,7 @@ public final class Nav {
         p.scaf = java.util.Arrays.copyOf(scafList, scafN);
         p.scafIn = new boolean[scafN];
         for (int k = 0; k < scafN; k++) p.scafIn[k] = scaffold.contains(p.scaf[k]);
+        if (g.outside != null) { p.outKeys = java.util.Arrays.copyOf(g.recOutKey, g.recOutN); p.outVals = java.util.Arrays.copyOf(g.recOutVal, g.recOutN); }
         p.maxFall16 = maxFall16; p.hangFloor = g.hangFloor; p.gapNow = gapNowQ;
         p.start = g.idx(sx, sy, sz); p.startSpecial = dryStartSpecial; p.startH = startH; p.count = expanded;
         p.live = true; p.used = ++dryClock;
@@ -698,7 +706,67 @@ public final class Nav {
         return false;
     }
 
+    // ------------------------------------------------------------------ MCBX_PFMEMO
+    /** The footing memo read by index: in the expansion's walk to the four sides the memo cells of (nx,y,nz) and
+     *  (nx,y+1,nz) are the expanded cell's index +-1 / +-nx (+ nx*nz), with the bounds tested once per side, not in
+     *  memoCell at every question; and narrowExposed (fall-limited searches: client, capped) is remembered per cell and
+     *  search like stand16 (it reads the grid and maxFall16 only, which do not change in a search; narrowRefused
+     *  counts as before). MCBX_PFMEMO=check compares every index with memoCell and every remembered narrowExposed. */
+    static final boolean PFM = PerfSw.PFMEMO != PerfSw.OFF, PFM_CHECK = PerfSw.PFMEMO == PerfSw.CHECK;
+    private static final int K_NAR = 1 << 14, F_NAR = 1 << 15;
+    private static final int[] DI = {1, -1, 0, 0};   // (index step per side: DX; DZ's steps are +-gnx)
+
+    /** memoCell for a cell known to be inside the grid, by its index. */
+    private int memoAt(int i) {
+        if (!footOn) return -1;
+        if ((foot[i] & 0xFFFF0000) != footStamp) foot[i] = footStamp;
+        return i;
+    }
+
+    private int s16m(int i, int x, int y, int z) {
+        if (maxFall16 != NO_FALL_LIMIT) {
+            boolean nar;
+            if (i >= 0) {
+                int v = foot[i];
+                if ((v & K_NAR) == 0) { v |= K_NAR | (narrowExposed(x, y, z) ? F_NAR : 0); foot[i] = v; }
+                nar = (v & F_NAR) != 0;
+                if (PFM_CHECK && nar != narrowExposed(x, y, z)) throw new IllegalStateException("MCBX_PFMEMO=check: narrowExposed " + x + "," + y + "," + z);
+            } else nar = narrowExposed(x, y, z);
+            if (nar) { narrowRefused++; return -1; }
+        }
+        if (i < 0) return g.stand16(x, y, z);
+        int v = foot[i];
+        if ((v & K_S16) == 0) { v |= K_S16 | (g.stand16(x, y, z) + 1) << 1; foot[i] = v; }
+        int h = ((v >> 1) & 31) - 1;
+        if (FOOT_CHECK && h != g.stand16(x, y, z)) throw new IllegalStateException("footing memo: stand16 " + x + "," + y + "," + z);
+        return h;
+    }
+
+    /** (check) s16 worked out afresh, without the memo */
+    private int pfmFresh(int x, int y, int z) { return maxFall16 != NO_FALL_LIMIT && narrowExposed(x, y, z) ? -1 : g.stand16(x, y, z); }
+
+    private boolean hangsM(int i, int x, int y, int z) {
+        if (i < 0) return g.hang(x, y, z);
+        int v = foot[i];
+        if ((v & K_HANG) == 0) { v |= K_HANG | (g.hang(x, y, z) ? F_HANG : 0); foot[i] = v; }
+        return (v & F_HANG) != 0;
+    }
+
+    private boolean doorFreeM(int i, int x, int y, int z) {
+        if (i < 0) return doorFree0(x, y, z);
+        int v = foot[i];
+        if ((v & K_DOOR) == 0) { v |= K_DOOR | (doorFree0(x, y, z) ? 0 : F_DOOR); foot[i] = v; }
+        return (v & F_DOOR) == 0;
+    }
+
+    /** doorway with the memo cells of the expanded cell (mOwn) and of the cell beside it (mN) given */
+    private int doorwayM(int x, int y, int z, int d, int nx, int nz, int mOwn, int mN) {
+        if (footOn && doorFreeM(mOwn, x, y, z) && doorFreeM(mN, nx, y, nz)) return 0;
+        return doorway0(x, y, z, d, nx, nz);
+    }
+
     private int s16(int x, int y, int z) {
+        if (PFM) return s16m(memoCell(x, y, z), x, y, z);
         if (maxFall16 != NO_FALL_LIMIT && narrowExposed(x, y, z)) { narrowRefused++; return -1; }
         int i = memoCell(x, y, z);
         if (i < 0) return g.stand16(x, y, z);
@@ -944,10 +1012,24 @@ public final class Nav {
         boolean floorTower = onTower || g.isTower(x, y - 1, z);
         boolean onScaffold = !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z));
         int leave = onScaffold ? C_ABANDON : 0;
+        final int mOwn = PFM ? memoAt(i) : -1;
+        final boolean upIn = y + 1 - gy0 < gny;
         for (int d = 0; d < 4; d++) {
             int nx = x + DX[d], nz = z + DZ[d];
+            int mN = -1, mN1 = -1;
+            if (PFM) {
+                int ddx = nx - gx0, ddz = nz - gz0;
+                if (ddx >= 0 && ddx < gnx && ddz >= 0 && ddz < gnz) {
+                    int ni = i + DI[d] + DZ[d] * gnx;
+                    mN = memoAt(ni);
+                    if (upIn) mN1 = memoAt(ni + gnxz);
+                }
+                if (PFM_CHECK && (mOwn != memoCell(x, y, z) || mN != memoCell(nx, y, nz) || mN1 != memoCell(nx, y + 1, nz)))
+                    throw new IllegalStateException("MCBX_PFMEMO=check: memo index beside " + x + "," + y + "," + z + " side " + d);
+            }
             // doors and gates: closed ones are opened to walk through on the level; nothing else goes through a door leaf
-            int door = doorway(x, y, z, d, nx, nz);
+            int door = PFM ? doorwayM(x, y, z, d, nx, nz, mOwn, mN) : doorway(x, y, z, d, nx, nz);
+            if (PFM_CHECK && door != doorway(x, y, z, d, nx, nz)) throw new IllegalStateException("MCBX_PFMEMO=check: doorway " + x + "," + y + "," + z + " side " + d);
             if (door != 0) {
                 if (door > 0 && h == 0 && !virtualStand) {
                     int nb = g.get(nx, y, nz);
@@ -958,9 +1040,10 @@ public final class Nav {
                 continue;
             }
             // ladders: onto one beside the bot ...
-            if (h <= 8 && hangs(nx, y, nz)) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
-            int hu = headUp ? s16(nx, y + 1, nz) : -1;
-            int hl = s16(nx, y, nz);
+            if (h <= 8 && (PFM ? hangsM(mN, nx, y, nz) : hangs(nx, y, nz))) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
+            int hu = headUp ? (PFM ? s16m(mN1, nx, y + 1, nz) : s16(nx, y + 1, nz)) : -1;
+            int hl = PFM ? s16m(mN, nx, y, nz) : s16(nx, y, nz);
+            if (PFM_CHECK && (hl != pfmFresh(nx, y, nz) || hu != (headUp ? pfmFresh(nx, y + 1, nz) : -1))) throw new IllegalStateException("MCBX_PFMEMO=check: footing beside " + x + "," + y + "," + z + " side " + d);
             // ... or down one through the closed trapdoor in the floor beside the bot
             if (h == 0 && hl == 0 && g.rung(nx, y - 1, nz) == 3) relax(i, nx, y - 1, nz, c + C_WALK + C_GATE + C_DESCEND, LADDER);
             if (hl >= 0) {

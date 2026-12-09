@@ -75,10 +75,10 @@ public final class Grid {
                 return v;
             }
             if (PF_CHECK && in(x, y, z)) throw new IllegalStateException("MCBX_PFCORE=check: Grid.get bounds");
-            if (outside != null) return outsideGet(x, y, z);
+            if (outside != null) { int v = outsideGet(x, y, z); if (REC && recOn) recOut(x, y, z, v); return v; }
             return y < y0 ? groundState : 0;
         }
-        if (!in(x, y, z)) { if (outside != null) return outsideGet(x, y, z); return y < y0 ? groundState : 0; }
+        if (!in(x, y, z)) { if (outside != null) { int v = outsideGet(x, y, z); if (REC && recOn) recOut(x, y, z, v); return v; } return y < y0 ? groundState : 0; }
         if (REC && recOn) recRead(idx(x, y, z));
         return cur[idx(x, y, z)];
     }
@@ -98,7 +98,25 @@ public final class Grid {
         recList[recN++] = i;
     }
     /** Starts a list (empty). */
-    void recStart() { if (recMark == null) recMark = new long[(cur.length + 63) >>> 6]; recN = 0; recOn = true; }
+    void recStart() { if (recMark == null) recMark = new long[(cur.length + 63) >>> 6]; recN = 0; recOutN = 0; recOutSeen.clear(); recOn = true; }
+    /** (MCBX_PFDRY with an outside world) the cells outside the grid that get() has read while recOn, with the answers */
+    long[] recOutKey = new long[0];
+    int[] recOutVal = new int[0];
+    int recOutN;
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet recOutSeen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    static long outKey(int x, int y, int z) { return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF); }
+    private void recOut(int x, int y, int z, int v) {
+        long k = outKey(x, y, z);
+        if (!recOutSeen.add(k)) return;
+        if (recOutN == recOutKey.length) { int n = Math.max(256, recOutN * 2); recOutKey = java.util.Arrays.copyOf(recOutKey, n); recOutVal = java.util.Arrays.copyOf(recOutVal, n); }
+        recOutKey[recOutN] = k; recOutVal[recOutN++] = v;
+    }
+    /** What lies outside the grid at a key of outKey, as get() reads it (through the outside cache: within one
+     *  outsideEpoch a cached answer is the answer a fresh read gives, see outsideGet). */
+    int outsideAt(long k) {
+        int x = (int) (k >> 38), z = (int) (k << 26 >> 38), y = (int) (k << 52 >> 52);
+        return outsideGet(x, y, z);
+    }
     /** Stops listing and forgets the marks (the list stays until the next recStart). */
     void recStop() { recOn = false; for (int k = 0; k < recN; k++) recMark[recList[k] >>> 6] = 0; }
 
