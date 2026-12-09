@@ -276,9 +276,51 @@ public final class Env {
     }
 
     /** At the start of the block entity phase: are there hoppers, and is every one inert (see above)? */
-    private boolean allHoppersInert() { return allHoppersInert0(); }
-    private boolean allHoppersInert0() {
+    private boolean allHoppersInert() {
+        if (!hopperInc()) { hopperScans++; return allHoppersInert0(false); }
         hopperScans++;
+        if (!X_HOPPERINC_CHECK) return allHoppersInert0(true);
+        boolean full = allHoppersInert0(false), memo = allHoppersInert0(true);
+        if (full != memo) throw new IllegalStateException("MCBX_HOPPERINC=check: the full hopper scan says " + full + ", the scan with the memo " + memo + " (server tick " + serverTicks + ")");
+        hopperChecks++;
+        return memo;
+    }
+    /*
+     * (javaspeed) MCBX_HOPPERINC=1 (check: both scans, exception at the first difference). The scan above looks at
+     * every hopper again after anything the bot did: about 30 block and block entity lookups per hopper, and a build with
+     * ~10,000 hoppers spent 47 % of its server thread there. With this switch a hopper found inert is remembered (by
+     * position) and not looked at again until something it was judged by can have changed: the harness' speed agent
+     * makes every block change of a loaded chunk (LevelChunk.setBlockState), every block entity put in or taken out
+     * (setBlockEntity, removeBlockEntity) and every BlockEntity.setChanged (container contents, a hopper's move and
+     * cooldown) report its position here (Hooks), and that forgets every remembered hopper within 3 blocks of it (a
+     * hopper is judged by cells at most 2 away sideways, 1 below to 2 above). Hoppers not remembered, and everything
+     * else in the ticker list, are judged exactly as before, in the same order; the verdict is the same as the full
+     * scan's (what "check" asserts), only cheaper. Without the agent's patches in place the full scan runs.
+     */
+    static final String X_HOPPERINC_V = System.getenv("MCBX_HOPPERINC");
+    static final boolean X_HOPPERINC = "1".equals(X_HOPPERINC_V) || "check".equals(X_HOPPERINC_V), X_HOPPERINC_CHECK = "check".equals(X_HOPPERINC_V);
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet inertMemo = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    private int hopperIncState;   // 0 not looked yet, 1 on, -1 off
+    public long hopperChecks, hopperMemoHits, hopperForgets;
+    private boolean hopperInc() {
+        if (hopperIncState == 0) {
+            hopperIncState = -1;
+            if (X_HOPPERINC && live == null) {
+                try {
+                    if (Class.forName("McbxHook").getField("hopperPatched").getInt(null) == 4) { hopperIncState = 1; Hooks.env = this; }
+                    else System.err.println("mcbx: MCBX_HOPPERINC not applied: the agent's patches are not all in place");
+                } catch (ReflectiveOperationException | RuntimeException e) { System.err.println("mcbx: MCBX_HOPPERINC not applied: " + e); }
+            }
+        }
+        return hopperIncState > 0;
+    }
+    /** (Hooks) A block, a block entity or a container's contents changed at this position. */
+    void changedAt(int x, int y, int z) {
+        if (inertMemo.isEmpty()) return;
+        for (int dy = -3; dy <= 3; dy++) for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++)
+            if (inertMemo.remove(net.minecraft.core.BlockPos.asLong(x + dx, y + dy, z + dz))) hopperForgets++;
+    }
+    private boolean allHoppersInert0(boolean memo) {
         java.util.List<?> list = (java.util.List<?>) blockEntityTickers;
         try { if (((java.util.Map<?, ?>) activeEntities.get(entityTickList)).size() > server.getPlayerList().getPlayerCount()) return false; }
         catch (IllegalAccessException e) { return false; }
@@ -290,6 +332,7 @@ public final class Env {
                 continue;
             }
             net.minecraft.core.BlockPos pos = t.getPos();
+            if (memo && inertMemo.contains(pos.asLong())) { hopperMemoHits++; hoppers++; continue; }
             if (!(existing(pos) instanceof net.minecraft.world.level.block.entity.HopperBlockEntity h)) return false;
             // (a cooldown of -1 is a hopper's first, before its first tick: it plays as 0 - not on cooldown, set to 0 on its next tick)
             if (h.getLootTable() != null || !h.isEmpty() || (int) HOPPER_COOLDOWN.get(h) > 0) return false;
@@ -300,6 +343,7 @@ public final class Env {
                 net.minecraft.core.BlockPos q = pos.above().relative(d);
                 if (level.getBlockState(q).hasBlockEntity() && !noFeeder(q)) return false;
             }
+            if (memo) inertMemo.add(pos.asLong());
             hoppers++;
         }
         return hoppers > 0;
