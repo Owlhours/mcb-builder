@@ -1,0 +1,71 @@
+package mcb.bot;
+
+/**
+ * (javaspeed, MCBX_STAT diagnostics only; nothing here changes what the planner does) Where the route searches come
+ * from and what they cost: per asking method (the first two frames outside Nav), searches, cells expanded, nanoseconds,
+ * found / ran dry / out of budget. For wayOut's second question (scaffold rule): how early it expands a place on the
+ * remembered way out (exitNodes), and how often sealsIn asks the same question again (same real world, same block in
+ * thought, same bot cell and state). Written with PerfSw.stat at the end of each build.
+ */
+final class NavDiag {
+    private NavDiag() {}
+    static final boolean ON = PerfSw.STAT_ON;
+
+    private static final class Agg { long n, ns, exp, found, dry, budget; }
+    private static final java.util.HashMap<String, Agg> byCaller = new java.util.HashMap<>();
+    private static final StackWalker SW = ON ? StackWalker.getInstance() : null;
+
+    static void search(Nav nav, long ns, boolean found) {
+        String who = SW.walk(s -> s.filter(f -> !f.getClassName().equals("mcb.bot.Nav") && !f.getClassName().equals("mcb.bot.NavDiag"))
+            .limit(2).map(f -> f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1) + "." + f.getMethodName())
+            .reduce((a, b) -> a + "<" + b).orElse("?"));
+        Agg a = byCaller.computeIfAbsent(who, k -> new Agg());
+        a.n++; a.ns += ns; a.exp += nav.expanded;
+        if (found) a.found++; else if (nav.exhausted) a.dry++; else a.budget++;
+    }
+
+    // --- wayOut q2: the first expansion of a place on the remembered way out
+    static it.unimi.dsi.fastutil.ints.IntOpenHashSet watch;
+    static int watchFirst = -1;
+    static void seen(int i, int expanded) { if (watchFirst < 0 && watch.contains(i)) watchFirst = expanded; }
+    /** [watched?0/1][found, dry, budget] counts; expansions of watched budget runs after the first hit; dry runs with a hit */
+    static final long[][] q2 = new long[2][3];
+    static long q2HitBudget, q2HitFound, q2AfterHitExp, q2BudgetExp, q2HitDry, q2HitIdxSum;
+    static void q2Done(boolean found, boolean exhausted, int expanded, boolean watched) {
+        int k = found ? 0 : exhausted ? 1 : 2;
+        q2[watched ? 1 : 0][k]++;
+        if (k == 2) q2BudgetExp += expanded;
+        if (watched && watchFirst >= 0) {
+            q2HitIdxSum += watchFirst;
+            if (k == 2) { q2HitBudget++; q2AfterHitExp += expanded - watchFirst; }
+            else if (k == 0) q2HitFound++;
+            else q2HitDry++;
+        }
+        watch = null; watchFirst = -1;
+    }
+
+    // --- sealsIn: the same question again
+    private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap seenKeys = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    static long sealAsks, sealRepeats, sealRepeatExp, sealExp;
+    static long sealKey;
+    static void sealAsk(long key) { sealKey = key; }
+    static void sealDone(int q2expanded) {
+        sealAsks++; sealExp += q2expanded;
+        if (seenKeys.addTo(sealKey, 1) > 0) { sealRepeats++; sealRepeatExp += q2expanded; }
+    }
+    static int q2Exp;   // cells expanded by q2 in the last wayOut (0: no q2)
+
+    static String report() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(" | q2 unwatched f/d/b=").append(java.util.Arrays.toString(q2[0])).append(" watched f/d/b=").append(java.util.Arrays.toString(q2[1]))
+          .append(" hit: budget=").append(q2HitBudget).append(" found=").append(q2HitFound).append(" DRY=").append(q2HitDry)
+          .append(" hitIdxSum=").append(q2HitIdxSum).append(" afterHitExp(budget)=").append(q2AfterHitExp).append(" budgetExp=").append(q2BudgetExp)
+          .append(" | seal asks=").append(sealAsks).append(" repeats=").append(sealRepeats).append(" exp=").append(sealExp).append(" repeatExp=").append(sealRepeatExp)
+          .append(" | callers n/ms/exp/found/dry/budget:");
+        byCaller.entrySet().stream().sorted((x, y) -> Long.compare(y.getValue().ns, x.getValue().ns)).limit(30).forEach(e -> {
+            Agg a = e.getValue();
+            sb.append(' ').append(e.getKey()).append('=').append(a.n).append('/').append(a.ns / 1_000_000).append('/').append(a.exp).append('/').append(a.found).append('/').append(a.dry).append('/').append(a.budget);
+        });
+        return sb.toString();
+    }
+}

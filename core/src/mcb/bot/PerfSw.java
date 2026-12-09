@@ -58,7 +58,7 @@ final class PerfSw {
                 + " | pfdry asks=" + Nav.dryAsks + " hits=" + Nav.dryHits + " stores=" + Nav.dryStores + " given_up=" + Nav.dryGivenUp + " stale=" + Nav.dryStale + " probes=" + Nav.dryProbes
                 + " | defersort sorts=" + deferSorts + " sorted_picks=" + deferSortedPicks + " scans=" + deferScans
                 + " | pfreplay asks=" + Nav.rplAsks + " hits=" + Nav.rplHits + " stores=" + Nav.rplStores + " stale=" + Nav.rplStale
-                + " | wayOut q1 n/ms/exp found,dry,budget=" + java.util.Arrays.toString(wq[0]) + " q2=" + java.util.Arrays.toString(wq[1]) + " q2again=" + wq2again + " q2small=" + wq2small + "\n");
+                + " | wayOut q1 n/ms/exp found,dry,budget=" + java.util.Arrays.toString(wq[0]) + " q2=" + java.util.Arrays.toString(wq[1]) + " q2again=" + wq2again + " q2small=" + wq2small + (NavDiag.ON ? NavDiag.report() : "") + "\n");
         } catch (java.io.IOException e) { /* (counts only) */ }
     }
 }

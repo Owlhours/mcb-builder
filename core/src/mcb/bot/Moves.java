@@ -128,8 +128,11 @@ abstract class Moves extends BuildState {
             }
         }
         boolean plainOk = ok;
+        if (NavDiag.ON) { NavDiag.q2Exp = 0; NavDiag.watch = !ok && exitValid && witnessUsable && !exitNodes.isEmpty() ? exitNodes : null; NavDiag.watchFirst = -1; }
         if (!ok) { trapSearches++; nav.effort = 4; long wq1 = PerfSw.STAT_ON ? System.nanoTime() : 0; long s0 = nav.searches; try { ok = breaking ? nav.ask(x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; } certainNo = !ok && nav.exhausted;
-            if (PerfSw.STAT_ON) { PerfSw.wayQ(1, ok, nav.exhausted, System.nanoTime() - wq1, nav.expanded); if (nav.searches - s0 > 1) PerfSw.wq2again++; if (!ok && nav.exhausted && nav.expanded <= nav.lastBudget / 4) PerfSw.wq2small++; } }
+            if (PerfSw.STAT_ON) { PerfSw.wayQ(1, ok, nav.exhausted, System.nanoTime() - wq1, nav.expanded); if (nav.searches - s0 > 1) PerfSw.wq2again++; if (!ok && nav.exhausted && nav.expanded <= nav.lastBudget / 4) PerfSw.wq2small++; }
+            if (NavDiag.ON) { NavDiag.q2Exp = nav.expanded; NavDiag.q2Done(ok, nav.exhausted, nav.expanded, NavDiag.watch != null); } }
+        if (NavDiag.ON) NavDiag.watch = null;
         if (Builder.PARANOID && !plainOk && ok && verbose && wayOutLogs++ < 400) {
             StringBuilder sb = new StringBuilder("wayOut from " + rel(x, y, z) + " only with scaffolding:");
             for (int k = 0; k < Math.min(nav.length, 8); k++) sb.append(' ').append(k == 0 ? "" : "WJDPBdcMCSTGLHKXRGwn".charAt(nav.move[k]) + ">").append(rel(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("{").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" on ").append(StateInfo.name(g.get(nav.path[k * 3], nav.path[k * 3 + 1] - 1, nav.path[k * 3 + 2])).replaceAll("\\[.*", "")).append(" h=").append(g.stand16(nav.path[k * 3], nav.path[k * 3 + 1], nav.path[k * 3 + 2])).append("}");
@@ -372,7 +375,16 @@ abstract class Moves extends BuildState {
         witnessUsable = exitValid && !exitCells.contains(i) && !(hc >= 0 && hc != i);
         witnessLearn = !(hc >= 0 && hc != i);
         boolean trapped;
+        if (NavDiag.ON) {
+            long key = worldEdits;
+            key = key * 0x9E3779B97F4A7C15L + g.idx(bx, by, bz); key = key * 0x9E3779B97F4A7C15L + i; key = key * 0x9E3779B97F4A7C15L + t;
+            key = key * 0x9E3779B97F4A7C15L + hc; key = key * 0x9E3779B97F4A7C15L + scaffold.size(); key = key * 0x9E3779B97F4A7C15L + nav.blockedEdges.size();
+            key = key * 0x9E3779B97F4A7C15L + ((relaxNext ? 1 : 0) | (desperate ? 2 : 0) | (noScaffoldNav ? 4 : 0) | (haveTower ? 8 : 0) | (haveScaffold ? 16 : 0) | (acceptTraps ? 32 : 0) | (witnessUsable ? 64 : 0));
+            key = key * 0x9E3779B97F4A7C15L + exitGen;
+            NavDiag.sealAsk(key);
+        }
         try { trapped = !wayOut(bx, by, bz, acceptTraps); } finally { witnessUsable = usableWas; witnessLearn = learnWas; }
+        if (NavDiag.ON) NavDiag.sealDone(NavDiag.q2Exp);
         sealDbg = "with block: trapped=" + trapped + " expanded=" + nav.expanded + " helper=" + hc;
         g.cur[i] = old;
         // (no way out without the block either - shut in already, or too far for the search: then it is not this

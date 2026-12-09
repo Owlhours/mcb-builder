@@ -360,6 +360,16 @@ public final class Nav {
      * by a scaffolding move.
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        if (NavDiag.ON) return searchDiag(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+        return searchQ(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+    }
+    private boolean searchDiag(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        long t0 = System.nanoTime();
+        boolean r = searchQ(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+        NavDiag.search(this, System.nanoTime() - t0, r);
+        return r;
+    }
+    private boolean searchQ(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && (g.outside == null || DRY_OUT) && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return drySearch(sx, sy, sz, gx, gy, gz, maxExpand);
         if (RPL && stopAt == null && goalAny == null && mine == null && kept == null && !snowOn && g.cur.length < (1 << 30)
@@ -1182,6 +1192,7 @@ public final class Nav {
             if (++expanded > maxExpand) { if (kept != null) { push((int) (top >>> 32), i); spent = true; } break; }
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
+            if (NavDiag.ON && NavDiag.watch != null) NavDiag.seen(i, expanded);
             expand(i, x, y, z, c, start, wingOn, stiltOn, scaffoldOk);
         }
         // (nothing left to expand: there is no route. Stopped by the budget: there may be one - the caller must not
