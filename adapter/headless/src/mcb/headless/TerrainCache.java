@@ -38,7 +38,7 @@ public final class TerrainCache {
                 }
                 int y0 = Math.max(level.getMinY(), lo - 24), y1 = Math.min(level.getMaxY(), hi + 40);
                 int nx = x1 - x0 + 1, ny = y1 - y0 + 1, nz = z1 - z0 + 1;
-                Path tmp = dir.resolve(f.getFileName() + ".tmp" + ProcessHandle.current().pid());
+                Path tmp = dir.resolve(f.getFileName() + tmpTag());
                 try (DataOutputStream o = new DataOutputStream(new java.io.BufferedOutputStream(new GZIPOutputStream(Files.newOutputStream(tmp)), 1 << 16))) {
                     o.writeBytes("MCBTERR1");
                     o.writeInt(x0); o.writeInt(y0); o.writeInt(z0); o.writeInt(nx); o.writeInt(ny); o.writeInt(nz);
@@ -64,6 +64,14 @@ public final class TerrainCache {
         } catch (java.io.IOException e) {
             return "error " + e.getMessage();
         }
+    }
+
+    /** (javaspeed) Temp-file suffix unique across JVMs and across boxes sharing the directory (pids repeat between
+     *  boxes, so ".tmp<pid>" alone could make two boxes write one temp file). Only the write path changes. */
+    static String tmpTag() {
+        String host = "";
+        try { host = Files.readString(Path.of("/proc/sys/kernel/hostname")).trim(); } catch (Exception e) { /* the time part still separates */ }
+        return ".tmp" + ProcessHandle.current().pid() + "-" + host.replaceAll("[^A-Za-z0-9_.-]", "_") + "-" + Long.toHexString(System.nanoTime());
     }
 
     static void clearEntities(Env env, int x0, int z0, int x1, int z1) {
