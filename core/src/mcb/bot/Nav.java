@@ -583,6 +583,10 @@ public final class Nav {
 
     private DryPocket dryLookup(int sx, int sy, int sz, int gx, int gy, int gz, boolean gapNowQ) {
         int s = g.idx(sx, sy, sz), goal = g.idx(gx, gy, gz);
+        // (review 12-09) the search answers "found" at once when the start itself is the goal or a stop cell; a pocket
+        // of a "special" start (ladder, hanging, swimming, narrow-exposed) does not hold its start cell, so no pocket
+        // may answer such a question
+        if (s == goal || (stopAt != null && stopAt.contains(s))) return null;
         int h0 = -2;
         for (DryPocket p : pockets) {
             if (p == null || !p.live) continue;
