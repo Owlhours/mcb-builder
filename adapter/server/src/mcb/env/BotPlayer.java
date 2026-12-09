@@ -1,6 +1,9 @@
 package mcb.env;
 
 import com.mojang.authlib.GameProfile;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
@@ -8,12 +11,26 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * The bot's body: an ordinary server-side player entity whose movement is simulated by the unmodified vanilla
@@ -64,15 +81,61 @@ public final class BotPlayer extends ServerPlayer {
         return !isSprintingPossible() || !hasForwardImpulse() || (horizontalCollision && !minorHorizontalCollision);
     }
 
+    /** (javaspeed, agy) MCBX_FASTPHYS=1: exact allocation-free chunk-section collision checks in BotPlayer,
+     *  boolean column cache across the 4 moveTowardsClosestSpace corners (preserving call order when suffocating),
+     *  single-scan STANDING/CROUCHING pose fit check when not holding shift, and fast checkSupportingBlock.
+     *  MCBX_FASTPHYS_CHECK=1 cross-checks every fast-path result against vanilla and throws on any mismatch. */
+    static final boolean FAST_PHYS = System.getenv("MCBX_FASTPHYS") != null;
+    static final boolean FAST_PHYS_CHECK = System.getenv("MCBX_FASTPHYS_CHECK") != null;
+    private static final Direction[] HORIZ = {Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH};
+    private static final VarHandle ON_GROUND_NO_BLOCKS = FAST_PHYS ? findOnGroundNoBlocks() : null;
+    private static VarHandle findOnGroundNoBlocks() {
+        try { return MethodHandles.privateLookupIn(Entity.class, MethodHandles.lookup()).findVarHandle(Entity.class, "onGroundNoBlocks", boolean.class); }
+        catch (ReflectiveOperationException | RuntimeException e) { return null; }
+    }
+    private final BlockPos.MutableBlockPos fastPos = new BlockPos.MutableBlockPos();
+    private boolean chunkCacheActive;
+    private Level cachedChunkLevel;
+    private int cachedCx = Integer.MIN_VALUE, cachedCz = Integer.MIN_VALUE;
+    private ChunkAccess cachedChunk;
+
     @Override
     public void aiStep() {
+        if (FAST_PHYS) {
+            chunkCacheActive = true;
+            cachedChunkLevel = null;
+            cachedChunk = null;
+            cachedCx = Integer.MIN_VALUE;
+        }
+        try {
+            aiStepBody();
+        } finally {
+            chunkCacheActive = false;
+            cachedChunkLevel = null;
+            cachedChunk = null;
+        }
+    }
+
+    private void aiStepBody() {
         // ---- LocalPlayer.aiStep, up to super.aiStep() ----
         if (sprintTriggerTime > 0) sprintTriggerTime--;
         boolean wasShift = keyPresses.shift();
         boolean hadForward = hasForwardImpulse();
-        crouching = !getAbilities().flying && !isSwimming() && !isPassenger()
-            && canPlayerFitWithinBlocksAndEntitiesWhen(Pose.CROUCHING)
-            && (isShiftKeyDown() || (!isSleeping() && !canPlayerFitWithinBlocksAndEntitiesWhen(Pose.STANDING)));
+        if (FAST_PHYS && !getAbilities().flying && !isSwimming() && !isPassenger() && !isShiftKeyDown() && !isSleeping()) {
+            EntityDimensions cd = getDimensions(Pose.CROUCHING), sd = getDimensions(Pose.STANDING);
+            if (cd.width() == sd.width() && cd.height() <= sd.height()) {
+                // CROUCHING box is a strict vertical subset of STANDING box (same width, same world-border XZ test).
+                crouching = !canPlayerFitWithinBlocksAndEntitiesWhen(Pose.STANDING)
+                    && canPlayerFitWithinBlocksAndEntitiesWhen(Pose.CROUCHING);
+            } else {
+                crouching = canPlayerFitWithinBlocksAndEntitiesWhen(Pose.CROUCHING)
+                    && !canPlayerFitWithinBlocksAndEntitiesWhen(Pose.STANDING);
+            }
+        } else {
+            crouching = !getAbilities().flying && !isSwimming() && !isPassenger()
+                && canPlayerFitWithinBlocksAndEntitiesWhen(Pose.CROUCHING)
+                && (isShiftKeyDown() || (!isSleeping() && !canPlayerFitWithinBlocksAndEntitiesWhen(Pose.STANDING)));
+        }
         // KeyboardInput.tick()
         keyPresses = pendingKeys;
         moveVector = new Vec2(impulse(keyPresses.left(), keyPresses.right()), impulse(keyPresses.forward(), keyPresses.backward())).normalized();
@@ -84,10 +147,36 @@ public final class BotPlayer extends ServerPlayer {
         }
         if (!noPhysics) {   // (26.3 adds "&& !isPassenger()"; this body never rides anything, so it is the same)
             double w = getBbWidth() * 0.35;
-            moveTowardsClosestSpace(getX() - w, getZ() + w);
-            moveTowardsClosestSpace(getX() - w, getZ() - w);
-            moveTowardsClosestSpace(getX() + w, getZ() - w);
-            moveTowardsClosestSpace(getX() + w, getZ() + w);
+            if (FAST_PHYS) {
+                double px = getX(), pz = getZ();
+                double xLo = px - w, xHi = px + w, zLo = pz - w, zHi = pz + w;
+                int bxLo = Mth.floor(xLo), bxHi = Mth.floor(xHi);
+                int bzLo = Mth.floor(zLo), bzHi = Mth.floor(zHi);
+                int by = Mth.floor(getY());
+                int seenMask = 0, valMask = 0;
+                // Preserve exact vanilla order of all 4 corner checks (each suffocating corner may update deltaMovement).
+                for (int c = 0; c < 4; c++) {
+                    double cx = (c < 2) ? xLo : xHi;
+                    double cz = (c == 0 || c == 3) ? zHi : zLo;
+                    int bx = (c < 2) ? bxLo : bxHi;
+                    int bz = (c == 0 || c == 3) ? bzHi : bzLo;
+                    int bit = 1 << ((bx == bxHi ? 1 : 0) | (bz == bzHi ? 2 : 0));
+                    boolean suf;
+                    if ((seenMask & bit) != 0) {
+                        suf = (valMask & bit) != 0;
+                    } else {
+                        suf = suffocatesAtFast(bx, by, bz);
+                        seenMask |= bit;
+                        if (suf) valMask |= bit;
+                    }
+                    if (suf) pushOutOfBlock(cx, cz, bx, by, bz);
+                }
+            } else {
+                moveTowardsClosestSpace(getX() - w, getZ() + w);
+                moveTowardsClosestSpace(getX() - w, getZ() - w);
+                moveTowardsClosestSpace(getX() + w, getZ() - w);
+                moveTowardsClosestSpace(getX() + w, getZ() + w);
+            }
         }
         if (wasShift || isUsingItem() || keyPresses.backward()) sprintTriggerTime = 0;
         if (canStartSprinting()) {
@@ -104,6 +193,242 @@ public final class BotPlayer extends ServerPlayer {
         // (ServerGamePacketListenerImpl.handleMovePlayer -> doCheckFallDamage). Without this the harness never hurts the
         // bot, even with the fallDamage rule on (the client env).
         if (HARNESS_FALLS) doCheckFallDamage(getX() - x0, getY() - y0, getZ() - z0, onGround());
+    }
+
+    @Override
+    protected void updatePlayerPose() {
+        if (!FAST_PHYS || chunkCacheActive) { super.updatePlayerPose(); return; }
+        chunkCacheActive = true;
+        cachedChunkLevel = null;
+        cachedChunk = null;
+        cachedCx = Integer.MIN_VALUE;
+        try {
+            super.updatePlayerPose();
+        } finally {
+            chunkCacheActive = false;
+            cachedChunkLevel = null;
+            cachedChunk = null;
+        }
+    }
+
+    @Override
+    protected boolean canPlayerFitWithinBlocksAndEntitiesWhen(Pose pose) {
+        if (!FAST_PHYS) return super.canPlayerFitWithinBlocksAndEntitiesWhen(pose);
+        AABB box = getDimensions(pose).makeBoundingBox(position()).deflate(1.0E-7);
+        Level lvl = level();
+        boolean fast = !hasBlockCollisionFast(lvl, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, false)
+            && lvl.noEntityCollision(this, box)
+            && lvl.noBorderCollision(this, box);
+        if (FAST_PHYS_CHECK) {
+            boolean ref = super.canPlayerFitWithinBlocksAndEntitiesWhen(pose);
+            if (fast != ref) throw new IllegalStateException("MCBX_FASTPHYS fit mismatch pose=" + pose + " fast=" + fast + " ref=" + ref + " pos=" + position());
+        }
+        return fast;
+    }
+
+    @Override
+    protected void checkSupportingBlock(boolean onGround, Vec3 movement) {
+        if (!FAST_PHYS || ON_GROUND_NO_BLOCKS == null) { super.checkSupportingBlock(onGround, movement); return; }
+        if (onGround) {
+            AABB bb = getBoundingBox();
+            Level lvl = level();
+            Optional<BlockPos> found = findSupportingBlockFast(lvl, bb.minX, bb.minY - 1.0E-6, bb.minZ, bb.maxX, bb.minY, bb.maxZ);
+            boolean prevNoBlocks = (boolean) ON_GROUND_NO_BLOCKS.get(this);
+            if (found.isPresent() || prevNoBlocks) {
+                mainSupportingBlockPos = found;
+            } else if (movement != null) {
+                double dx = -movement.x, dz = -movement.z;
+                found = findSupportingBlockFast(lvl, bb.minX + dx, bb.minY - 1.0E-6, bb.minZ + dz, bb.maxX + dx, bb.minY, bb.maxZ + dz);
+                mainSupportingBlockPos = found;
+            }
+            ON_GROUND_NO_BLOCKS.set(this, found.isEmpty());
+        } else {
+            ON_GROUND_NO_BLOCKS.set(this, false);
+            if (mainSupportingBlockPos.isPresent()) mainSupportingBlockPos = Optional.empty();
+        }
+    }
+
+    private ChunkAccess chunkForCollision(Level lvl, int cx, int cz) {
+        if (chunkCacheActive && cachedChunkLevel == lvl && cachedCx == cx && cachedCz == cz) return cachedChunk;
+        ChunkAccess c = lvl.getChunk(cx, cz, ChunkStatus.FULL, false);
+        if (chunkCacheActive) {
+            cachedChunkLevel = lvl;
+            cachedCx = cx;
+            cachedCz = cz;
+            cachedChunk = c;
+        }
+        return c;
+    }
+
+    private void pushOutOfBlock(double x, double z, int bx, int by, int bz) {
+        double fx = x - bx, fz = z - bz;
+        Direction best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Direction d : HORIZ) {
+            double a = d.getAxis().choose(fx, 0.0, fz);
+            double dist = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1.0 - a : a;
+            if (dist < bestD && !suffocatesAtFast(bx + d.getStepX(), by + d.getStepY(), bz + d.getStepZ())) { bestD = dist; best = d; }
+        }
+        if (best != null) {
+            Vec3 v = getDeltaMovement();
+            if (best.getAxis() == Direction.Axis.X) setDeltaMovement(0.1 * best.getStepX(), v.y, v.z);
+            else setDeltaMovement(v.x, v.y, 0.1 * best.getStepZ());
+        }
+    }
+
+    private boolean suffocatesAtFast(int bx, int by, int bz) {
+        AABB bb = getBoundingBox();
+        double minX = bx + 1.0E-7, minY = bb.minY + 1.0E-7, minZ = bz + 1.0E-7;
+        double maxX = (bx + 1.0) - 1.0E-7, maxY = bb.maxY - 1.0E-7, maxZ = (bz + 1.0) - 1.0E-7;
+        boolean fast = hasBlockCollisionFast(level(), minX, minY, minZ, maxX, maxY, maxZ, true);
+        if (FAST_PHYS_CHECK) {
+            boolean ref = suffocatesAt(new BlockPos(bx, by, bz));
+            if (fast != ref) throw new IllegalStateException("MCBX_FASTPHYS suf mismatch pos=" + bx + "," + by + "," + bz + " fast=" + fast + " ref=" + ref);
+        }
+        return fast;
+    }
+
+    private boolean hasBlockCollisionFast(Level lvl, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, boolean onlySuffocating) {
+        int x0 = Mth.floor(minX - 1.0E-7) - 1, x1 = Mth.floor(maxX + 1.0E-7) + 1;
+        int y0 = Mth.floor(minY - 1.0E-7) - 1, y1 = Mth.floor(maxY + 1.0E-7) + 1;
+        int z0 = Mth.floor(minZ - 1.0E-7) - 1, z1 = Mth.floor(maxZ + 1.0E-7) + 1;
+        if (x1 < x0 + 2 || y1 < y0 + 2 || z1 < z0 + 2) {
+            AABB box = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+            return onlySuffocating ? lvl.collidesWithSuffocatingBlock(this, box) : !lvl.noBlockCollision(this, box);
+        }
+        int ys = Math.max(y0, lvl.getMinY()), ye = Math.min(y1, lvl.getMaxY());
+        if (ys > ye) return false;
+        int cx0 = x0 >> 4, cx1 = x1 >> 4, cz0 = z0 >> 4, cz1 = z1 >> 4;
+        int sy0 = ys >> 4, sy1 = ye >> 4;
+        BlockPos.MutableBlockPos mp = this.fastPos;
+        CollisionContext ctx = null;
+        VoxelShape entityShape = null;
+        for (int cx = cx0; cx <= cx1; cx++) {
+            int bxStart = Math.max(x0, cx << 4), bxEnd = Math.min(x1, (cx << 4) + 15);
+            for (int cz = cz0; cz <= cz1; cz++) {
+                ChunkAccess chunk = chunkForCollision(lvl, cx, cz);
+                if (chunk == null) continue;
+                LevelChunkSection[] sections = chunk.getSections();
+                int bzStart = Math.max(z0, cz << 4), bzEnd = Math.min(z1, (cz << 4) + 15);
+                for (int sy = sy0; sy <= sy1; sy++) {
+                    int si = chunk.getSectionIndexFromSectionY(sy);
+                    if (si < 0 || si >= sections.length) continue;
+                    LevelChunkSection sec = sections[si];
+                    if (sec == null || sec.hasOnlyAir()) continue;
+                    PalettedContainer<BlockState> states = sec.getStates();
+                    int byStart = Math.max(ys, sy << 4), byEnd = Math.min(ye, (sy << 4) + 15);
+                    for (int y = byStart; y <= byEnd; y++) {
+                        int ey = (y == y0 || y == y1) ? 1 : 0;
+                        int ly = y & 15;
+                        for (int z = bzStart; z <= bzEnd; z++) {
+                            int ez = ey + ((z == z0 || z == z1) ? 1 : 0);
+                            int lz = z & 15;
+                            for (int x = bxStart; x <= bxEnd; x++) {
+                                int edges = ez + ((x == x0 || x == x1) ? 1 : 0);
+                                if (edges == 3) continue;
+                                BlockState st = states.get(x & 15, ly, lz);
+                                if (st.isAir()) continue;
+                                if (edges == 1 && !st.hasLargeCollisionShape()) continue;
+                                if (edges == 2 && !st.is(Blocks.MOVING_PISTON)) continue;
+                                mp.set(x, y, z);
+                                if (onlySuffocating && !st.isSuffocating(chunk, mp)) continue;
+                                if (ctx == null) ctx = CollisionContext.of(this);
+                                VoxelShape shape = ctx.getCollisionShape(st, lvl, mp);
+                                if (shape == Shapes.empty()) continue;
+                                if (shape == Shapes.block()) {
+                                    if (maxX > x && minX < x + 1.0 && maxY > y && minY < y + 1.0 && maxZ > z && minZ < z + 1.0) return true;
+                                    continue;
+                                }
+                                if (shape.isEmpty()) continue;
+                                if (entityShape == null) entityShape = Shapes.create(minX, minY, minZ, maxX, maxY, maxZ);
+                                if (Shapes.joinIsNotEmpty(shape.move(x, y, z), entityShape, BooleanOp.AND)) return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private Optional<BlockPos> findSupportingBlockFast(Level lvl, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        int x0 = Mth.floor(minX - 1.0E-7) - 1, x1 = Mth.floor(maxX + 1.0E-7) + 1;
+        int y0 = Mth.floor(minY - 1.0E-7) - 1, y1 = Mth.floor(maxY + 1.0E-7) + 1;
+        int z0 = Mth.floor(minZ - 1.0E-7) - 1, z1 = Mth.floor(maxZ + 1.0E-7) + 1;
+        if (x1 < x0 + 2 || y1 < y0 + 2 || z1 < z0 + 2) {
+            return lvl.findSupportingBlock(this, new AABB(minX, minY, minZ, maxX, maxY, maxZ));
+        }
+        int ys = Math.max(y0, lvl.getMinY()), ye = Math.min(y1, lvl.getMaxY());
+        if (ys > ye) return Optional.empty();
+        int cx0 = x0 >> 4, cx1 = x1 >> 4, cz0 = z0 >> 4, cz1 = z1 >> 4;
+        int sy0 = ys >> 4, sy1 = ye >> 4;
+        BlockPos.MutableBlockPos mp = this.fastPos;
+        CollisionContext ctx = null;
+        VoxelShape entityShape = null;
+        Vec3 myPos = position();
+        boolean hasBest = false;
+        int bestX = 0, bestY = 0, bestZ = 0;
+        double bestDist = Double.MAX_VALUE;
+        for (int cx = cx0; cx <= cx1; cx++) {
+            int bxStart = Math.max(x0, cx << 4), bxEnd = Math.min(x1, (cx << 4) + 15);
+            for (int cz = cz0; cz <= cz1; cz++) {
+                ChunkAccess chunk = chunkForCollision(lvl, cx, cz);
+                if (chunk == null) continue;
+                LevelChunkSection[] sections = chunk.getSections();
+                int bzStart = Math.max(z0, cz << 4), bzEnd = Math.min(z1, (cz << 4) + 15);
+                for (int sy = sy0; sy <= sy1; sy++) {
+                    int si = chunk.getSectionIndexFromSectionY(sy);
+                    if (si < 0 || si >= sections.length) continue;
+                    LevelChunkSection sec = sections[si];
+                    if (sec == null || sec.hasOnlyAir()) continue;
+                    PalettedContainer<BlockState> states = sec.getStates();
+                    int byStart = Math.max(ys, sy << 4), byEnd = Math.min(ye, (sy << 4) + 15);
+                    for (int y = byStart; y <= byEnd; y++) {
+                        int ey = (y == y0 || y == y1) ? 1 : 0;
+                        int ly = y & 15;
+                        for (int z = bzStart; z <= bzEnd; z++) {
+                            int ez = ey + ((z == z0 || z == z1) ? 1 : 0);
+                            int lz = z & 15;
+                            for (int x = bxStart; x <= bxEnd; x++) {
+                                int edges = ez + ((x == x0 || x == x1) ? 1 : 0);
+                                if (edges == 3) continue;
+                                BlockState st = states.get(x & 15, ly, lz);
+                                if (st.isAir()) continue;
+                                if (edges == 1 && !st.hasLargeCollisionShape()) continue;
+                                if (edges == 2 && !st.is(Blocks.MOVING_PISTON)) continue;
+                                mp.set(x, y, z);
+                                if (ctx == null) ctx = CollisionContext.of(this);
+                                VoxelShape shape = ctx.getCollisionShape(st, lvl, mp);
+                                if (shape == Shapes.empty()) continue;
+                                if (shape == Shapes.block()) {
+                                    if (!(maxX > x && minX < x + 1.0 && maxY > y && minY < y + 1.0 && maxZ > z && minZ < z + 1.0)) continue;
+                                } else {
+                                    if (shape.isEmpty()) continue;
+                                    if (entityShape == null) entityShape = Shapes.create(minX, minY, minZ, maxX, maxY, maxZ);
+                                    if (!Shapes.joinIsNotEmpty(shape.move(x, y, z), entityShape, BooleanOp.AND)) continue;
+                                }
+                                double d = mp.distToCenterSqr(myPos);
+                                if (d < bestDist || (d == bestDist && (!hasBest || (bestY != y ? bestY < y : bestZ != z ? bestZ < z : bestX < x)))) {
+                                    bestDist = d;
+                                    hasBest = true;
+                                    bestX = x; bestY = y; bestZ = z;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Optional<BlockPos> cur = mainSupportingBlockPos;
+        Optional<BlockPos> res;
+        if (!hasBest) res = Optional.empty();
+        else if (cur.isPresent() && cur.get().getX() == bestX && cur.get().getY() == bestY && cur.get().getZ() == bestZ) res = cur;
+        else res = Optional.of(new BlockPos(bestX, bestY, bestZ));
+        if (FAST_PHYS_CHECK) {
+            Optional<BlockPos> ref = lvl.findSupportingBlock(this, new AABB(minX, minY, minZ, maxX, maxY, maxZ));
+            if (!res.equals(ref)) throw new IllegalStateException("MCBX_FASTPHYS support mismatch fast=" + res + " ref=" + ref + " pos=" + myPos);
+        }
+        return res;
     }
 
     static final boolean HARNESS_FALLS = System.getenv("MCB_HARNESS_FALLS") != null;
