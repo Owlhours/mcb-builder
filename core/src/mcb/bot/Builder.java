@@ -40,7 +40,9 @@ public final class Builder extends Supplies {
      *  (once per such stretch). */
     /** (scaffold experiment) counters for the run's row. */
     long downAtBuilt = -1, upAtBuilt = -1;
-    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",climbSweeps:" + climbSweeps + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + "boxPacks:" + boxPacks + ",boxUnpacks:" + boxUnpacks + ",boxFails:" + boxFails + ",boxLost:" + boxLost + ",boxTicks:" + boxTicks + ",boxPackTicks:" + boxPackTicks + ",boxNoSpot:" + boxNoSpot + ",boxNoOpen:" + boxNoOpen + ",boxRetry:" + boxBreakRetries + ",boxWalkPick:" + boxWalkPicks + ",boxSearchPick:" + boxSearchPicks + ",boxTool:" + boxToolBreaks + ",boxDefer:" + boxDeferred + ",boxRoom:" + boxRoomMoves + ",boxStand:" + boxStandMoves + ",boxAtDepot:" + boxAtDepot + ",boxRefused:" + boxUnpackRefused + ",boxFlush:" + boxFlushes + "/" + boxFlushedStacks + "," + hugeCounters(); }
+    @Override String scafExtra() { return "egTicks:" + (downAtBuilt < 0 ? -1 : ticks - buildTicks) + ",egDown:" + (downAtBuilt < 0 ? -1 : downTicks - downAtBuilt) + ",egUp:" + (upAtBuilt < 0 ? -1 : upTicks - upAtBuilt) + ",builtScaf:" + builtScaffold + ",pillarMoves:" + nPillarMoves + ",bridgeMoves:" + nBridgeMoves + ",ufPieces:" + ufPieces + ",ufTicks:" + ufTicks + ",fastUndos:" + fastUndos + "," + "fastTower:" + fastTowerPieces + ",climbGaps:" + climbGaps + ",wings:" + nWings + ",stilts:" + nStilts + ",stiltFails:" + stiltFails + ",climbSweeps:" + climbSweeps + ",safeUndos:" + safeUndos + ",safeUndoFails:" + safeUndoFails + ",noStrandKept:" + noStrandKept + ",climbSwept:" + climbSwept + ",ropeStays:" + ropeStays + ",ropeStayLow:" + ropeStayLow + ",ropeStayNoBack:" + ropeStayNoBack + ",ropeStayNewCol:" + ropeStayNewCol + ",ropeOrphaned:" + ropeOrphaned + ",stSelf:" + nSelf + ",stNat:" + nNatural + ",stLean:" + nLean + ",stCol:" + nPillarStance + ",towerBlocks:" + nTowerBlocks + ",digMoves:" + nDigMoves + ",mv:" + mvStats() + ",restockGuards:" + restockGuards + ",hangGuards:" + hangGuards + ",topBad:" + topBad + ",colSt:" + colStances + ",colPc:" + colPieces + ",colAlt:" + colAlt[0] + "/" + colAlt[1] + "/" + colAlt[2] + "/" + colAlt[3] + ",routeUp:" + routeK[0] + "/" + routeKT[0] + "/" + routeKP[0] + ",routeValley:" + routeK[1] + "/" + routeKT[1] + "/" + routeKP[1] + ",routeDownUp:" + routeK[2] + "/" + routeKT[2] + "/" + routeKP[2] + ",colAltPc:" + colAltPieces[0] + "/" + colAltPieces[1] + "/" + colAltPieces[2] + "/" + colAltPieces[3] + "," + "boxPacks:" + boxPacks + ",boxUnpacks:" + boxUnpacks + ",boxFails:" + boxFails + ",boxLost:" + boxLost + ",boxTicks:" + boxTicks + ",boxPackTicks:" + boxPackTicks + ",boxNoSpot:" + boxNoSpot + ",boxNoOpen:" + boxNoOpen + ",boxRetry:" + boxBreakRetries + ",boxWalkPick:" + boxWalkPicks + ",boxSearchPick:" + boxSearchPicks + ",boxTool:" + boxToolBreaks + ",boxDefer:" + boxDeferred + ",boxRoom:" + boxRoomMoves + ",boxStand:" + boxStandMoves + ",boxAtDepot:" + boxAtDepot + ",boxRefused:" + boxUnpackRefused + ",boxFlush:" + boxFlushes + "/" + boxFlushedStacks + "," + hugeCounters() + reachCounters(); }
+    /** (reach experiment) counters of the reach switches for the run's row. */
+    String reachCounters() { return ",sweepBacks:" + sweepBacks + ",lowCols:" + lowCols + ",freeLooks:" + freeLookClicks + ",freeLookKinds:" + freeLookKinds.toString().replace(", ", "/"); }
 
     void askLow() {
         if (shortage == null || lowAsked) return;
@@ -349,6 +351,20 @@ public final class Builder extends Supplies {
             downAtBuilt = downTicks; upAtBuilt = upTicks;
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "end game");
             endGame();
+            // FREE_LOOK=5: the pistons no real look gave. Everything else stands and the clean-up is through: the put-off
+            // pass once more with free look allowed for them, again for what rests on them, then the clean-up again
+            if (FREE_LOOK == 5 && !timeShort() && requeuePistons() > 0) {
+                if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "free-look pistons");
+                flPistons = true;
+                unreachable.clear();
+                badStand.clear();
+                long had = cellsPlaced;
+                deferredPass(false);
+                undoRope();
+                reconcile();
+                if (cellsPlaced > had) { deferredPass(false); undoRope(); reconcile(); }
+                endGame();
+            }
             // (multibot round 2, -Dhelp=true) through with its own clean-up: take over part of a partner's standing
             // scaffolding (whole columns of it, away from where the partner is) and clean that up too, again and again
             if (helpClean != null) for (int h = 0; h < 40 && !timeShort() && helpClean.getAsBoolean(); h++) {
@@ -380,6 +396,20 @@ public final class Builder extends Supplies {
             if (tailSplit != null && tailSplit.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; splitRepairs++; }
             if (soloRepair == null || soloRepair.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; soloRepairTicks += ticks - r0; }
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "finish");
+            if (REACH_DIAG) {
+                java.util.TreeMap<String, Integer> cls = new java.util.TreeMap<>();
+                for (int cell : deferred) if (needs(cell)) {
+                    int t = g.tgt[cell];
+                    Spec sp = spec(t);
+                    if (!sp.placeable || g.cur[cell] != 0) continue;
+                    String r = reachDiag(g.xOf(cell), g.yOf(cell), g.zOf(cell), sp);
+                    String k = r.replaceAll("@.*", "").replaceAll("[0-9]$", "");
+                    cls.merge(k, 1, Integer::sum);
+                    cls.merge(k + " " + StateInfo.blockName[t], 1, Integer::sum);
+                    System.out.println("REACHDIAG " + rel(g.xOf(cell), g.yOf(cell), g.zOf(cell)) + " " + StateInfo.name(t) + " " + r + " table=" + (sp.table != null));
+                }
+                System.out.println("REACHDIAGSUM " + cls);
+            }
             for (int cell : deferred) if (needs(cell)) skip(cell, "no way to place");
             if (verbose && !scaffold.isEmpty()) {
                 // what is the bot's situation, with scaffolding still standing?
@@ -497,7 +527,7 @@ public final class Builder extends Supplies {
                         // that may rest on a second helper (placeHelper). By the time the passes after the main one
                         // get to it, an upright log that hangs in the air is walled in by its leaves, and every log
                         // of the trunk above it has waited in vain for the face of the one below. (Not in machines.)
-                        if (!hasPistons()) {
+                        if (!hasPistons() || (HELP_EARLY & 1) != 0) {
                             int r;
                             helperChainNow = true;
                             try { r = doCell(cell); } finally { helperChainNow = false; }
@@ -1056,6 +1086,23 @@ public final class Builder extends Supplies {
     final java.util.HashMap<Integer, Long> failedAs = new java.util.HashMap<>();
     /** set when the repair pass begins (the build fails by the bot's own picture) */
     boolean inRepair;
+    /** FREE_LOOK=5: the end game is over; a piston may now be placed with a free look (Builder.attempt). */
+    boolean flPistons;
+    /** FREE_LOOK=5: the pistons still missing are taken up again as put-off cells, whatever they failed with before
+     *  (as the repair pass takes up a failing section); how many. */
+    int requeuePistons() {
+        int n = 0;
+        for (int i = 0; i < g.tgt.length; i++) {
+            int st = g.tgt[i];
+            if (st == 0 || !StateInfo.pistonBase[st] || matches(g.cur[i], st)) continue;
+            if (skipped.get(i)) { skipped.clear(i); skippedCells--; }
+            if (!needs(i)) continue;
+            tries.remove(i); blocked.remove(i); failedAs.remove(i); noFaceAs.remove(i);
+            deferred.add(i);
+            n++;
+        }
+        return n;
+    }
 
     /** The rules in force, the blocks within two cells (scaffolding counted as nothing) and whether the block is in the inventory. */
     long failSig(int i, boolean traps) {
@@ -2408,6 +2455,16 @@ public final class Builder extends Supplies {
                             debugClick = false;
                         }
                     }
+                }
+                // FREE_LOOK: no stance gives the click with a real look, and the look decides this part's state: once more
+                // with any look allowed for a click on a face in reach
+                if (FREE_LOOK != 0 && (FREE_LOOK != 3 || mainDone) && (FREE_LOOK != 4 || mainDone || !StateInfo.pistonBase[sp.first]) && (FREE_LOOK != 5 || flPistons || inRepair || !StateInfo.pistonBase[sp.first]) && !freeLook && !sealRefused && dbgClick + dbgPillarClick == 0 && lookDecides(sp) >= (FREE_LOOK == 2 ? 1 : 2)) {
+                    freeLook = true;
+                    int r;
+                    try { r = attempt(x, y, z, t, sp, mayEscape); } finally { freeLook = false; }
+                    if (r == PLACED) return PLACED;
+                    deferWhy = "no face to click from anywhere";
+                    return DEFER;
                 }
                 deferWhy = sealRefused ? "would shut the bot in" : dbgClick + dbgPillarClick == 0 ? "no face to click from anywhere" : "no way to a spot";
                 return DEFER;

@@ -8,6 +8,8 @@ import java.util.Map;
  * Behaviours that proved themselves are permanent code, not switches (switches clean-up, 2026-12-08).
  * default3 (2026-12-08) adds survival3's recommended survival set (round 2's best set + survival3's switches), on by
  * default in a survival world only ({@link #SURVIVAL_ONLY}, {@link #survivalWorld()}).
+ * reach (2026-12-08) adds HOPPERFLOOR (kept although switches had removed it as dead), SWEEPBACK, SEALGROUND and
+ * FREELOOK=5, everywhere; AIMX, LOWCOL and HELPEARLY stay off.
  */
 public final class Sw {
     private Sw() { }
@@ -31,6 +33,14 @@ public final class Sw {
         // mod by the owner's decision (12-06; still needs a live check).
         Map.entry("MCB_EAT", "1"), Map.entry("MCB_TOOLS", "1"), Map.entry("MCB_HUTNIGHT", "1"),
         Map.entry("MCB_RECOVER", "1"), Map.entry("MCB_RECOVER_WAIT", "1"),
+        // reach experiment 2026-12-08 (reach REPORT.md): a hopper is a floor (a bot on a field of hoppers was stranded for
+        // the rest of the run), a cell a sweep started but did not finish stays its column's next cell, the "would this
+        // shut me in?" check is asked after landing, and a free-look click (the owner, 12-07: allowed on 9b9t; on a
+        // server that checks the look against the clicked block set MCB_FREELOOK=off) where no stance gives a dropper /
+        // dispenser / observer / piston its facing with a real look - =5: a piston only after the end game.
+        // MCB_AIMX stays off (it cost a dev130 build in the capped depot), MCB_LOWCOL and MCB_HELPEARLY stay off.
+        Map.entry("MCB_HOPPERFLOOR", "1"), Map.entry("MCB_SWEEPBACK", "1"), Map.entry("MCB_SEALGROUND", "1"),
+        Map.entry("MCB_FREELOOK", "5"),
         // default3 2026-12-08 (owner: "Make it default now"): survival3's recommended survival set (survival3 REPORT.md:
         // 98 survival runs 71 pass / 40 deaths with round 2's set -> 80 / 0). Round 2's best set (survival2, no SLEEP: 9b9t
         // has none):

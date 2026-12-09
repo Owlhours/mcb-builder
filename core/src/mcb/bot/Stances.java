@@ -26,6 +26,10 @@ abstract class Stances extends Placing {
     private final int[][] floating = new int[24][];
     private int nFloating;
 
+    /** LOW_COL (reach experiment, MCB_LOWCOL): see planStance, step 3. */
+    static final boolean LOW_COL = Sw.env("MCB_LOWCOL") != null;
+    public long lowCols;
+
     Stance planStance(int x, int y, int z, Spec sp, boolean breaking) {
         plans++;
         nFloating = 0;
@@ -109,13 +113,23 @@ abstract class Stances extends Placing {
                 if (best != null) { nLean++; return best; }
             }
             // 3. a temporary column near the cell: scaffolding to climb if possible, else a pillar of loose blocks
+            // LOW_COL (pass 1, only when pass 0 found no column): for a block that takes its state from the click, also
+            // columns further out (the whole ring) and lower (the bot's feet down to six below the cell), and one
+            // right under the cell - from there the steep looks up are had that a dropper facing down, an observer
+            // or a piston facing up need
+            boolean lowCol = LOW_COL && !breaking && sp != null && sp.table != null;
+            for (int pass = 0; pass < (lowCol ? 2 : 1); pass++)
             for (int[] o : RING) {
-                if (o[0] == 0 && o[1] == 0) continue;
-                if (o[0] * o[0] + o[1] * o[1] > 8) break;
+                boolean under = o[0] == 0 && o[1] == 0;
+                if (under && pass == 0) continue;
+                int r2 = o[0] * o[0] + o[1] * o[1];
+                if (pass == 0 && r2 > 8) break;
                 int qx = x + o[0], qz = z + o[1];
                 if (!g.in(qx, y, qz)) continue;
                 boolean adjacent = Math.abs(o[0]) + Math.abs(o[1]) == 1;
-                for (int top = adjacent ? y : y - 1; top >= y - 2; top--) {  // top = y of the highest block of the column
+                for (int top = pass == 1 ? (under ? y - 3 : r2 > 8 ? y : adjacent ? y : y - 1) : adjacent ? y : y - 1; top >= (pass == 1 ? y - 7 : y - 2); top--) {  // top = y of the highest block of the column
+                    if (pass == 1 && r2 <= 8 && !under && top >= y - 2) continue;   // (had in pass 0)
+                    if (!g.in(qx, top, qz)) continue;
                     if (!g.passable(qx, top + 1, qz) || !g.passable(qx, top + 2, qz)) continue;
                     if (badStand.contains(g.idx(qx, top + 1, qz))) continue;
                     for (int variant = haveTower ? 0 : 1; variant < 2; variant++) {
@@ -160,8 +174,10 @@ abstract class Stances extends Placing {
                         s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base;
                         if (!breaking) noteColumn(qx, top, qz, top - base);
                         nPillarStance++;
+                        if (pass == 1) lowCols++;
                         return s;
                     }
+                    if (pass == 1) continue;
                     floating[nFloating % floating.length] = new int[] {qx, top, qz};
                     nFloating++;
                 }
@@ -195,6 +211,57 @@ abstract class Stances extends Placing {
             reach = 4.5;
         }
         return null;
+    }
+
+    /** REACH_DIAG (reach experiment, MCB_REACHDIAG; measuring only, at the end of the run): for a cell that was never
+     *  placed, is there - by the bot's own click rules, with the world as it stands - an eye position that gives the
+     *  click? Classes, first that holds: nat (a spot one can stand on now), natx (the same with the AIMX aim points),
+     *  col / colx (a spot with room for the body where a temporary block could go under the feet), hnat / hcol (the
+     *  same with a temporary block lent as a face in an empty neighbour cell), none. Routes are not looked at. */
+    static final boolean REACH_DIAG = System.getenv("MCB_REACHDIAG") != null;
+    String reachDiag(int x, int y, int z, Spec sp) {
+        boolean wasX = aimX;
+        double wasReach = reach;
+        reach = PLAN_REACH;
+        try {
+            String r = diagEyes(x, y, z, sp, "");
+            if (r != null) return r;
+            for (int d = 0; d < 6; d++) {
+                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+                if (!g.in(nx, ny, nz) || ny < g.oy || g.get(nx, ny, nz) != 0) continue;
+                int hi = g.idx(nx, ny, nz);
+                g.cur[hi] = (char) scaffoldState;
+                try { r = diagEyes(x, y, z, sp, "h"); } finally { g.cur[hi] = 0; }
+                if (r != null) return r + d;
+            }
+            return "none";
+        } finally { aimX = wasX; reach = wasReach; }
+    }
+    private String diagEyes(int x, int y, int z, Spec sp, String pre) {
+        String best = null;
+        for (int pass = 0; pass < 2 && best == null; pass++) {
+            aimX = pass == 1;
+            String sfx = pass == 1 ? "x" : "";
+            for (int dy = 3; dy >= -6; dy--) for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
+                int sx = x + dx, sy = y + dy, sz = z + dz;
+                if (!g.in(sx, sy, sz) || (dx == 0 && dz == 0 && (dy == 0 || dy == -1))) continue;
+                int h = g.stand16(sx, sy, sz);
+                boolean nat = h >= 0;
+                if (!nat) {
+                    // room for the body, and under the feet an empty cell a temporary block could go into
+                    if (!g.passable(sx, sy, sz) || !g.passable(sx, sy + 1, sz) || !g.in(sx, sy - 1, sz) || g.get(sx, sy - 1, sz) != 0) continue;
+                    if (sx == x && sz == z && sy - 1 == y) continue;
+                    h = 0;
+                }
+                if (!nat && best != null) continue;
+                double ex = sx + 0.5, ez = sz + 0.5, ey = sy + h / 16.0 + 1.62;
+                boolean ok = findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click) || findClick(x, y, z, sp.first, sp.table, ex, ey - 0.35, ez, true, 0x3f, click);
+                if (!ok) continue;
+                if (nat) return pre + "nat" + sfx + "@" + dx + "," + dy + "," + dz;
+                best = pre + "col" + sfx + "@" + dx + "," + dy + "," + dz;
+            }
+        }
+        return best;
     }
 
     /** (bridging experiment, instrument) a column stance was chosen: its height, and the nearest place along the 4

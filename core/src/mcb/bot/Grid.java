@@ -84,9 +84,19 @@ public final class Grid {
     public boolean inBox(int x, int y, int z) { return x >= ox && x < ox + sx && y >= oy && y < oy + sy && z >= oz && z < oz + sz; }
 
     // ------------------------------------------------------------------ standing
+    /** MCB_HOPPERFLOOR (reach 12-08, on by default; switches had removed it as an untaken candidate, the merge keeps it):
+     *  a hopper counts as a full block to stand on. Its top is a rim at 16 around a bowl at 11, and a player walks across a
+     *  floor of hoppers like across any other - but as an uneven top it was nowhere to stand, and a bot that came down on
+     *  one (it took away the chest it stood on) had no move left. */
+    static final boolean HOPPER_FLOOR = Sw.env("MCB_HOPPERFLOOR") != null;
+    /** MCB_HOPPERFLOOR=2 (reach experiment): as above, and a bot that has sunk into a hopper's bowl (feet 11/16 up
+     *  inside the hopper's own cell: it does when it stops in the middle of the block) counts as standing in the cell
+     *  above, on the rim - else it stands in a cell that is "solid" and has no move again. See Body.cy. */
+    static final boolean HOPPER_BOWL = "2".equals(Sw.env("MCB_HOPPERFLOOR"));
     private static byte[] standCol, standAny;
     private static void standTops() {
         byte[] c = StateInfo.colTop.clone(), a = StateInfo.anyTop.clone();
+        if (HOPPER_FLOOR) for (int i = 0; i < c.length; i++) if (StateInfo.hopper[i]) { c[i] = 16; a[i] = 16; }
         standAny = a; standCol = c;
     }
     /** The top of a state's collision shape over its whole column / its highest point, in sixteenths, as the bot's

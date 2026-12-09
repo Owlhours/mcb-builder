@@ -39,6 +39,42 @@ abstract class Placing extends Moves {
      * Puts a scaffold block into an empty neighbouring cell of (x,y,z) whose face would let the wanted block be
      * placed. Returns that cell's index, or -1. Blocks that must rest on something real are not given a helper.
      */
+    /** HELP_EARLY (reach experiment, MCB_HELPEARLY=<mask>): bit 1 = in a build with pistons too, a cell with nothing to
+     *  click on gets its chained helper (a helper resting on a second one) when the main pass has nothing else left
+     *  to do, not only once everything else stands. (Temporary blocks never go into a cell a piston pushes into:
+     *  scaffoldOk.) */
+    static final int HELP_EARLY = Sw.env("MCB_HELPEARLY") == null ? 0 : Integer.parseInt(Sw.env("MCB_HELPEARLY"));
+    /** FREE_LOOK (MCB_FREELOOK=1: parts whose state the look's pitch decides - dropper, dispenser, observer, piston ...;
+     *  =2: any state the look decides, stairs and furnaces too; =3: as 1 but only as a last resort, once the main pass is
+     *  over, so every real look gets its chance first and the part keeps its place in the order; =4: as 1 but only
+     *  pistons wait for the end of the main pass; =5: as 1 but a piston waits for the end of the end game (one more put-off pass
+     *  then, if a piston is still missing) - a piston placed while the sand it pushes is still to come sets the machine running). See Body.freeLook and
+     *  Builder.attempt. */
+    static final int FREE_LOOK = Sw.env("MCB_FREELOOK") == null ? 0 : "2".equals(Sw.env("MCB_FREELOOK")) ? 2 : "3".equals(Sw.env("MCB_FREELOOK")) ? 3 : "4".equals(Sw.env("MCB_FREELOOK")) ? 4 : "5".equals(Sw.env("MCB_FREELOOK")) ? 5 : 1;
+    static final boolean FREE_LOOK_LOG = System.getenv("MCB_FREELOOK_LOG") != null;
+    public final java.util.TreeMap<String, Integer> freeLookKinds = new java.util.TreeMap<>();
+    private final java.util.HashMap<Integer, Integer> lookDec = new java.util.HashMap<>();
+    /** 0 = the click's face alone decides the state; 1 = the look's direction does; 2 = its pitch does (a part that can
+     *  face up or down by the look). */
+    int lookDecides(Spec sp) {
+        if (sp.table == null) return 0;
+        Integer known = lookDec.get(sp.first);
+        if (known != null) return known;
+        int want = StateInfo.loose[sp.first], dec = 0;
+        for (int f = 0; f < 6 && dec < 2; f++) for (int q = 0; q < 4 && dec < 2; q++) for (int sn = 0; sn < 2 && dec < 2; sn++) {
+            int yes = 0, no = 0;
+            for (int yc = 0; yc < Oracle.NYAW && dec < 2; yc++) {
+                int py = 0, pn = 0;
+                for (int pc = 0; pc < Oracle.NPITCH; pc++) { int e = sp.table[Oracle.index(f, q, yc, pc, sn == 1)]; if (e != 0 && StateInfo.loose[e] == want) py++; else pn++; }
+                yes += py; no += pn;
+                if (py > 0 && pn > 0) dec = 2;
+            }
+            if (dec < 2 && yes > 0 && no > 0) dec = 1;
+        }
+        lookDec.put(sp.first, dec);
+        return dec;
+    }
+
     int placeHelper(int x, int y, int z, Spec sp) {
         if (!haveScaffold || count(scaffoldItem) == 0 || !oracle.floats(sp.first)) return -1;
         Spec ss = spec(scaffoldState);
@@ -68,7 +104,7 @@ abstract class Placing extends Moves {
         // (Only once everything else stands: before that, most such cells get a neighbour in time, and trying this
         // for each of them changed the course of three builds in four.)
         helperDir = -1;
-        if (direct || !(mainDone || helperChainNow) || count(scaffoldItem) < 2 || (!mainDone && hasPistons())) return -1;   // (in machines only once everything else stands: before that a block too many sets them off)
+        if (direct || !(mainDone || helperChainNow) || count(scaffoldItem) < 2 || (!mainDone && hasPistons() && (HELP_EARLY & 1) == 0)) return -1;   // (in machines only once everything else stands: before that a block too many sets them off)
         // Nothing beside the cell that a helper could be put against (a log that must stand upright, out on a
         // branch with nothing under or over it): a second helper, one step further, to carry the first.
         int tries = 0;
@@ -167,7 +203,15 @@ abstract class Placing extends Moves {
         return pred != 0 && StateInfo.loose[pred] == StateInfo.loose[want] && gateOk(pred, want, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
     }
 
+    /** SEAL_GROUND (reach experiment, MCB_SEALGROUND): placeFromHere asks sealsIn only once the bot stands. b2fd8aad: the
+     *  bot, on a floor of trapdoors, placed a redstone torch that opened them; for the two ticks of its fall the next
+     *  block of the sweep - the head room of its only jump out - passed the check unasked, and the bot spent the rest of
+     *  the run in a 7-cell corridor (12,374 cells missing). */
+    static final boolean SEAL_GROUND = Sw.env("MCB_SEALGROUND") != null;
     boolean placeFromHere(int x, int y, int z, int t, Spec sp) {
+        // SEAL_GROUND: sealsIn answers "no" for a bot off the ground (it cannot say where the bot will stand) - and the
+        // block then went in two ticks later, once the bot had landed. The bot lands first.
+        if (SEAL_GROUND && !c.onGround()) settle();
         if (sealsIn(x, y, z, sp.first)) { sealRefused = true; if (watched(x, y, z)) log("WATCH placeFromHere: would shut the bot in"); return false; }
         if (rescueTowers(x, y, z, sp.first)) { if (watched(x, y, z)) log("WATCH placeFromHere: columns rescued first"); return false; }
         if (watched(x, y, z)) log("WATCH placeFromHere from " + rel(cx(), cy(), cz()) + " sneaking=" + c.sneaking() + " leaning=" + leaning);
@@ -212,6 +256,7 @@ abstract class Placing extends Moves {
             }
             if (sp.chest && StateInfo.canon[pred] != StateInfo.canon[chestWant(x, y, z, t)]) continue;
             c.look(click.yaw, click.pitch);
+            boolean freeClick = click.free;
             if (force && ANYFACE && !click.air) anyfaceClicks++;
             if (force) { c.forceHit(hit); if (ANYFACE && !click.air) { } else if (click.air) { if (isTempState(sp.first)) Cheat.airScaf++; else Cheat.airTarget++; } else Cheat.sightClicks++; }
             c.clickUse();
@@ -220,6 +265,12 @@ abstract class Placing extends Moves {
             int now = g.get(x, y, z);
             if (now == 0 || (FLOOD_SEAL && StateInfo.water[now])) { failedClicks++; continue; }
             placed++;
+            if (freeClick) {
+                freeLookClicks++;
+                freeLookKinds.merge(StateInfo.blockName[sp.first], 1, Integer::sum);
+                if (Trace.sink != null) Trace.sink.event(ticks, "free_look", x, y, z, StateInfo.name(sp.first));
+                if (FREE_LOOK_LOG) System.out.println("FREELOOK " + rel(x, y, z) + " " + StateInfo.name(sp.first) + " from " + rel(cx(), cy(), cz()) + " yaw=" + click.yaw + " pitch=" + click.pitch + " face=" + click.face + " t=" + ticks);
+            }
             if (!sameKind(now, t) && StateInfo.loose[now] != StateInfo.loose[sp.first] && !shootFor(now, t)) {
                 // not what was meant to go here (should not happen): take it out again
                 misplaced++;
@@ -854,6 +905,9 @@ abstract class Placing extends Moves {
                     if (placeFromHere(x, y, z, t, sp)) {
                         coverSwept++;   // (COVER_TOUR: what a tour step's sweep placed)
                         blocked.remove(i);
+                        // SWEEP_BACK: in place but not finished (snow short of layers, a slab not doubled, something still to
+                        // be set right - the further clicks were out of reach from here): the cell stays its column's next
+                        if (SWEEP_BACK && (SWEEP_BACK_ALL || sp.multi) && needs(i)) { sweepBacks++; again = true; continue; }
                         setNext(x, z, scanColumn(x, y + 1, z));
                         again = true;
                     }
@@ -867,6 +921,16 @@ abstract class Placing extends Moves {
         }
     }
     boolean sweeping;
+    /** SWEEP_BACK (reach experiment, MCB_SWEEPBACK): a cell that a sweep (or a click on the move) put a block into, but
+     *  not in its final form, stays the next cell of its column: the main programme comes back to it (doCell: top-up,
+     *  adjust) instead of going on above it for good. Before, such a cell was in no list at all: ed1630b8 ended with 19
+     *  snow cells short of layers, each placed in passing from a spot the snow's top was out of reach of. */
+    static final boolean SWEEP_BACK = Sw.env("MCB_SWEEPBACK") != null;
+    /** MCB_SWEEPBACK=2: any unfinished cell (also what a click would have to set right: a chest half, a door); =1: only
+     *  blocks made of several clicks (snow layers, slabs to double ...). On b2fd8aad the wide form cost 12 % ticks: its
+     *  29 chest halves that no click can set right each held their column and the eight around it until taken up. */
+    static final boolean SWEEP_BACK_ALL = "2".equals(Sw.env("MCB_SWEEPBACK"));
+    public long sweepBacks;
     long sweepTicks = -1, sweepEdits = -1; int sweepCell = -1; boolean sweepNone;
     public long sweeps, sweepRepeats, sweepRepeatExpanded;
     String sweepStats() { return sweeps + "/" + sweepRepeats + "/" + sweepRepeatExpanded; }

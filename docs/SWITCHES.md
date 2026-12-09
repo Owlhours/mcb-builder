@@ -14,7 +14,7 @@ rejected is removed together with its code.
 
 ## Switches under test (baked-in default)
 
-The 13 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only ones follow). Turn one off with `MCB_<X>=off`, all of them with `MCB_STOCK=1`.
+The 17 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only ones follow). Turn one off with `MCB_<X>=off`, all of them with `MCB_STOCK=1`.
 
 | switch | default | what it does |
 |---|---|---|
@@ -31,6 +31,10 @@ The 13 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only o
 | `MCB_HUTNIGHT` | 1 | At nightfall into the supply hut, the doorway walled off from inside with two temporary blocks, the night waited out; in the morning the blocks come down and work goes on. |
 | `MCB_RECOVER` | 1 | Survival env: full item recovery after a death (off = walk back and pick up); items floating in water count as lying. |
 | `MCB_RECOVER_WAIT` | 1 | With `MCB_RECOVER`: before going back, wait in the hut while hostile mobs are near the death spot (as long as the despawn timer allows). |
+| `MCB_HOPPERFLOOR` | 1 | A hopper counts as a full block to stand on (its rim), so a bot on a floor of hoppers is not stranded; `2` = also a bot sunk into a hopper's bowl stands on the rim. (reach 12-08; switches had removed it as an untaken candidate, the merge keeps it.) |
+| `MCB_SWEEPBACK` | 1 | A cell a sweep put a block into but did not finish (snow short of layers, a slab not doubled) stays its column's next cell, so the main pass comes back to it; `2` = any unfinished cell (cost 12 % ticks on b2fd8aad). |
+| `MCB_SEALGROUND` | 1 | The "would this placement shut me in?" check is asked only once the bot stands (it was skipped for the ticks of a fall). |
+| `MCB_FREELOOK` | 5 | Where no stance gives a dropper, dispenser, observer or piston its facing with a real look, it is clicked with a free look (the look sets the facing; the ray need not hit the clicked block: allowed on 9b9t, owner 12-07); `5` = a piston only after the end game; `1`-`4` earlier forms. Each use is a trace event. Set `off` on a server that checks the look against the clicked block. |
 
 ### In a survival world only (default3, 2026-12-08)
 
@@ -62,6 +66,9 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 | switch | default | what it does |
 |---|---|---|
 | `MCB_FASTUNDO` | off | Taking a pillar down: when the next piece lies right under the one just broken, attack stays held on it through the fall, as a player digging down holds the button. |
+| `MCB_AIMX` | off | For blocks that take their state from the click, the click search also tries the four edges of each face at the point nearest the eye. (reach: cost a dev130 build in the capped depot.) |
+| `MCB_LOWCOL` | off | The stance planner also tries a lower temporary column (a second pass, up to 7 below the cell). (reach: gave nothing.) |
+| `MCB_HELPEARLY` | off | `<mask>`, bit 1: in a build with pistons too, a cell with nothing to click on gets its chained helper as soon as the main pass has nothing else to do. (reach: gave nothing.) |
 
 ## Planner numbers (for tuning)
 
@@ -186,6 +193,9 @@ Read by the harness or by measurement code; none of them changes a bot decision.
 
 | switch | default | what it does |
 |---|---|---|
+| `MCB_FREELOOK_LOG` | off | Logs each free-look click (`MCB_FREELOOK`). |
+| `MCB_REACHDIAG` | off | Per skipped cell, logs whether some eye position would give the click by the bot's own rules (nat, natx, col, colx, hnat, hcol, none). |
+| `MCB_STRANDDIAG` | off | Logs the restock planner's state when a stranding is detected. |
 | `MCB_STOCK` | off | Every baked-in default of `Sw.DEFAULTS` off (each behaviour without it). |
 | `MCB_CHEAT` | off | Cheat ladder rungs, comma-separated (measurement only; see `core/src/mcb/bot/Cheat.java`). |
 | `MCB_SITE` | 64,64 | Build-site corner X,Z (each site is a different deterministic draw). |

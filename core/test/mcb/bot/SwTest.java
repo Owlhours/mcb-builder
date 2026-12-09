@@ -51,9 +51,13 @@ class SwTest {
      *  update the test with the owner's decision. */
     @Test void ownerDefaults() {
         for (String on : new String[] {"MCB_ANYFACE", "MCB_ATTACHFIRST", "MCB_CATCH", "MCB_SAFEPUSH", "MCB_CLIMBH_SCOPE",
-                "MCB_EAT", "MCB_TOOLS", "MCB_HUTNIGHT", "MCB_RECOVER", "MCB_RECOVER_WAIT"})
+                "MCB_EAT", "MCB_TOOLS", "MCB_HUTNIGHT", "MCB_RECOVER", "MCB_RECOVER_WAIT",
+                // reach (2026-12-08): stand on hoppers, finish cells started in passing, seal check after landing
+                "MCB_HOPPERFLOOR", "MCB_SWEEPBACK", "MCB_SEALGROUND"})
             assertNotNull(Sw.resolve(on, null, false), on + " should be on by default");
-        for (String off : new String[] {"MCB_FASTUNDO", "MCB_SHULKER", "MCB_FLEE", "MCB_ROPENIGHT"})
+        for (String off : new String[] {"MCB_FASTUNDO", "MCB_SHULKER", "MCB_FLEE", "MCB_ROPENIGHT",
+                // reach (2026-12-08): AIMX cost a dev130 build in the capped depot; LOWCOL and HELPEARLY gave nothing
+                "MCB_AIMX", "MCB_LOWCOL", "MCB_HELPEARLY"})
             assertNull(Sw.resolve(off, null, false), off + " should be off by default");
         assertEquals("12", Sw.resolve("MCB_CLIMBH", null, false));
         // default3 (owner 12-08, "Make it default now"): survival3's recommended survival set
@@ -76,6 +80,8 @@ class SwTest {
         // and each one still turns off (MCB_X=off) or with MCB_STOCK=1
         assertNull(Sw.resolve("MCB_FIGHT", "off", false));
         assertNull(Sw.resolve("MCB_LEVEL", null, true));
+        // reach (2026-12-08): free look on (the owner's answer of 12-07: allowed on 9b9t), pistons only after the end game
+        assertEquals("5", Sw.resolve("MCB_FREELOOK", null, false));
     }
 
     @Test void defaultsAreWellFormed() {

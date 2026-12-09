@@ -520,7 +520,11 @@ public class Body {
     // ------------------------------------------------------------------ where am I
     public int cx() { return (int) Math.floor(c.x()); }
     public int cz() { return (int) Math.floor(c.z()); }
-    public int cy() { return (int) Math.floor(c.y() + 1e-4); }
+    public int cy() {
+        int y = (int) Math.floor(c.y() + 1e-4);
+        if (Grid.HOPPER_BOWL) { double f = c.y() - y; if (f > 0.6 && f < 0.75 && StateInfo.hopper[g.get(cx(), y, cz())]) return y + 1; }
+        return y;
+    }
     public double hspeed() { Vec3 v = c.velocity(); return Math.sqrt(v.x * v.x + v.z * v.z); }
     public double feetOf(int x, int y, int z) { int h = g.stand16(x, y, z); return h < 0 ? Double.NaN : y + h / 16.0; }
 
@@ -835,6 +839,8 @@ public class Body {
         public float yaw, pitch;
         /** (cheat ladder) the click goes at the cell itself (air) or through a wall (sight): the hit is forced. */
         public boolean air, forced;
+        /** FREE_LOOK: the look sent with the click does not go through the clicked point. */
+        public boolean free;
     }
 
     protected static final int[] DX = {0, 0, 0, 0, -1, 1}, DY = {-1, 1, 0, 0, 0, 0}, DZ = {0, 0, -1, 1, 0, 0};
@@ -850,6 +856,18 @@ public class Body {
     public static final boolean ANYFACE = Sw.env("MCB_ANYFACE") != null;
     public long anyfaceClicks, anyfaceBreaks, anyfaceUses;
     public boolean debugClick;
+    /** FREE_LOOK (reach experiment, MCB_FREELOOK; the owner's answer of 2026-12-07: allowed on 9b9t, as Meteor's place
+     *  modules with Rotate off): while set, findClick may pair a click on a face in reach with ANY look direction that
+     *  gives the wanted state. Set only by Builder.attempt, for a part whose state the look decides, after no stance
+     *  gave the click with a real look. Needs ANYFACE (the hit is sent as computed). */
+    public boolean freeLook;
+    public long freeLookClicks;
+    /** AIMX (reach experiment, MCB_AIMX): for blocks that take their state from the click (a placement table), findClick
+     *  also tries the four edges of each face at the point nearest the eye. The fixed aim points sit in the middle
+     *  of the face's quadrants; a dropper that must face down needs a look steeper than 45 degrees up, which from
+     *  beside and below is had only at the top edge of a neighbour's side. */
+    public static final boolean AIMX = Sw.env("MCB_AIMX") != null;
+    public boolean aimX = AIMX;
 
     /** GATE_PLACE (see Builder.doCell0): an open fence gate goes in with the facing of its target, not merely along the
      *  right axis - in every placing path (doCell, sweeps, close, inside). */
@@ -893,11 +911,18 @@ public class Body {
                     default: plane = nx + boxes[b + 3]; if (!ANYFACE && ex <= plane + 0.02) continue; u0 = boxes[b + 2]; u1 = boxes[b + 5]; v0 = boxes[b + 1]; v1 = boxes[b + 4]; break;
                 }
                 if (u1 - u0 < 0.05 || v1 - v0 < 0.05) continue;
-                for (int oi = ANYFACE ? -1 : 0; oi < offs.length; oi++) {
+                for (int oi = ANYFACE ? -1 : 0; oi < offs.length + (aimX && table != null ? 4 : 0); oi++) {
                     // offsets are given for a unit face; keep the aim point inside this (possibly smaller) rectangle
                     // (ANYFACE: first the point of the face nearest the eye - the most reach for the click)
                     double ou, ov;
                     if (oi < 0) { ou = face < 2 ? ex - nx : face < 4 ? ex - nx : ez - nz; ov = face < 2 ? ez - nz : ey - ny; }
+                    else if (oi >= offs.length) {
+                        // AIMX: the four edges of the face, each at the point nearest the eye (the steepest and the
+                        // flattest looks the face allows, and its outermost yaws)
+                        int k = oi - offs.length;
+                        ou = face < 2 ? ex - nx : face < 4 ? ex - nx : ez - nz; ov = face < 2 ? ez - nz : ey - ny;
+                        if (k == 0) ov = 2; else if (k == 1) ov = -1; else if (k == 2) ou = 2; else ou = -1;
+                    }
                     else { ou = 0.5 + offs[oi][0]; ov = 0.5 + offs[oi][1]; }
                     double u = Math.max(u0 + 0.02, Math.min(u1 - 0.02, ou)), v = Math.max(v0 + 0.02, Math.min(v1 - 0.02, ov));
                     double ax, ay, az;
@@ -911,17 +936,30 @@ public class Body {
                     double hd = Math.sqrt(dx * dx + dz * dz);
                     float yaw = hd < 1e-6 ? 0f : yawTo(dx, dz);
                     float pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+                    boolean freeHit = false;
                     if (table != null) {
                         int st = table[Oracle.index(face, quad, Oracle.yawClass(yaw), Oracle.pitchClass(pitch), sneak)];
                         if (debugClick) System.out.println("   click dbg: face " + face + " aim " + ax + "," + ay + "," + az + " yaw " + yaw + " pitch " + pitch + " table says " + StateInfo.name(st) + " want " + StateInfo.name(want));
-                        if (st == 0 || StateInfo.loose[st] != wantCanon || !gateOk(st, want, x, y, z)) continue;
+                        if (st == 0 || StateInfo.loose[st] != wantCanon || !gateOk(st, want, x, y, z)) {
+                            // FREE_LOOK: the look that goes through the aim point does not give the state - any look that does
+                            // (the server takes the state from the look and the place from the click)
+                            if (!freeLook || !ANYFACE) continue;
+                            for (int pc = 0; pc < Oracle.NPITCH && !freeHit; pc++) for (int yc = 0; yc < Oracle.NYAW && !freeHit; yc++) {
+                                int s2 = table[Oracle.index(face, quad, yc, pc, sneak)];
+                                if (s2 == 0 || StateInfo.loose[s2] != wantCanon || !gateOk(s2, want, x, y, z)) continue;
+                                float fy = Oracle.yawCentre(yc), fp = Oracle.pitchCentre(pc);
+                                if (!exactClick(x, y, z, want, nx, ny, nz, face, ax, ay, az, fy, fp, sneak)) continue;
+                                yaw = fy; pitch = fp; freeHit = true;
+                            }
+                            if (!freeHit) continue;
+                        }
                     }
                     if (debugClick) { boolean hitAny = ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach); System.out.println("   click dbg: ray " + hitAny + " hit " + ray.hx + "," + ray.hy + "," + ray.hz + " face " + ray.face + " wanted " + nx + "," + ny + "," + nz + " face " + face); }
                     boolean seen = !ANYFACE && ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) && ray.hx == nx && ray.hy == ny && ray.hz == nz && ray.face == face;
                     if (seen || Cheat.SIGHT || ANYFACE) {
                         // the table is coarse (view direction in steps): ask for this very click
                         if (table != null && !exactClick(x, y, z, want, nx, ny, nz, face, ax, ay, az, yaw, pitch, sneak)) continue;
-                        out.air = false; out.forced = !seen;
+                        out.air = false; out.forced = !seen; out.free = freeHit;
                         out.nx = nx; out.ny = ny; out.nz = nz; out.face = face; out.ax = ax; out.ay = ay; out.az = az; out.yaw = yaw; out.pitch = pitch;
                         return true;
                     }
