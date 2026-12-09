@@ -303,8 +303,32 @@ public final class SurvivalRun {
         final TraceWriter tw0 = tw;
         // ---- per-tick statistics
         Map<Integer, Integer>[] lastCarried = new Map[] { ClientRun.carried(client) };
+        final long moveChestAt = envInt("MCB_SURV_MOVECHEST", -1);
         client.afterTick = () -> {
             st.ticks++;
+            // (survmid, test hook) MCB_SURV_MOVECHEST=<tick>: the first storage chest's contents go into a new double chest
+            // beside the hut's porch, and the old chest is removed (supplies moved, as a helper or a griefer might)
+            if (st.ticks == moveChestAt) {
+                BlockPos[] cp = hut.chestPos.get(0);
+                var a = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(cp[0]);
+                var b2 = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(cp[1]);
+                List<ItemStack> moved = new ArrayList<>();
+                for (var be : new net.minecraft.world.level.block.entity.ChestBlockEntity[] { a, b2 }) if (be != null) for (int k = 0; k < be.getContainerSize(); k++) { if (!be.getItem(k).isEmpty()) moved.add(be.getItem(k).copy()); be.setItem(k, ItemStack.EMPTY); }
+                level.setBlock(cp[0], Blocks.AIR.defaultBlockState(), 2 | 16); level.setBlock(cp[1], Blocks.AIR.defaultBlockState(), 2 | 16);
+                // new place: outside the hut, beside the porch (u = -3, v = -3 / -2), on the ground there
+                int mx1 = hut.wx(-3, -3), mz1 = hut.wz(-3, -3), mx2 = hut.wx(-3, -2), mz2 = hut.wz(-3, -2);
+                int gy = Math.max(groundTop(level, mx1, mz1), groundTop(level, mx2, mz2)) + 1;
+                Direction facing = Direction.getApproximateNearest(-hut.dux, 0, -hut.duz);
+                BlockState base = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, facing);
+                Direction along = Direction.getApproximateNearest(hut.dvx, 0, hut.dvz);
+                ChestType ta = facing.getClockWise() == along ? ChestType.LEFT : ChestType.RIGHT, tb = ta == ChestType.LEFT ? ChestType.RIGHT : ChestType.LEFT;
+                BlockPos p1 = new BlockPos(mx1, gy, mz1), p2 = new BlockPos(mx2, gy, mz2);
+                level.setBlock(p1, base.setValue(ChestBlock.TYPE, ta), 2 | 16); level.setBlock(p2, base.setValue(ChestBlock.TYPE, tb), 2 | 16);
+                var n1 = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(p1);
+                var n2 = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(p2);
+                for (int k = 0; k < moved.size() && k < 54; k++) (k < 27 ? n1 : n2).setItem(k % 27, moved.get(k));
+                System.out.println("MOVECHEST t" + st.ticks + " " + cp[0].toShortString() + " -> " + p1.toShortString() + " (" + moved.size() + " stacks)");
+            }
             if (wallDeadline > 0 && System.currentTimeMillis() > wallDeadline) throw new IllegalStateException("wall limit");
             tickStats(env, client, st, tw0);
             if (st.ticks % 100 == 0) scafAvail(level, client, containers, st);

@@ -426,6 +426,22 @@ public final class Builder extends Supplies {
             if (ownRepair) { long r0 = ticks; repair(); repairTicks += ticks - r0; }
             if (tailSplit != null && tailSplit.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; splitRepairs++; }
             if (soloRepair == null || soloRepair.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; soloRepairTicks += ticks - r0; }
+            // (survmid) MCB_SUPPLYFIX: cut off from the chests at some point and the build still fails: not given up -
+            // wait, forget the stranding and the remembered failures, and repair again (bounded; two rounds that place
+            // nothing end it)
+            if (SUPPLY_FIX && supplyFailTick > -1_000_000) {
+                int idle = 0;
+                for (int round = 0; round < SUPPLY_ROUNDS && idle < 2 && !timeShort() && !c.dead(); round++) {
+                    if (failingSections(new long[1]).isEmpty()) break;
+                    if (Trace.sink != null) Trace.sink.event(ticks, "supply_round", Trace.NO, 0, 0, "cut off from the chests earlier; waiting, then repairing again (round " + (round + 1) + ")");
+                    supplyRounds++;
+                    for (int w = 0; w < SUPPLY_WAIT * SUPPLY_WAITS && !c.dead() && !timeShort(); w++) { if (w % 20 == 0) careHook(); tick(); }
+                    stranded = false; supplyFailTick = -1_000_000 + 1;
+                    long had = cellsPlaced;
+                    repair();
+                    idle = cellsPlaced > had ? 0 : idle + 1;
+                }
+            }
             // (idea-fluids, MCB_FLUIDS) the water and lava source cells and the waterlogged blocks, last (see Pour)
             if (mcb.build.Target.FLUIDS && hasFluids() && !timeShort()) {
                 if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "pour");
@@ -1831,7 +1847,7 @@ public final class Builder extends Supplies {
     boolean fightThreat(double[] hs, int k, mcb.game.Vec3 e) {
         int kind = (int) hs[k + 1];
         double d = mobDist(hs, k, e), dy = hs[k + 3] - c.y();
-        if (kind == mcb.game.MobKind.CREEPER) return d <= 4.0;
+        if (kind == mcb.game.MobKind.CREEPER) return d <= (CREEPER_R > 0 ? CREEPER_R : 4.0);
         if (kind == mcb.game.MobKind.ENDERMAN || kind == mcb.game.MobKind.PHANTOM) return d <= 3.0;
         if (mcb.game.MobKind.ranged(kind)) return d <= 3.0;
         // melee: only a mob on (about) the bot's level can strike it
@@ -1843,10 +1859,17 @@ public final class Builder extends Supplies {
         return !ray.cast(g, e.x, e.y, e.z, x, y, z, d);
     }
 
+    /** (survmid) MCB_CREEPER=<r>: a creeper within r blocks (eye to box) starts the fight, not only one within 4: the sword
+     *  is in hand (its attack meter full again) and the view on the creeper by the time it walks into reach. At 4 the
+     *  swap to the sword (which empties the meter), the turn and the wait left one hit before the 30-tick fuse ended:
+     *  creeper blasts took 701 build cells in 28 of 84 survival runs (6b5b6c99: 40 lost, 27 missing). While a creeper is
+     *  still coming, the fight waits up to CREEPER_WAIT ticks for it (default 100) instead of 60. Off by default. */
+    static final double CREEPER_R = Sw.envDouble("MCB_CREEPER", 0);
+    static final int CREEPER_WAIT = Sw.envInt("MCB_CREEPER_WAIT", 100);
     @Override protected boolean fightHook() {
         if (!FIGHT || inFight || c.dead() || c.screenOpen() || swordItem < 0 || ticks == lastFightCheck) return false;
         lastFightCheck = ticks;
-        double[] hs = c.hostiles(6);
+        double[] hs = c.hostiles(CREEPER_R > 5 ? (int) Math.ceil(CREEPER_R + 1) : 6);
         if (hs.length == 0) return false;
         var e = c.eye();
         boolean any = false;
@@ -1921,7 +1944,7 @@ public final class Builder extends Supplies {
             if (sneakWas) c.sneak(true);   // (keep a crouch held at an edge)
             hold(swordItem, c.onGround() && !sneakWas);
             while (ticks - t0 < FIGHT_MAX && !c.dead()) {
-                double[] hs = c.hostiles(6);
+                double[] hs = c.hostiles(CREEPER_R > 5 ? (int) Math.ceil(CREEPER_R + 1) : 6);
                 var e = c.eye();
                 int best = -1; double bd = 1e9;
                 for (int k = 0; k < hs.length; k += 8) {
@@ -1956,7 +1979,7 @@ public final class Builder extends Supplies {
                         attackWait = -1;
                         idle = 0;
                     }
-                } else if (++idle > 60) {   // (only an attack resets it: a mob the crosshair never gets onto is given up too)   // (it does not come closer): leave it alone for a while
+                } else if (++idle > (CREEPER_R > 0 && hs[best + 1] == mcb.game.MobKind.CREEPER && d > 2.95 ? CREEPER_WAIT : 60)) {   // (only an attack resets it: a mob the crosshair never gets onto is given up too)   // (it does not come closer): leave it alone for a while
                     long[] v = fightIgnore.computeIfAbsent((int) hs[best], q -> new long[] {0, FIGHT_IGNORE / 2});
                     v[1] = Math.min(v[1] * 2, 48000); v[0] = ticks + v[1];
                     fightGiveUps++;

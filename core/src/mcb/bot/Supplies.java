@@ -1192,7 +1192,8 @@ abstract class Supplies extends Scaffolds {
                 // the way is blocked, the floor in front of the chest is gone): another stand in reach of it, waiting
                 // and trying again; a container that is gone is dropped from the list (its items are drops now)
                 if (!ok && SUPPLY_FIX && !depot) {
-                    int r = recoverAccess(first);
+                    int r = recoverAccess(first, true);
+                    if (r == 2) return;   // (containers found elsewhere and read: the next trip plans from the new list)
                     if (r == 0) { k++; continue; }
                     if (r == 1) ok = true;
                 }
@@ -1224,6 +1225,11 @@ abstract class Supplies extends Scaffolds {
                     stranded = true; strandedTick = ticks; return;
                 }
                 stranded = false;
+            }
+            // (MCB_SUPPLYFIX) at the stand, and the container is not there any more: dropped, and looked for elsewhere
+            if (SUPPLY_FIX && !depot && g.in(first.chestX, first.chestY, first.chestZ) && !isContainerHere(first.chestX, first.chestY, first.chestZ)) {
+                if (recoverAccess(first, true) == 2) return;
+                k++; continue;
             }
             settle();
             aimContainer(first);
@@ -1362,16 +1368,19 @@ abstract class Supplies extends Scaffolds {
      *  that moved: MCB_SUPPLYFIX also re-reads containers it finds in the grid near the old ones (supplyRescan). */
     static final boolean SUPPLY_FIX = Sw.env("MCB_SUPPLYFIX") != null;
     static final int SUPPLY_TRIES = Sw.envInt("MCB_SUPPLYFIX_TRIES", 12), SUPPLY_WAIT = Sw.envInt("MCB_SUPPLYFIX_WAIT", 600), SUPPLY_WAITS = Sw.envInt("MCB_SUPPLYFIX_WAITS", 6);
-    public static long supplyNewStands, supplyGone, supplyWaits, supplyFails;
+    public static long supplyNewStands, supplyGone, supplyWaits, supplyFails, supplyRounds;
+    /** MCB_SUPPLYFIX_ROUNDS (4): after the repair, rounds of wait + repair again while the build fails (see Builder.run). */
+    static final int SUPPLY_ROUNDS = Sw.envInt("MCB_SUPPLYFIX_ROUNDS", 4);
     /** Ticks of the last full failure (all waits used): another full round only after SUPPLY_WAIT * SUPPLY_WAITS more. */
     long supplyFailTick = -1_000_000;
 
-    int recoverAccess(Site.Stock first) {
+    int recoverAccess(Site.Stock first, boolean mayRescan) {
         int x = first.chestX, y = first.chestY, z = first.chestZ;
         if (g.in(x, y, z) && !isContainerHere(x, y, z)) {
             supplyGone++;
             if (Trace.sink != null) Trace.sink.event(ticks, "supply_gone", x, y, z, "container gone: " + mcb.build.StateInfo.name(g.get(x, y, z)));
             for (Site.Stock s : stock) if (s.chestX == x && s.chestY == y && s.chestZ == z) s.count = 0;
+            if (mayRescan && supplyRescan(x, y, z) > 0) return 2;
             return 0;
         }
         if (ticks - supplyFailTick < (long) SUPPLY_WAIT * SUPPLY_WAITS) return -1;
@@ -1391,7 +1400,54 @@ abstract class Supplies extends Scaffolds {
             }
         }
         supplyFails++; supplyFailTick = ticks;
+        if (mayRescan && supplyRescan(x, y, z) > 0) return 2;
         return -1;
+    }
+
+    /** Containers in the grid within 16 of (x, y, z), outside the build box, that the bot does not know yet (moved or
+     *  new supply chests): registered with a stand in reach (one block of a double chest only) and read by a survey.
+     *  Returns how many were added. */
+    public static long supplyRescans, supplyFound;
+    int supplyRescan(int x, int y, int z) {
+        java.util.Set<Long> known = new java.util.HashSet<>();
+        for (Site.Stock s : stock) known.add(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ));
+        known.addAll(supplyBlocks);
+        int added = 0;
+        supplyRescans++;
+        for (int qy = y - 4; qy <= y + 4; qy++) for (int qz = z - 16; qz <= z + 16; qz++) for (int qx = x - 16; qx <= x + 16; qx++) {
+            if (!g.in(qx, qy, qz) || g.inBox(qx, qy, qz) || !isContainerHere(qx, qy, qz)) continue;
+            long key = mcb.game.Pos.pack(qx, qy, qz);
+            if (known.contains(key)) continue;
+            boolean half = false;
+            for (int d = 0; d < 4 && !half; d++) { int nx = qx + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = qz + (d == 2 ? 1 : d == 3 ? -1 : 0); if (known.contains(mcb.game.Pos.pack(nx, qy, nz)) && mcb.build.StateInfo.chest[g.get(nx, qy, nz)] && mcb.build.StateInfo.chest[g.get(qx, qy, qz)]) half = true; }
+            known.add(key);
+            if (half) continue;
+            Site.Stock ns = new Site.Stock(mcb.build.ItemInfo.AIR, 0, qx, qy, qz, 0);
+            int[] st = standInReach(qx, qy, qz);
+            if (st == null) continue;
+            ns.ax = st[0]; ns.ay = st[1]; ns.az = st[2]; ns.px = qx + 0.5; ns.py = qy + 0.45; ns.pz = qz + 0.5;
+            stock.add(ns); supplyBlocks.add(key); added++;
+            if (Trace.sink != null) Trace.sink.event(ticks, "supply_found", qx, qy, qz, "container not on the list: " + mcb.build.StateInfo.name(g.get(qx, qy, qz)));
+        }
+        if (added > 0) { supplyFound += added; survey(); }
+        return added;
+    }
+
+    /** A standable cell (no hazard) from which (x, y, z) is in reach, nearest the bot; no travel. */
+    int[] standInReach(int x, int y, int z) {
+        int[] best = null; int bd = Integer.MAX_VALUE;
+        for (int dy = -3; dy <= 2; dy++) for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
+            int sx = x + dx, sy = y + dy, sz = z + dz;
+            if (!g.in(sx, sy, sz) || g.stand16(sx, sy, sz) < 0 || (dx == 0 && dz == 0)) continue;
+            int f = g.get(sx, sy, sz), h = g.get(sx, sy + 1, sz), fl = g.get(sx, sy - 1, sz);
+            if (mcb.build.StateInfo.hazard[f] || mcb.build.StateInfo.hazard[h] || mcb.build.StateInfo.hazard[fl]) continue;
+            double ex = sx + 0.5, ey = sy + g.stand16(sx, sy, sz) / 16.0 + 1.62, ez = sz + 0.5;
+            double px = Math.max(x, Math.min(x + 1, ex)), py = Math.max(y, Math.min(y + 1, ey)), pz = Math.max(z, Math.min(z + 1, ez));
+            if (Math.sqrt((px - ex) * (px - ex) + (py - ey) * (py - ey) + (pz - ez) * (pz - ez)) > 4.2) continue;
+            int dd = Math.abs(sx - cx()) + Math.abs(sz - cz()) + 2 * Math.abs(sy - cy());
+            if (dd < bd) { bd = dd; best = new int[] {sx, sy, sz}; }
+        }
+        return best;
     }
 
     boolean isContainerHere(int x, int y, int z) {
@@ -1479,7 +1535,7 @@ abstract class Supplies extends Scaffolds {
         for (Site.Stock s : stock) if (seen.add(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ))) keys.add(s);
         for (Site.Stock first : keys) {
             boolean ok = (cx() == standX(first) && cy() == standY(first) && cz() == standZ(first)) || (search(standX(first), standY(first), standZ(first), 200000) && travel());
-            if (!ok && SUPPLY_FIX && !depot) ok = recoverAccess(first) == 1;
+            if (!ok && SUPPLY_FIX && !depot) ok = recoverAccess(first, false) == 1;
             if (!ok) { surveyFailures.add(first.chestX + " " + first.chestY + " " + first.chestZ + ": no way there"); continue; }
             settle();
             aimContainer(first);

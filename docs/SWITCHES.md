@@ -42,6 +42,10 @@ The 19 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only o
 | `MCB_SUPPLYFIX_TRIES` | 12 | See `MCB_SUPPLYFIX`. |
 | `MCB_SUPPLYFIX_WAIT` | 600 | See `MCB_SUPPLYFIX`. |
 | `MCB_SUPPLYFIX_WAITS` | 6 | See `MCB_SUPPLYFIX`. |
+| `MCB_SUPPLYFIX_ROUNDS` | 4 | See `MCB_SUPPLYFIX`: after the repair, a bot that was cut off from its chests during the run and whose build still fails waits (`_WAIT` x `_WAITS`), forgets the stranding and repairs again, at most this many rounds (two rounds that place nothing end it). |
+| `MCB_CREEPER` | off | (survmid) With MCB_FIGHT: a creeper within this many blocks (e.g. 7) starts the fight, not only one within 4, so the sword is in hand, its meter full and the view on the creeper when it walks into reach (at 4 a blast usually came before the second hit). |
+| `MCB_CREEPER_WAIT` | 100 | See `MCB_CREEPER`: ticks a fight waits for a creeper that is still coming. |
+| `MCB_SURV_MOVECHEST` | off | (survmid, harness test hook) At this tick the survival runner moves the first storage chest's contents into a new double chest beside the hut's porch and removes the old chest (tests MCB_SUPPLYFIX's rescan). |
 | `MCB_SURVEYDIAG` | off | (survmid, measuring only) Survival runner prints the kit as filled per chest half and as the bot's survey read it (`FILLDIAG`, `SURVEYDIAG` lines). |
 | `MCB_LOGOFF` | `night` (survival only; owner 12-10) | (survmid, survival harness + bot; `off` turns it off, rows then say `surv_env` 2 instead of `2+logoff`) `night`: in the walled hut at nightfall the bot logs off; the harness (Env.logoff) logs the player out (PlayerList.remove), releases the site's forced chunks so they unload by the vanilla ticket rules, runs the server with nobody near until morning (cheap ticks; time and weather go on), then logs the same profile in again (placeNewPlayer, saved data read back) and pins the site again. The time offline counts toward the run's clock. Row columns `logoffs`, `logoff_ticks`. |
 | `MCB_SEALGROUND` | 1 | The "would this placement shut me in?" check is asked only once the bot stands (it was skipped for the ticks of a fall). |
