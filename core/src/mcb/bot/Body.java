@@ -1058,17 +1058,20 @@ public class Body {
      *  into (water is replaceable). */
     public static final boolean FLOOD_SEAL = Sw.env("MCB_FLOODSEAL") != null;
     protected void beforeBreak(int x, int y, int z, int before) { }
+    /** Why the last breakBlock refused without trying (null: it tried), for log lines. */
+    String breakRefusal;
     public boolean breakBlock(int x, int y, int z, double ax, double ay, double az, int maxTicks) {
         c.note("break " + x + "," + y + "," + z);
         int before = g.get(x, y, z);
         if (before == 0) return true;
         // (Rules.ownBlocksOnly) only cells of the build box and the bot's own temporary blocks are ever broken
-        if (!mayBreak(x, y, z)) { refusedBreaks++; return false; }
+        breakRefusal = null;
+        if (!mayBreak(x, y, z)) { refusedBreaks++; breakRefusal = "rules"; return false; }
         // (Rules.fallDamage) not when it would drop the bot further than is safe
-        if (dangerousBreak(x, y, z)) { fallBreaksRefused++; return false; }
+        if (dangerousBreak(x, y, z)) { fallBreaksRefused++; breakRefusal = "fall"; return false; }
         // NO_STAND: not the block the bot stands on, when it would come down where it has no footing (a hopper's rim, a
         // cauldron). The block stays: a temporary one for the clean-up or for a stand beside it.
-        if (noFootingUnder(x, y, z)) return false;
+        if (noFootingUnder(x, y, z)) { breakRefusal = "footing"; return false; }
         // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
         if (FIGHT_HOOK && c.onGround() && fightHook()) { var e = c.eye(); Click cl = new Click(); if (findBreak(x, y, z, e.x, e.y, e.z, cl)) { ax = cl.ax; ay = cl.ay; az = cl.az; } else return false; }

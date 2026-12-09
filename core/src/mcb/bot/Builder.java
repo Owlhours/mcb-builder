@@ -160,7 +160,15 @@ public final class Builder extends Supplies {
         return !StateInfo.water[g.get(cx(), cy(), cz())];
     }
 
+    /** (survmid) MCB_LEFTCLEAR: after the late kinds, the box is cleared once more with the first clearBox's rule:
+     *  what that clear could not reach (blocks high on the box's edge, before anything stood to reach them from, or
+     *  leaves the bot stood on) is otherwise never tried again and stays as leftovers (4 base failures had nothing else). */
+    public static final boolean LEFT_CLEAR = Sw.env("MCB_LEFTCLEAR") != null;
+    java.util.function.IntPredicate clearAllowed;
+    public long leftCleared, leftStill;
+    String clearWhy;
     public java.util.List<int[]> clearBox(java.util.function.IntPredicate allowed) {
+        if (clearAllowed == null) clearAllowed = allowed;
         java.util.List<int[]> left = new java.util.ArrayList<>();
         if (CLEAR_STOCK) {
             boolean any = false;
@@ -190,7 +198,11 @@ public final class Builder extends Supplies {
                     }
                     int i = layer.removeInt(best);
                     if (!clearWanted(i)) continue;
-                    if (!clearCell(i)) left.add(new int[] {g.xOf(i), g.yOf(i), g.zOf(i), g.cur[i]});
+                    if (!clearCell(i)) {
+                        left.add(new int[] {g.xOf(i), g.yOf(i), g.zOf(i), g.cur[i]});
+                        if (Trace.sink != null) Trace.sink.event(ticks, "clear_left", g.xOf(i) - g.ox, g.yOf(i) - g.oy, g.zOf(i) - g.oz, StateInfo.name(g.cur[i]).replaceAll("\\[.*", "") + ": " + clearWhy);
+                        if (verbose) log("clear: left " + rel(g.xOf(i), g.yOf(i), g.zOf(i)) + " " + StateInfo.name(g.cur[i]) + ": " + clearWhy);
+                    }
                 }
             }
         } finally { enter(old); }
@@ -299,12 +311,14 @@ public final class Builder extends Supplies {
             if (!clearWanted(i)) return true;
             if (!c.onGround()) settle();
             var e = c.eye();
+            clearWhy = "no face in reach";
             if (findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z)) * 2))) { settle(); return true; }
+                clearWhy = breakRefusal != null ? "break refused (" + breakRefusal + ")" : "break failed";
             }
             Stance st = planStance(x, y, z, null, true);
-            if (st == null) return false;
-            if (!goTo(st)) { badStand.add(g.idx(st.x, st.y, st.z)); replans++; }
+            if (st == null) { clearWhy += ", no stance"; return false; }
+            if (!goTo(st)) { badStand.add(g.idx(st.x, st.y, st.z)); replans++; clearWhy += ", stance not reached"; }
         }
         return !clearWanted(i);
     }
@@ -349,6 +363,14 @@ public final class Builder extends Supplies {
             deferredPass(false);
             undoRope();
             reconcile();
+            if (LEFT_CLEAR && clearAllowed != null) {
+                int n0 = 0; for (int y = g.oy; y < g.oy + g.sy; y++) for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) { int i = g.idx(x, y, z); if (clearWanted(i) && clearAllowed.test(i)) n0++; }
+                if (n0 > 0) {
+                    if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "left clear (" + n0 + ")");
+                    leftStill = clearBox(clearAllowed).size(); leftCleared = n0 - leftStill;
+                    reconcile();
+                }
+            }
             egStageEnd("pre", egPre);
             status = "built";
             buildTicks = ticks; buildWallMs = System.currentTimeMillis() - wallStart;
