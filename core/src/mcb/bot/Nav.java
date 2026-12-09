@@ -297,6 +297,7 @@ public final class Nav {
         if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
         i = g.idx(x, y, z);
         }
+        if (DRY && dryRec) { if (dryProbe) { dryProbeTarget(i, h); return; } dryTried(i, h); }
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;
         stamp[i] = epoch; cost[i] = c; parent[i] = from; how[i] = h;
@@ -353,12 +354,287 @@ public final class Nav {
      * by a scaffolding move.
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && g.outside == null && g.cur.length < (1 << 30)
+            && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return drySearch(sx, sy, sz, gx, gy, gz, maxExpand);
+        return search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+    }
+
+    private boolean search1(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         // the grid does not change while a search runs (a continued search may follow other changes: a new count)
         // (the search's stamp is 16 bits, kept in the top of each memo word: once in 65535 searches the words are cleared)
         if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); footEpoch++; }
         footStamp = (footEpoch & 0xFFFF) << 16;
         footOn = !footMemoOff;
         try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
+    }
+
+    // ------------------------------------------------------------------ MCBX_PFDRY (mcsim 9fa2369, "pfdry")
+    /**
+     * Dry pockets. A plain search (no scaffold rule, no mine rule, no tower moves: Moves.plainWayOut and the first
+     * question of Moves.wayOut) that runs dry has looked at every state the bot can get to under those rules. While
+     * nothing it read has changed, a later plain question that starts in that set, with the goal and the stop cells
+     * outside it, can only end without a way - and these callers read nothing but found / not found - so it is
+     * answered "no" without a search.
+     *
+     * A pocket is a set of states (cell, way in): the expansion code (expand) depends on how a cell was entered only
+     * through onTower / virtualStand / dug / SNOW, so for the plain rules there are two classes: 0 (walk, jump, drop,
+     * climb, descend, gate, ladder, gap, swim) and 1 (dig, clear, mine); any other way in gives no pocket. The set is
+     * made CLOSED: every move out of a state of the set leads to a state of the set. The search lists every state it
+     * tried to enter (relax, before the cost and blocked-edge tests) and every state it expanded; the tried states it did
+     * not expand are expanded afterwards by the same expansion code in probe mode, and so on, until nothing new comes up
+     * (or the pocket is given up). A search starting in a closed set never leaves it (blocked edges only take moves
+     * away), so it cannot reach a goal or stop cell outside it.
+     *
+     * What the expansions read: the Java search has no fixed footprint (gap jumps, landing scans, hang checks ...), so
+     * instead of mcsim's box around each state (and its notes on every write) every cell the expansions read through
+     * Grid.get and every scaffold-set question is listed with its answer while the pocket is made, and a pocket answers
+     * only while all those cells still hold what they held (checked at each use: a write in thought that was put back
+     * leaves the pocket valid; one that is still there makes it give no answer; pockets go by least recent use). Besides those cells the expansions
+     * read: maxFall16, Grid.hangFloor and gapNow (kept with the pocket and compared), towerRule (false everywhere:
+     * the callers set towersOff), snowOn, mine, scaffoldOk, goalAny, kept (not used: no pocket then), Grid.outside
+     * (null only: the headless world outside the grid does not change), static switches and tables.
+     *
+     * What differs after an answer from a pocket: nav.expanded (the count of the search that made the pocket),
+     * exhausted (true), totalExpanded / newExpanded (nothing counted), virtualStand, the open list and the node arrays
+     * (stale), the footing memo epoch. The callers read none of these after such a question (wayOut: a second search
+     * follows at once when the first finds nothing; plainWayOut restores path / length / costs and returns found);
+     * totalExpanded only goes into the navStats text. MCBX_PFDRY=check runs the real search beside every pocket answer:
+     * it must find nothing, and every state it tries or expands must be in the pocket.
+     */
+    static final boolean DRY = PerfSw.PFDRY != PerfSw.OFF, DRY_CHECK = PerfSw.PFDRY == PerfSw.CHECK;
+    /** Set by the callers that read nothing of the search but found / not found and ask under the plain rules with
+     *  towersOff (Moves.plainWayOut, the first question of Moves.wayOut). */
+    public boolean dryAsk;
+    /** Listing (dryRec) the states the search tries / expands; probe: expanding the listed states not yet expanded. */
+    private boolean dryRec, dryProbe, dryFail;
+    private int dryRoom;
+    private DryPocket dryVerify;
+    /** per (cell << 1 | class): tried / expanded marks of the search being listed, and the list of keys marked */
+    private long[] dryT, dryE;
+    private int[] dryList = new int[0];
+    private int dryN;
+    private long[] scafMark;
+    private int[] scafList = new int[0];
+    private int scafN;
+    private boolean dryStartSpecial;
+    private final DryPocket[] pockets = new DryPocket[16];
+    private long dryClock;
+    /** (MCBX_PFDRY_STAT=<file>) counts appended to the file at exit */
+    static long dryAsks, dryHits, dryStores, dryGivenUp, dryStale, dryProbes;
+
+    private static final class DryPocket {
+        boolean live;
+        int[] keys, cells;            // sorted: states (cell << 1 | class), their cells
+        int[] reads; char[] vals;     // cells read, and what they held
+        int[] scaf; boolean[] scafIn; // scaffold-set questions, and the answers
+        int maxFall16, start, startH, count; boolean hangFloor, gapNow, startSpecial;
+        long used;
+        boolean hasState(int k) { return java.util.Arrays.binarySearch(keys, k) >= 0; }
+        boolean hasCell(int c) { return java.util.Arrays.binarySearch(cells, c) >= 0; }
+    }
+
+    private static int dryClass(byte h) {
+        switch (h) {
+            case WALK: case JUMP: case DROP: case CLIMB: case DESCEND: case GATE: case LADDER: case GAP: case SWIM: return 0;
+            case DIG: case CLEAR: case MINE: return 1;
+            default: return -1;
+        }
+    }
+
+    /** A question of the scaffold set (listed while a pocket is made). */
+    private boolean scafHas(int i) {
+        boolean r = scaffold.contains(i);
+        if (DRY && dryRec && dryVerify == null) {
+            long b = 1L << i; int w = i >>> 6;
+            if ((scafMark[w] & b) == 0) {
+                scafMark[w] |= b;
+                if (scafN == scafList.length) scafList = java.util.Arrays.copyOf(scafList, Math.max(256, scafN * 2));
+                scafList[scafN++] = i;
+            }
+        }
+        return r;
+    }
+
+    private boolean dryMark(long[] m, int k) {
+        long b = 1L << k; int w = k >>> 6;
+        if ((m[w] & b) != 0) return false;
+        m[w] |= b;
+        if (dryN == dryList.length) dryList = java.util.Arrays.copyOf(dryList, Math.max(1024, dryN * 2));
+        dryList[dryN++] = k;
+        return true;
+    }
+    private static boolean marked(long[] m, int k) { return (m[k >>> 6] & (1L << k)) != 0; }
+
+    /** relax, listing: the search tries to enter cell i by move h. */
+    private void dryTried(int i, byte h) {
+        int cls = dryClass(h);
+        if (dryVerify != null) {
+            if (cls < 0 || !dryVerify.hasState(i << 1 | cls)) throw new IllegalStateException("MCBX_PFDRY=check: the search tried " + g.xOf(i) + "," + g.yOf(i) + "," + g.zOf(i) + " by move " + h + ", outside the pocket");
+            return;
+        }
+        if (cls < 0) { dryFail = true; return; }
+        dryMark(dryT, i << 1 | cls);
+    }
+
+    /** The search expands node i (entered by move h); special: the start, taken as standing at startH. */
+    private void dryExpanded(int i, byte h, boolean special) {
+        int cls = dryClass(h);
+        if (dryVerify != null) {
+            if (special ? !(dryVerify.startSpecial && dryVerify.start == i) : cls < 0 || !dryVerify.hasState(i << 1 | cls))
+                throw new IllegalStateException("MCBX_PFDRY=check: the search expanded " + g.xOf(i) + "," + g.yOf(i) + "," + g.zOf(i) + " (move " + h + ", special " + special + "), outside the pocket");
+            return;
+        }
+        if (special) { dryStartSpecial = true; return; }
+        if (cls < 0) { dryFail = true; return; }
+        dryMark(dryE, i << 1 | cls);
+    }
+
+    /** Probe mode, a move into cell i by move h: the state must be in the set, or is added and expanded in its turn. */
+    private void dryProbeTarget(int i, byte h) {
+        if (dryFail) return;
+        int cls = dryClass(h);
+        if (cls < 0) { dryFail = true; return; }
+        int k = i << 1 | cls;
+        if (marked(dryE, k) || marked(dryT, k)) return;
+        if (--dryRoom < 0) { dryFail = true; return; }
+        dryMark(dryT, k);
+        heap.push((long) cls << 32 | (i & 0xffffffffL));
+    }
+
+    private boolean drySearch(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand) {
+        dryStatHook();
+        dryAsks++;
+        // (gapGate, as search0 asks it: BuildState's `!cleaning`, no side effects)
+        boolean gapNowQ = gapOn && (gapGate == null || gapGate.getAsBoolean());
+        DryPocket p = dryLookup(sx, sy, sz, gx, gy, gz, gapNowQ);
+        if (p != null) {
+            dryHits++;
+            if (DRY_CHECK) {
+                dryVerify = p; dryRec = true;
+                boolean r;
+                try { r = search1(sx, sy, sz, gx, gy, gz, maxExpand, null); } finally { dryRec = false; dryVerify = null; }
+                if (r) throw new IllegalStateException("MCBX_PFDRY=check: a pocket said no way from " + sx + "," + sy + "," + sz + " to " + gx + "," + gy + "," + gz + ", the search found one (expanded " + expanded + ")");
+                return false;
+            }
+            // what search0 sets for a question that is not a continued one (see the class comment for what differs)
+            epoch++; heap.clear(); once = false; newExpanded = 0; length = 0; searches++; reached = -1;
+            tx = gx; ty = gy; tz = gz;
+            gapNow = gapNowQ;
+            maxExpand = Math.min(maxExpand, effort * (400 + 80 * (Math.abs(gx - sx) + Math.abs(gz - sz) + 3 * Math.abs(gy - sy))) + extraEffort);
+            keptBudget = maxExpand; lastBudget = maxExpand;
+            scaffoldMoves = 0; towerMoves = 0; gapMoves = 0; wentOnce = false;
+            expanded = p.count; exhausted = true;
+            return false;
+        }
+        // a real search, listed
+        if (dryT == null) { int w = (2 * g.cur.length + 63) >>> 6; dryT = new long[w]; dryE = new long[w]; scafMark = new long[(g.cur.length + 63) >>> 6]; }
+        dryN = 0; scafN = 0; dryFail = false; dryStartSpecial = false;
+        g.recStart(); dryRec = true;
+        boolean r;
+        try {
+            r = search1(sx, sy, sz, gx, gy, gz, maxExpand, null);
+            if (!r && exhausted && !dryFail) dryStore(sx, sy, sz, gapNowQ);
+        } finally {
+            dryRec = false; dryProbe = false; g.recStop();
+            for (int k = 0; k < dryN; k++) { int w = dryList[k] >>> 6; dryT[w] = 0; dryE[w] = 0; }
+            for (int k = 0; k < scafN; k++) scafMark[scafList[k] >>> 6] = 0;
+        }
+        return r;
+    }
+
+    private DryPocket dryLookup(int sx, int sy, int sz, int gx, int gy, int gz, boolean gapNowQ) {
+        int s = g.idx(sx, sy, sz), goal = g.idx(gx, gy, gz);
+        int h0 = -2;
+        for (DryPocket p : pockets) {
+            if (p == null || !p.live) continue;
+            if (p.maxFall16 != maxFall16 || p.hangFloor != g.hangFloor || p.gapNow != gapNowQ) continue;
+            if (h0 == -2) h0 = maxFall16 != NO_FALL_LIMIT && narrowExposed(sx, sy, sz) ? -1 : g.stand16(sx, sy, sz);
+            boolean special = h0 < 0 && startH >= 0;
+            if (special ? !(p.startSpecial && p.start == s && p.startH == startH) : !p.hasState(s << 1)) continue;
+            if (p.hasCell(goal)) continue;
+            if (stopAt != null) {
+                boolean meet = false;
+                if (stopAt.size() < p.cells.length) { for (it.unimi.dsi.fastutil.ints.IntIterator it = stopAt.iterator(); it.hasNext() && !meet; ) meet = p.hasCell(it.nextInt()); }
+                else for (int c : p.cells) if (stopAt.contains(c)) { meet = true; break; }
+                if (meet) continue;
+            }
+            boolean same = true;
+            char[] cur = g.cur;
+            for (int k = 0; k < p.reads.length && same; k++) same = cur[p.reads[k]] == p.vals[k];
+            for (int k = 0; k < p.scaf.length && same; k++) same = scaffold.contains(p.scaf[k]) == p.scafIn[k];
+            if (!same) { dryStale++; continue; }   // (kept: a cell changed in thought may be put back)
+            p.used = ++dryClock;
+            return p;
+        }
+        return null;
+    }
+
+    /** After a listed search that ran dry: close the set (probe mode) and keep it as a pocket. */
+    private void dryStore(int sx, int sy, int sz, boolean gapNowQ) {
+        int listed = dryN;
+        heap.clear();
+        int open = 0;
+        for (int k = 0; k < listed; k++) {
+            int key = dryList[k];
+            if (marked(dryT, key) && !marked(dryE, key)) { heap.push((long) (key & 1) << 32 | ((key >>> 1) & 0xffffffffL)); open++; }
+        }
+        if (open > 0) {
+            dryRoom = 64 + listed / 4;
+            dryProbe = true;
+            boolean vs = virtualStand;
+            if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); footEpoch++; }
+            footStamp = (footEpoch & 0xFFFF) << 16;
+            footOn = !footMemoOff;
+            try {
+                while (heap.size() > 0 && !dryFail) {
+                    long t = heap.pop();
+                    int i = (int) t, cls = (int) (t >>> 32);
+                    how[i] = cls == 0 ? WALK : DIG;
+                    dryProbes++;
+                    expand(i, g.xOf(i), g.yOf(i), g.zOf(i), 0, -1, false, false, null);
+                }
+            } finally { footOn = false; dryProbe = false; virtualStand = vs; heap.clear(); }
+        }
+        if (dryFail || g.recN > (1 << 21)) { dryGivenUp++; return; }
+        DryPocket p = new DryPocket();
+        int[] keys = new int[dryN];
+        int n = 0;
+        for (int k = 0; k < dryN; k++) { int key = dryList[k]; keys[n++] = key; }
+        java.util.Arrays.sort(keys, 0, n);
+        int m = 0;
+        for (int k = 0; k < n; k++) if (m == 0 || keys[k] != keys[m - 1]) keys[m++] = keys[k];
+        p.keys = java.util.Arrays.copyOf(keys, m);
+        int[] cells = new int[m];
+        int nc = 0;
+        for (int k = 0; k < m; k++) { int c = p.keys[k] >>> 1; if (nc == 0 || cells[nc - 1] != c) cells[nc++] = c; }
+        p.cells = java.util.Arrays.copyOf(cells, nc);
+        p.reads = java.util.Arrays.copyOf(g.recList, g.recN);
+        p.vals = new char[g.recN];
+        for (int k = 0; k < g.recN; k++) p.vals[k] = g.cur[p.reads[k]];
+        p.scaf = java.util.Arrays.copyOf(scafList, scafN);
+        p.scafIn = new boolean[scafN];
+        for (int k = 0; k < scafN; k++) p.scafIn[k] = scaffold.contains(p.scaf[k]);
+        p.maxFall16 = maxFall16; p.hangFloor = g.hangFloor; p.gapNow = gapNowQ;
+        p.start = g.idx(sx, sy, sz); p.startSpecial = dryStartSpecial; p.startH = startH; p.count = expanded;
+        p.live = true; p.used = ++dryClock;
+        int slot = -1;
+        for (int k = 0; k < pockets.length; k++) if (pockets[k] == null || !pockets[k].live) { slot = k; break; }
+        if (slot < 0) { slot = 0; for (int k = 1; k < pockets.length; k++) if (pockets[k].used < pockets[slot].used) slot = k; }
+        pockets[slot] = p;
+        dryStores++;
+    }
+
+    private static boolean dryStatOn;
+    private static void dryStatHook() {
+        if (dryStatOn) return;
+        dryStatOn = true;
+        String f = System.getenv("MCBX_PFDRY_STAT");
+        if (f == null) return;
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try (java.io.FileWriter w = new java.io.FileWriter(f, true)) {
+                w.write("pfdry asks=" + dryAsks + " hits=" + dryHits + " stores=" + dryStores + " given_up=" + dryGivenUp + " stale=" + dryStale + " probes=" + dryProbes + "\n");
+            } catch (java.io.IOException e) { /* (statistics only) */ }
+        }));
     }
 
     // ------------------------------------------------------------------ footing, remembered for one search
@@ -465,7 +741,7 @@ public final class Nav {
         if (FOOT_CHECK && r != isScaffold0(x, y, z)) throw new IllegalStateException("footing memo: scaffold " + x + "," + y + "," + z);
         return r;
     }
-    private boolean isScaffold0(int x, int y, int z) { return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z)) && !g.isTower(x, y, z); }
+    private boolean isScaffold0(int x, int y, int z) { return g.in(x, y, z) && scafHas(g.idx(x, y, z)) && !g.isTower(x, y, z); }
 
     /** Nothing at feet or head height of column (x,z) from level y (cells y, y+1) that doorway() would look at: no
      *  door edges, no closed gate. */
@@ -625,190 +901,7 @@ public final class Nav {
             if (++expanded > maxExpand) { if (kept != null) { push((int) (top >>> 32), i); spent = true; } break; }
             if (kept != null) { if (kept.nClosed == kept.closed.length) kept.closed = java.util.Arrays.copyOf(kept.closed, kept.nClosed * 2); kept.closed[kept.nClosed++] = i; }
             if (expanded == onceAfter && !once) goOnOnce();
-            boolean onTower = how[i] == TOWER || how[i] == WING || how[i] == STILT;
-            virtualStand = how[i] == PILLAR || how[i] == BRIDGE || onTower;
-            // a cell entered by digging or clearing holds scaffold now, but will be empty with the bot standing in it
-            boolean dug = how[i] == DIG || how[i] == CLEAR || how[i] == MINE || how[i] == SNOW;
-            // (where the bot sinks to by digging or mining, it stands on whatever is below: on a post or wall that
-            // is half a block up, and the head room is wanted for that - a drop planned from the top of a fence
-            // under a ceiling as if from the floor left the bot there for good)
-            int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[g.get(x, y - 1, z)] - 16) : s16(x, y, z);
-            if (i == start && h < 0 && startH >= 0) h = startH;
-            if (h < 0 && Grid.SWIM && !virtualStand && g.swimCell(x, y, z)) { swimMoves(i, x, y, z, c); continue; }
-            if (h < 0 && hangs(x, y, z)) { ladderMoves(i, x, y, z, c); continue; }
-            if (h < 0) {
-                for (int ty = y - 1; ty >= g.y0; ty--) {
-                    if ((y - ty) * 16 > maxFall16 + 16) break;
-                    if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP, DROP); break; }
-                    if (!g.passable(x, ty, z)) break;
-                }
-                continue;
-            }
-            boolean headUp = g.passable(x, y + 2, z) || (dug && g.passable(x, y + 3, z) && false);
-            if (dug) headUp = true;
-            // (SNOW: only what is dug is open; powder snow above the head stays)
-            if (how[i] == SNOW) headUp = g.passable(x, y + 2, z);
-            // (FLOOD_SEAL) no jump up a block while the feet are in water deeper than a thin film (26.2: the jump in
-            // water is a slow rise that ends short of the block's top - the bot waded into dips and stayed there)
-            boolean noJump = Body.FLOOD_SEAL && !virtualStand && !dug && wadeDeep(g.get(x, y, z));
-            boolean floorTower = onTower || g.isTower(x, y - 1, z);
-            boolean onScaffold = !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z));
-            int leave = onScaffold ? C_ABANDON : 0;
-            for (int d = 0; d < 4; d++) {
-                int nx = x + DX[d], nz = z + DZ[d];
-                // doors and gates: closed ones are opened to walk through on the level; nothing else goes through a door leaf
-                int door = doorway(x, y, z, d, nx, nz);
-                if (door != 0) {
-                    if (door > 0 && h == 0 && !virtualStand) {
-                        int nb = g.get(nx, y, nz);
-                        int floor = g.get(nx, y - 1, nz);
-                        boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && g.passable(nx, y + 1, nz) : s16(nx, y, nz) == 0;
-                        if (stand) relax(i, nx, y, nz, c + C_WALK + C_GATE, GATE);
-                    }
-                    continue;
-                }
-                // ladders: onto one beside the bot ...
-                if (h <= 8 && hangs(nx, y, nz)) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
-                int hu = headUp ? s16(nx, y + 1, nz) : -1;
-                int hl = s16(nx, y, nz);
-                // ... or down one through the closed trapdoor in the floor beside the bot
-                if (h == 0 && hl == 0 && g.rung(nx, y - 1, nz) == 3) relax(i, nx, y - 1, nz, c + C_WALK + C_GATE + C_DESCEND, LADDER);
-                if (hl >= 0) {
-                    int rise = hl - h;
-                    // stepping up needs the head room on this side too
-                    if (rise <= 9) { if (rise <= 0 ? headClear(nx, y, nz, h) : (hl + 29 <= 32 || headUp)) relax(i, nx, y, nz, c + C_WALK, WALK); }
-                    else if (rise <= 19 && headUp && !noJump) relax(i, nx, y, nz, c + C_JUMP, JUMP);
-                } else if (hu >= 0) {
-                    int rise = 16 + hu - h;
-                    if (rise <= 9) relax(i, nx, y + 1, nz, c + C_WALK, WALK);
-                    else if (rise <= 19 && !noJump) relax(i, nx, y + 1, nz, c + C_JUMP, JUMP);
-                    // MINE_FENCE: what stands there can be stood on but is too high to get onto - a fence, a wall: a
-                    // search that may break through may break through it. Before, such a block was never offered for
-                    // breaking, and a bot fenced in stayed fenced in.
-                    else if (mine != null) mineThrough(i, nx, y, nz, c);
-                } else if (h == 0 && clearable(nx, y, nz)) {
-                    // own scaffolding in the way on level ground: take it down and walk on
-                    int n = (isScaffold(nx, y, nz) ? 1 : 0) + (isScaffold(nx, y + 1, nz) ? 1 : 0);
-                    relax(i, nx, y, nz, c + C_WALK + n * C_CLEAR, CLEAR);
-                } else if (snowOn && h == 0 && snowMoves(i, x, y, z, nx, nz, c, floorTower, scaffoldOk)) {
-                    // (relaxed inside)
-                } else if (mine != null && mineThrough(i, nx, y, nz, c)) {
-                    // (relaxed inside)
-                } else if (g.passable(nx, y, nz) && g.passable(nx, y + 1, nz) && headClear(nx, y, nz, h)) {
-                    boolean stepDown = false;
-                    // (SWIM) into the water beside or below: the first cell down the column that is not air
-                    if (Grid.SWIM && !virtualStand) {
-                        for (int ty = y; ty >= g.y0 && y - ty <= 40; ty--) {
-                            if (g.swimCell(nx, ty, nz)) { relax(i, nx, ty, nz, c + C_WALK + C_SWIM + (y - ty) / 2 + leave, SWIM); break; }
-                            if (!g.isAir(nx, ty, nz)) break;
-                        }
-                    }
-                    // down the column beside: the first level with a floor (stand16 >= 0), a ladder, or something solid
-                    int land = landing(nx, y - 1, nz), ty = land >> 2;
-                    if ((land & 3) == L_STAND) {
-                        int hd = s16(nx, ty, nz);
-                        int fall = (y - ty) * 16 + h - hd;
-                        if (fall <= maxFall16) {
-                            // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
-                            relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
-                            stepDown = fall <= 10;
-                        }
-                    } else if ((land & 3) == L_HANG) {
-                        // (a ladder in the hole: caught by it)
-                        relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty), LADDER);
-                    }
-                    // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
-                    if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
-                        && (virtualStand || Ray.fullOutline(g.get(x, y - 1, z))) && (g.isAir(nx, y - 1, nz) || (Body.FLOOD_SEAL && StateInfo.water[g.get(nx, y - 1, nz)])) && scaffoldOk.ok(nx, y - 1, nz)) {
-                        // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
-                        relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
-                    }
-                    // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
-                    // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
-                    // column that stands on something
-                    if (wingOn && h == 0 && !stepDown && floorTower && !dug && (onTower || !virtualStand) && !g.isTower(x, y, z) && !g.isTower(x, y + 1, z)) {
-                        if (g.isAir(nx, y - 1, nz) && g.isAir(nx, y, nz) && towerRule != null && towerRule.ok(nx, y - 1, nz)) {
-                            if (wingDist(i) < WING_LEN) relax(i, nx, y, nz, c + C_TOWER + towerPenalty, WING);
-                            else if (stiltOn && g.isAir(x, y - 2, z) && scaffoldOk.ok(x, y - 2, z))
-                                relax(i, nx, y, nz, c + C_TOWER + towerPenalty + C_PILLAR + scaffoldPenalty, STILT);
-                        }
-                    }
-                }
-            }
-            // GAP: a jump straight across 1+ open columns onto a floor at most one up (Gap's measured table)
-            // (not from the top of a scaffolding column or the bot's own loose blocks - jumping off leaves them standing to
-            // be come back for)
-            if (gapNow && h == 0 && !dug && headUp && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
-                && !(floorTower || onScaffold || virtualStand)) gapMoves(i, x, y, z, c);
-            // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
-            if (scaffoldOk != null && h == 0 && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
-                && (virtualStand || dug || flatTop(g.get(x, y - 1, z)))) {
-                relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
-            }
-            // standing on a fence or wall (half a block up in an empty cell): a jump still clears the cell, the block
-            // goes onto the post
-            if (scaffoldOk != null && h > 0 && h <= 8 && !virtualStand && !dug && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
-                && StateInfo.colTop[g.get(x, y - 1, z)] == 16 + h && !StateInfo.interactive[g.get(x, y - 1, z)]) {
-                relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
-            }
-            // last resort: break the block of the build underfoot and drop to whatever is below
-            if (mine != null && !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && !scaffold.contains(g.idx(x, y - 1, z))) {
-                int t = mineAt(x, y - 1, z);
-                if (t > 0) {
-                    for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
-                        int below = g.get(x, ty, z);
-                        if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
-                        if (Grid.colTopS(below) != 0) break;
-                    }
-                }
-            }
-            // the same when standing half a block up on a post or wall below (nothing in the own cell): break the post
-            if (mine != null && !virtualStand && !dug && h > 0 && g.passable(x, y, z) && g.in(x, y - 1, z) && !scaffold.contains(g.idx(x, y - 1, z))) {
-                int t = mineAt(x, y - 1, z);
-                if (t > 0) {
-                    for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
-                        int below = g.get(x, ty, z);
-                        if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
-                        if (Grid.colTopS(below) != 0) break;
-                    }
-                }
-            }
-            // the same when standing on something low inside the own cell (a slab ...): break that
-            if (mine != null && !virtualStand && h > 0 && h < 16 && g.in(x, y, z)) {
-                int t = mineAt(x, y, z);
-                if (t > 0) {
-                    for (int ty = y - 1; ty >= g.y0 - 1; ty--) {
-                        int below = g.get(x, ty, z);
-                        if (Grid.colTopS(below) >= 16) { if (ty + 1 < y && (y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
-                        if (Grid.colTopS(below) != 0) break;
-                    }
-                }
-            }
-            // take down the scaffold block underfoot and sink
-            if (!virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z))) {
-                for (int ty = y - 1; ty >= g.y0; ty--) {
-                    if (ty < y - 1 && !g.passable(x, ty, z)) break;
-                    // (fall damage) no deeper than a drop may be: the bot would not break the block (dangerousBreak)
-                    if ((y - ty) * 16 > maxFall16) break;
-                    // the cell we sink into: standable once the block is gone if there is support below it
-                    int below = g.get(x, ty - 1, z);
-                    if (Grid.colTopS(below) >= 16) { relax(i, x, ty, z, c + C_DIG + (y - 1 - ty) / 2, DIG); break; }
-                    if (Grid.colTopS(below) != 0) break;
-                }
-            }
-            // scaffolding columns: rise inside one, sink through one, or put one up / make one taller
-            if (h == 0) {
-                boolean sHere = !virtualStand && g.isTower(x, y, z);
-                boolean head2 = g.passable(x, y + 2, z);
-                if (sHere && head2) relax(i, x, y + 1, z, c + C_CLIMB, CLIMB);
-                if (!virtualStand && !dug && g.isTower(x, y - 1, z) && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
-                if (towerRule != null && !sHere && !dug && head2 && g.isAir(x, y, z) && (onTower || towerBase(x, y, z)) && towerRule.ok(x, y, z)) {
-                    // a new column that starts up on the build (not on the ground, not on another column) is harder to
-                    // get back to when it has to come down
-                    boolean perched = !onTower && y > g.oy && !StateInfo.scaffolding[g.get(x, y - 1, z)];
-                    relax(i, x, y + 1, z, c + C_TOWER + towerPenalty + (perched ? perchPenalty : 0), TOWER);
-                }
-            }
+            expand(i, x, y, z, c, start, wingOn, stiltOn, scaffoldOk);
         }
         // (nothing left to expand: there is no route. Stopped by the budget: there may be one - the caller must not
         // take that for "no")
@@ -828,6 +921,196 @@ public final class Nav {
         totalExpanded += expanded;
         newExpanded = expanded;
         return false;
+    }
+
+    /** One expansion of the search: the moves from node i (at x,y,z, reached at cost c). (MCBX_PFDRY: also the dry
+     *  pockets' probe, which expands states the search tried but did not expand: the same code.) */
+    private void expand(int i, int x, int y, int z, int c, int start, boolean wingOn, boolean stiltOn, CellRule scaffoldOk) {
+        boolean onTower = how[i] == TOWER || how[i] == WING || how[i] == STILT;
+        virtualStand = how[i] == PILLAR || how[i] == BRIDGE || onTower;
+        // a cell entered by digging or clearing holds scaffold now, but will be empty with the bot standing in it
+        boolean dug = how[i] == DIG || how[i] == CLEAR || how[i] == MINE || how[i] == SNOW;
+        // (where the bot sinks to by digging or mining, it stands on whatever is below: on a post or wall that
+        // is half a block up, and the head room is wanted for that - a drop planned from the top of a fence
+        // under a ceiling as if from the floor left the bot there for good)
+        int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[g.get(x, y - 1, z)] - 16) : s16(x, y, z);
+        if (DRY && dryRec && !dryProbe) dryExpanded(i, how[i], i == start && h < 0 && startH >= 0);
+        if (i == start && h < 0 && startH >= 0) h = startH;
+        if (h < 0 && Grid.SWIM && !virtualStand && g.swimCell(x, y, z)) { swimMoves(i, x, y, z, c); return; }
+        if (h < 0 && hangs(x, y, z)) { ladderMoves(i, x, y, z, c); return; }
+        if (h < 0) {
+            for (int ty = y - 1; ty >= g.y0; ty--) {
+                if ((y - ty) * 16 > maxFall16 + 16) break;
+                if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP, DROP); break; }
+                if (!g.passable(x, ty, z)) break;
+            }
+            return;
+        }
+        boolean headUp = g.passable(x, y + 2, z) || (dug && g.passable(x, y + 3, z) && false);
+        if (dug) headUp = true;
+        // (SNOW: only what is dug is open; powder snow above the head stays)
+        if (how[i] == SNOW) headUp = g.passable(x, y + 2, z);
+        // (FLOOD_SEAL) no jump up a block while the feet are in water deeper than a thin film (26.2: the jump in
+        // water is a slow rise that ends short of the block's top - the bot waded into dips and stayed there)
+        boolean noJump = Body.FLOOD_SEAL && !virtualStand && !dug && wadeDeep(g.get(x, y, z));
+        boolean floorTower = onTower || g.isTower(x, y - 1, z);
+        boolean onScaffold = !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z));
+        int leave = onScaffold ? C_ABANDON : 0;
+        for (int d = 0; d < 4; d++) {
+            int nx = x + DX[d], nz = z + DZ[d];
+            // doors and gates: closed ones are opened to walk through on the level; nothing else goes through a door leaf
+            int door = doorway(x, y, z, d, nx, nz);
+            if (door != 0) {
+                if (door > 0 && h == 0 && !virtualStand) {
+                    int nb = g.get(nx, y, nz);
+                    int floor = g.get(nx, y - 1, nz);
+                    boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && g.passable(nx, y + 1, nz) : s16(nx, y, nz) == 0;
+                    if (stand) relax(i, nx, y, nz, c + C_WALK + C_GATE, GATE);
+                }
+                continue;
+            }
+            // ladders: onto one beside the bot ...
+            if (h <= 8 && hangs(nx, y, nz)) { relax(i, nx, y, nz, c + C_WALK + (g.rung(nx, y, nz) == 3 ? C_GATE : 0), LADDER); continue; }
+            int hu = headUp ? s16(nx, y + 1, nz) : -1;
+            int hl = s16(nx, y, nz);
+            // ... or down one through the closed trapdoor in the floor beside the bot
+            if (h == 0 && hl == 0 && g.rung(nx, y - 1, nz) == 3) relax(i, nx, y - 1, nz, c + C_WALK + C_GATE + C_DESCEND, LADDER);
+            if (hl >= 0) {
+                int rise = hl - h;
+                // stepping up needs the head room on this side too
+                if (rise <= 9) { if (rise <= 0 ? headClear(nx, y, nz, h) : (hl + 29 <= 32 || headUp)) relax(i, nx, y, nz, c + C_WALK, WALK); }
+                else if (rise <= 19 && headUp && !noJump) relax(i, nx, y, nz, c + C_JUMP, JUMP);
+            } else if (hu >= 0) {
+                int rise = 16 + hu - h;
+                if (rise <= 9) relax(i, nx, y + 1, nz, c + C_WALK, WALK);
+                else if (rise <= 19 && !noJump) relax(i, nx, y + 1, nz, c + C_JUMP, JUMP);
+                // MINE_FENCE: what stands there can be stood on but is too high to get onto - a fence, a wall: a
+                // search that may break through may break through it. Before, such a block was never offered for
+                // breaking, and a bot fenced in stayed fenced in.
+                else if (mine != null) mineThrough(i, nx, y, nz, c);
+            } else if (h == 0 && clearable(nx, y, nz)) {
+                // own scaffolding in the way on level ground: take it down and walk on
+                int n = (isScaffold(nx, y, nz) ? 1 : 0) + (isScaffold(nx, y + 1, nz) ? 1 : 0);
+                relax(i, nx, y, nz, c + C_WALK + n * C_CLEAR, CLEAR);
+            } else if (snowOn && h == 0 && snowMoves(i, x, y, z, nx, nz, c, floorTower, scaffoldOk)) {
+                // (relaxed inside)
+            } else if (mine != null && mineThrough(i, nx, y, nz, c)) {
+                // (relaxed inside)
+            } else if (g.passable(nx, y, nz) && g.passable(nx, y + 1, nz) && headClear(nx, y, nz, h)) {
+                boolean stepDown = false;
+                // (SWIM) into the water beside or below: the first cell down the column that is not air
+                if (Grid.SWIM && !virtualStand) {
+                    for (int ty = y; ty >= g.y0 && y - ty <= 40; ty--) {
+                        if (g.swimCell(nx, ty, nz)) { relax(i, nx, ty, nz, c + C_WALK + C_SWIM + (y - ty) / 2 + leave, SWIM); break; }
+                        if (!g.isAir(nx, ty, nz)) break;
+                    }
+                }
+                // down the column beside: the first level with a floor (stand16 >= 0), a ladder, or something solid
+                int land = landing(nx, y - 1, nz), ty = land >> 2;
+                if ((land & 3) == L_STAND) {
+                    int hd = s16(nx, ty, nz);
+                    int fall = (y - ty) * 16 + h - hd;
+                    if (fall <= maxFall16) {
+                        // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
+                        relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
+                        stepDown = fall <= 10;
+                    }
+                } else if ((land & 3) == L_HANG) {
+                    // (a ladder in the hole: caught by it)
+                    relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty), LADDER);
+                }
+                // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
+                if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
+                    && (virtualStand || Ray.fullOutline(g.get(x, y - 1, z))) && (g.isAir(nx, y - 1, nz) || (Body.FLOOD_SEAL && StateInfo.water[g.get(nx, y - 1, nz)])) && scaffoldOk.ok(nx, y - 1, nz)) {
+                    // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
+                    relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
+                }
+                // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
+                // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
+                // column that stands on something
+                if (wingOn && h == 0 && !stepDown && floorTower && !dug && (onTower || !virtualStand) && !g.isTower(x, y, z) && !g.isTower(x, y + 1, z)) {
+                    if (g.isAir(nx, y - 1, nz) && g.isAir(nx, y, nz) && towerRule != null && towerRule.ok(nx, y - 1, nz)) {
+                        if (wingDist(i) < WING_LEN) relax(i, nx, y, nz, c + C_TOWER + towerPenalty, WING);
+                        else if (stiltOn && g.isAir(x, y - 2, z) && scaffoldOk.ok(x, y - 2, z))
+                            relax(i, nx, y, nz, c + C_TOWER + towerPenalty + C_PILLAR + scaffoldPenalty, STILT);
+                    }
+                }
+            }
+        }
+        // GAP: a jump straight across 1+ open columns onto a floor at most one up (Gap's measured table)
+        // (not from the top of a scaffolding column or the bot's own loose blocks - jumping off leaves them standing to
+        // be come back for)
+        if (gapNow && h == 0 && !dug && headUp && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
+            && !(floorTower || onScaffold || virtualStand)) gapMoves(i, x, y, z, c);
+        // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
+        if (scaffoldOk != null && h == 0 && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
+            && (virtualStand || dug || flatTop(g.get(x, y - 1, z)))) {
+            relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
+        }
+        // standing on a fence or wall (half a block up in an empty cell): a jump still clears the cell, the block
+        // goes onto the post
+        if (scaffoldOk != null && h > 0 && h <= 8 && !virtualStand && !dug && headUp && g.isAir(x, y, z) && g.passable(x, y + 1, z) && scaffoldOk.ok(x, y, z)
+            && StateInfo.colTop[g.get(x, y - 1, z)] == 16 + h && !StateInfo.interactive[g.get(x, y - 1, z)]) {
+            relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
+        }
+        // last resort: break the block of the build underfoot and drop to whatever is below
+        if (mine != null && !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && !scafHas(g.idx(x, y - 1, z))) {
+            int t = mineAt(x, y - 1, z);
+            if (t > 0) {
+                for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
+                    int below = g.get(x, ty, z);
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
+                    if (Grid.colTopS(below) != 0) break;
+                }
+            }
+        }
+        // the same when standing half a block up on a post or wall below (nothing in the own cell): break the post
+        if (mine != null && !virtualStand && !dug && h > 0 && g.passable(x, y, z) && g.in(x, y - 1, z) && !scafHas(g.idx(x, y - 1, z))) {
+            int t = mineAt(x, y - 1, z);
+            if (t > 0) {
+                for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
+                    int below = g.get(x, ty, z);
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
+                    if (Grid.colTopS(below) != 0) break;
+                }
+            }
+        }
+        // the same when standing on something low inside the own cell (a slab ...): break that
+        if (mine != null && !virtualStand && h > 0 && h < 16 && g.in(x, y, z)) {
+            int t = mineAt(x, y, z);
+            if (t > 0) {
+                for (int ty = y - 1; ty >= g.y0 - 1; ty--) {
+                    int below = g.get(x, ty, z);
+                    if (Grid.colTopS(below) >= 16) { if (ty + 1 < y && (y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
+                    if (Grid.colTopS(below) != 0) break;
+                }
+            }
+        }
+        // take down the scaffold block underfoot and sink
+        if (!virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z))) {
+            for (int ty = y - 1; ty >= g.y0; ty--) {
+                if (ty < y - 1 && !g.passable(x, ty, z)) break;
+                // (fall damage) no deeper than a drop may be: the bot would not break the block (dangerousBreak)
+                if ((y - ty) * 16 > maxFall16) break;
+                // the cell we sink into: standable once the block is gone if there is support below it
+                int below = g.get(x, ty - 1, z);
+                if (Grid.colTopS(below) >= 16) { relax(i, x, ty, z, c + C_DIG + (y - 1 - ty) / 2, DIG); break; }
+                if (Grid.colTopS(below) != 0) break;
+            }
+        }
+        // scaffolding columns: rise inside one, sink through one, or put one up / make one taller
+        if (h == 0) {
+            boolean sHere = !virtualStand && g.isTower(x, y, z);
+            boolean head2 = g.passable(x, y + 2, z);
+            if (sHere && head2) relax(i, x, y + 1, z, c + C_CLIMB, CLIMB);
+            if (!virtualStand && !dug && g.isTower(x, y - 1, z) && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
+            if (towerRule != null && !sHere && !dug && head2 && g.isAir(x, y, z) && (onTower || towerBase(x, y, z)) && towerRule.ok(x, y, z)) {
+                // a new column that starts up on the build (not on the ground, not on another column) is harder to
+                // get back to when it has to come down
+                boolean perched = !onTower && y > g.oy && !StateInfo.scaffolding[g.get(x, y - 1, z)];
+                relax(i, x, y + 1, z, c + C_TOWER + towerPenalty + (perched ? perchPenalty : 0), TOWER);
+            }
+        }
     }
 
     /** SWIM: from a swim cell: on through the water at the surface, or out onto a bank level with it or one up. */
@@ -963,7 +1246,7 @@ public final class Nav {
         int below = g.get(x, y - 1, z);
         if (StateInfo.scaffolding[below]) return true;
         if (!StateInfo.sturdyTop[below]) return false;
-        return !(g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z)));
+        return !(g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z)));
     }
 
     /** A block one can put another block on top of and stand on: full, level top face. */
