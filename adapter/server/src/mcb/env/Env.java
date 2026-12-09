@@ -224,10 +224,15 @@ public final class Env {
     /** A hopper's ticker, left out while skipHoppers. */
     private final class GateHopper implements net.minecraft.world.level.block.entity.TickingBlockEntity {
         final net.minecraft.world.level.block.entity.TickingBlockEntity inner;
-        GateHopper(net.minecraft.world.level.block.entity.TickingBlockEntity inner) { this.inner = inner; }
+        /** (javaspeed, MCBX_HOPPERINC) the ticker's position when it was wrapped; a level ticker is bound to one position for good. */
+        final net.minecraft.core.BlockPos pos0;
+        GateHopper(net.minecraft.world.level.block.entity.TickingBlockEntity inner) { this.inner = inner; this.pos0 = inner.getPos(); }
         @Override public void tick() { if (!skipHoppers) inner.tick(); }
-        @Override public boolean isRemoved() { return inner.isRemoved(); }
-        @Override public net.minecraft.core.BlockPos getPos() { return inner.getPos(); }
+        // (javaspeed, MCBX_HOPPERINC) in a tick that leaves the hoppers out, the level's loop still asks each of ~10,000
+        // wrappers "removed?" and "where?" through three more wrappers. Then: not removed (a removed one is taken out of
+        // the list in the next tick that ticks hoppers; being in the list has no other effect) and the remembered position.
+        @Override public boolean isRemoved() { return skipHoppers && hopperIncState > 0 ? false : inner.isRemoved(); }
+        @Override public net.minecraft.core.BlockPos getPos() { return skipHoppers && hopperIncState > 0 ? pos0 : inner.getPos(); }
         @Override public String getType() { return inner.getType(); }
     }
 
