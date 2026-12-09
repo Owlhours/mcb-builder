@@ -1961,15 +1961,16 @@ abstract class Moves extends BuildState {
                     if (hi >= 0 && g.tgt[hi] != 0 && (StateInfo.chest[w] || StateInfo.interactive[w])) { why = "container over the head"; break; }
                     settle();
                     var e = c.eye();
-                    double ax = x + 0.5, ay = y + 2.0, az = z + 0.5;
-                    if (findBreak(x, y + 2, z, e.x, e.y, e.z, click)) { ax = click.ax; ay = click.ay; az = click.az; }
+                    double ax = x + 0.5, ay = y + 2.1, az = z + 0.5;
+                    boolean fb = findBreak(x, y + 2, z, e.x, e.y, e.z, click);
+                    if (fb) { ax = click.ax; ay = click.ay; az = click.az; }
                     pitAllow = new int[] {x, y + 2, z};
                     boolean broke; String diag = "";
                     try {
                         if (verbose) diag = " mayBreak=" + mayBreak(x, y + 2, z) + " dangerous=" + dangerousBreak(x, y + 2, z) + " noFooting=" + noFootingUnder(x, y + 2, z) + " ticks=" + breakTicks(w) + " inGrid=" + g.in(x, y + 2, z);
                         broke = breakBlock(x, y + 2, z, ax, ay, az, Math.max(60, Math.min(3000, breakTicks(w) * 5 + 40)));   // (x5: in water or off the ground)
                     } finally { pitAllow = null; }
-                    if (!broke) { why = "break failed: " + StateInfo.name(w) + " natural=" + naturalGround(w) + diag + " now=" + StateInfo.name(g.get(x, y + 2, z)); break; }
+                    if (!broke) { why = "break failed: " + StateInfo.name(w) + " natural=" + naturalGround(w) + diag + " now=" + StateInfo.name(g.get(x, y + 2, z)) + " findBreak=" + fb + " aim=" + String.format("%.2f,%.2f,%.2f", ax - g.ox, ay - g.oy, az - g.oz) + " eye=" + String.format("%.2f,%.2f,%.2f", e.x - g.ox, e.y - g.oy, e.z - g.oz) + " ground=" + c.onGround() + " hit=" + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z) + "/" + c.lastHit().faceName()); break; }
                     if (hi >= 0 && g.tgt[hi] != 0) { deferred.add(hi); brokenOut.add(hi); pitBorrowed++; }
                     for (int q = 0; q < 12; q++) tick();   // (sand or gravel above comes down now)
                 }
