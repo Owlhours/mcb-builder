@@ -920,7 +920,7 @@ public final class Nav {
             boolean nar;
             if (i >= 0) {
                 int v = foot[i];
-                if ((v & K_NAR) == 0) { v |= K_NAR | ((Grid.PFC ? narrowExposedAt(i, x, y, z) : narrowExposed(x, y, z)) ? F_NAR : 0); foot[i] = v; }
+                if ((v & K_NAR) == 0) v = narMiss(i, x, y, z, v);
                 nar = (v & F_NAR) != 0;
                 if (PFM_CHECK) pfmCheckNar(nar, x, y, z);
             } else nar = narrowExposed(x, y, z);
@@ -928,10 +928,21 @@ public final class Nav {
         }
         if (i < 0) return g.stand16(x, y, z);
         int v = foot[i];
-        if ((v & K_S16) == 0) { v |= K_S16 | ((Grid.PFC ? g.stand16At(true, i, x, y, z) : g.stand16(x, y, z)) + 1) << 1; foot[i] = v; }
+        if ((v & K_S16) == 0) v = s16Miss(i, x, y, z, v);
         int h = ((v >> 1) & 31) - 1;
         if (FOOT_CHECK) footCheckS16(h, x, y, z);
         return h;
+    }
+    // (javaspeed) s16m's memo misses (once per cell and search) in their own methods: inlined, they made s16m's machine
+    // code "big" (> InlineSmallCode), and C2 then inlined s16m nowhere. At their call sites (a minority of s16m's
+    // calls) C2 does not inline them (cold, > MaxInlineSize), so s16m stays small. Same writes in the same order.
+    private int narMiss(int i, int x, int y, int z, int v) {
+        v |= K_NAR | ((Grid.PFC ? narrowExposedAt(i, x, y, z) : narrowExposed(x, y, z)) ? F_NAR : 0); foot[i] = v;
+        return v;
+    }
+    private int s16Miss(int i, int x, int y, int z, int v) {
+        v |= K_S16 | ((Grid.PFC ? g.stand16At(true, i, x, y, z) : g.stand16(x, y, z)) + 1) << 1; foot[i] = v;
+        return v;
     }
 
     /** (check) s16 worked out afresh, without the memo */
