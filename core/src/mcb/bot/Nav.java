@@ -356,6 +356,8 @@ public final class Nav {
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && (g.outside == null || DRY_OUT) && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return drySearch(sx, sy, sz, gx, gy, gz, maxExpand);
+        if (RPL && stopAt == null && goalAny == null && mine == null && kept == null && !snowOn && g.cur.length < (1 << 30)
+            && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return rplSearch(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
         return search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
     }
 
@@ -450,7 +452,7 @@ public final class Nav {
     /** A question of the scaffold set (listed while a pocket is made). */
     private boolean scafHas(int i) {
         boolean r = scaffold.contains(i);
-        if (DRY && dryRec && dryVerify == null) {
+        if ((DRY && dryRec && dryVerify == null) || (RPL && rplRec)) {
             long b = 1L << i; int w = i >>> 6;
             if ((scafMark[w] & b) == 0) {
                 scafMark[w] |= b;
@@ -632,6 +634,141 @@ public final class Nav {
         pockets[slot] = p;
         dryStores++;
     }
+
+    // ------------------------------------------------------------------ MCBX_PFREPLAY
+    /**
+     * A search is a function of what it reads. A question that found nothing is kept with everything it read: its
+     * parameters (start, goal, budget and what cuts it, startH, the cost and estimate settings, the switches it asks),
+     * every grid cell read through Grid.get (inside and outside the grid) and every scaffold-set question, with the
+     * answers; every answer of the scaffold rule and of the tower rule (both read only the bot's state, no side
+     * effects; asked again at each use); the blocked edges as a whole; and what the gates said (gapGate, wingGate,
+     * stiltGate, asked again as search0 asks them). The same question asked again while all of that still holds gets
+     * what the search left: false, and the same expanded / exhausted / newExpanded / wentOnce / lastBudget / keptBudget /
+     * totalExpanded step / virtualStand / gapNow. Only questions with no stop cells, no goalAny, no mine rule, not kept
+     * (and not snowOn). For Moves.wayOut's second question (scaffold rule, out of budget: 43 % of the client env's
+     * main thread). MCBX_PFREPLAY=check runs the real search beside every replay and compares all of it.
+     */
+    static final boolean RPL = PerfSw.PFREPLAY != PerfSw.OFF, RPL_CHECK = PerfSw.PFREPLAY == PerfSw.CHECK;
+    private boolean rplRec;
+    private CellRule rplOrigScaf, rplOrigTower;
+    private final it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap rplScafAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap(), rplTowerAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap();
+    private final Replay[] replays = new Replay[16];
+    private long rplClock;
+    static long rplAsks, rplHits, rplStores, rplStale;
+
+    private static final class Replay {
+        boolean live; long used;
+        // the question
+        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, towerPenalty, perchPenalty;
+        boolean hangFloor, gapOn, towersOn, freeStilts, scafRule, towerRuleSet, gapNow, wingOn, stiltOn;
+        long[] blocked;
+        // what it read
+        int[] reads; char[] vals; long[] outKeys; int[] outVals; int[] scaf; boolean[] scafIn;
+        long[] scafQ; boolean[] scafQAns; long[] towerQ; boolean[] towerQAns;
+        // what it left
+        int expanded, newExpanded, lastBudget, keptBudget; long totalStep; boolean exhausted, wentOnce, virtualStand;
+    }
+
+    private long[] blockedSorted() { long[] b = blockedEdges.toLongArray(); java.util.Arrays.sort(b); return b; }
+
+    private boolean rplSame(Replay r, int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        return r.sx == sx && r.sy == sy && r.sz == sz && r.gx == gx && r.gy == gy && r.gz == gz && r.maxExpand == maxExpand && r.effort == effort
+            && r.extraEffort == extraEffort && r.onceAfter == onceAfter && r.startH == startH && r.maxFall16 == maxFall16 && r.climbH == climbH
+            && r.scaffoldPenalty == scaffoldPenalty && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.hangFloor == g.hangFloor
+            && r.gapOn == gapOn && r.towersOn == towersOn && r.freeStilts == freeStilts && r.scafRule == (scaffoldOk != null) && r.towerRuleSet == (towerRule != null);
+    }
+
+    private static int kx(long k) { return (int) (k >> 38); }
+    private static int kz(long k) { return (int) (k << 26 >> 38); }
+    private static int ky(long k) { return (int) (k << 52 >> 52); }
+
+    /** Does replay r still hold (everything it read reads the same)? Asks the gates and rules as the search would. */
+    private boolean rplValid(Replay r, CellRule scaffoldOk) {
+        boolean gn = gapOn && (gapGate == null || gapGate.getAsBoolean());
+        if (gn != r.gapNow) return false;
+        boolean wo = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
+        if (wo != r.wingOn) return false;
+        boolean so = wo && stiltGate != null && stiltGate.getAsBoolean();
+        if (so != r.stiltOn) return false;
+        if (!java.util.Arrays.equals(r.blocked, blockedEdges.isEmpty() ? EMPTY_L : blockedSorted())) return false;
+        char[] cur = g.cur;
+        for (int k = 0; k < r.reads.length; k++) if (cur[r.reads[k]] != r.vals[k]) return false;
+        for (int k = 0; k < r.scaf.length; k++) if (scaffold.contains(r.scaf[k]) != r.scafIn[k]) return false;
+        if (r.outKeys != null) for (int k = 0; k < r.outKeys.length; k++) if (g.outsideAt(r.outKeys[k]) != r.outVals[k]) return false;
+        for (int k = 0; k < r.scafQ.length; k++) { long q = r.scafQ[k]; if (scaffoldOk.ok(kx(q), ky(q), kz(q)) != r.scafQAns[k]) return false; }
+        for (int k = 0; k < r.towerQ.length; k++) { long q = r.towerQ[k]; if (towerRule.ok(kx(q), ky(q), kz(q)) != r.towerQAns[k]) return false; }
+        return true;
+    }
+    private static final long[] EMPTY_L = new long[0];
+
+    private boolean rplSearch(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
+        rplAsks++;
+        for (Replay r : replays) {
+            if (r == null || !r.live || !rplSame(r, sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk)) continue;
+            if (!rplValid(r, scaffoldOk)) { rplStale++; continue; }
+            rplHits++;
+            r.used = ++rplClock;
+            if (RPL_CHECK) {
+                long t0 = totalExpanded;
+                boolean res = search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+                if (res || expanded != r.expanded || exhausted != r.exhausted || newExpanded != r.newExpanded || wentOnce != r.wentOnce || lastBudget != r.lastBudget
+                    || keptBudget != r.keptBudget || totalExpanded - t0 != r.totalStep || virtualStand != r.virtualStand || gapNow != r.gapNow || length != 0 || reached != -1)
+                    throw new IllegalStateException("MCBX_PFREPLAY=check: replay of " + sx + "," + sy + "," + sz + " -> " + gx + "," + gy + "," + gz + " differs: found " + res + " expanded " + expanded + "/" + r.expanded + " exhausted " + exhausted + "/" + r.exhausted + " wentOnce " + wentOnce + "/" + r.wentOnce);
+                return false;
+            }
+            // what search0 leaves after such a question (not continued, not found)
+            epoch++; heap.clear(); once = false; length = 0; searches++; reached = -1;
+            tx = gx; ty = gy; tz = gz; gapNow = r.gapNow;
+            scaffoldMoves = 0; towerMoves = 0; gapMoves = 0;
+            expanded = r.expanded; newExpanded = r.newExpanded; exhausted = r.exhausted; wentOnce = r.wentOnce; lastBudget = r.lastBudget; keptBudget = r.keptBudget;
+            totalExpanded += r.totalStep; virtualStand = r.virtualStand;
+            return false;
+        }
+        // a real search, listed
+        if (scafMark == null) scafMark = new long[(g.cur.length + 63) >>> 6];
+        scafN = 0; rplScafAns.clear(); rplTowerAns.clear();
+        rplOrigScaf = scaffoldOk; rplOrigTower = towerRule;
+        CellRule rs = scaffoldOk == null ? null : (x, y, z) -> { boolean a = rplOrigScaf.ok(x, y, z); rplScafAns.put(Grid.outKey(x, y, z), a); return a; };
+        if (towerRule != null) towerRule = (x, y, z) -> { boolean a = rplOrigTower.ok(x, y, z); rplTowerAns.put(Grid.outKey(x, y, z), a); return a; };
+        long t0 = totalExpanded;
+        boolean blockedWas = !blockedEdges.isEmpty();
+        long[] blocked = blockedWas ? blockedSorted() : EMPTY_L;
+        rplWing = false; rplStilt = false;
+        g.recStart(); rplRec = true;
+        boolean res;
+        try { res = search1(sx, sy, sz, gx, gy, gz, maxExpand, rs); }
+        finally {
+            rplRec = false; g.recStop(); towerRule = rplOrigTower; rplOrigScaf = null; rplOrigTower = null;
+            for (int k = 0; k < scafN; k++) scafMark[scafList[k] >>> 6] = 0;
+        }
+        if (res || g.recN + g.recOutN > (1 << 21)) return res;
+        Replay r = new Replay();
+        r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.onceAfter = onceAfter;
+        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty;
+        r.hangFloor = g.hangFloor; r.gapOn = gapOn; r.towersOn = towersOn; r.freeStilts = freeStilts; r.scafRule = scaffoldOk != null; r.towerRuleSet = towerRule != null;
+        r.gapNow = gapNow; r.wingOn = rplWing; r.stiltOn = rplStilt;
+        r.blocked = blocked;
+        r.reads = java.util.Arrays.copyOf(g.recList, g.recN); r.vals = new char[g.recN];
+        for (int k = 0; k < g.recN; k++) r.vals[k] = g.cur[r.reads[k]];
+        if (g.outside != null) { r.outKeys = java.util.Arrays.copyOf(g.recOutKey, g.recOutN); r.outVals = java.util.Arrays.copyOf(g.recOutVal, g.recOutN); }
+        r.scaf = java.util.Arrays.copyOf(scafList, scafN); r.scafIn = new boolean[scafN];
+        for (int k = 0; k < scafN; k++) r.scafIn[k] = scaffold.contains(r.scaf[k]);
+        r.scafQ = rplScafAns.keySet().toLongArray(); r.scafQAns = new boolean[r.scafQ.length];
+        for (int k = 0; k < r.scafQ.length; k++) r.scafQAns[k] = rplScafAns.get(r.scafQ[k]);
+        r.towerQ = rplTowerAns.keySet().toLongArray(); r.towerQAns = new boolean[r.towerQ.length];
+        for (int k = 0; k < r.towerQ.length; k++) r.towerQAns[k] = rplTowerAns.get(r.towerQ[k]);
+        r.expanded = expanded; r.newExpanded = newExpanded; r.exhausted = exhausted; r.wentOnce = wentOnce; r.lastBudget = lastBudget; r.keptBudget = keptBudget;
+        r.totalStep = totalExpanded - t0; r.virtualStand = virtualStand;
+        r.live = true; r.used = ++rplClock;
+        int slot = -1;
+        for (int k = 0; k < replays.length; k++) if (replays[k] == null || !replays[k].live) { slot = k; break; }
+        if (slot < 0) { slot = 0; for (int k = 1; k < replays.length; k++) if (replays[k].used < replays[slot].used) slot = k; }
+        replays[slot] = r;
+        rplStores++;
+        return false;
+    }
+    /** (PFREPLAY) what search0 asked the wing and stilt gates in the listed search */
+    private boolean rplWing, rplStilt;
 
     // ------------------------------------------------------------------ footing, remembered for one search
     /** The route search asks the same cells' footing (Grid.stand16, Grid.hang) many times over: from every neighbour
@@ -879,6 +1016,7 @@ public final class Nav {
         // may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
         final boolean stiltOn = wingOn && stiltGate != null && stiltGate.getAsBoolean();
+        if (RPL && rplRec) { rplWing = wingOn; rplStilt = stiltOn; }
         gapNow = gapOn && (gapGate == null || gapGate.getAsBoolean());
         if (resume && (kept.tx != gx || kept.ty != gy || kept.tz != gz)) {
             // aim the search at this question's goal: every open cell gets its key for the new goal (entries that

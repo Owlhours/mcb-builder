@@ -31,6 +31,8 @@ final class PerfSw {
     /** MCBX_PFMEMO: the route search's footing memo read by neighbour index from the expanded cell, narrowExposed
      *  remembered per search (see Nav.PFM). */
     static final int PFMEMO = mode("MCBX_PFMEMO");
+    /** MCBX_PFREPLAY: a search that found nothing is replayed while everything it read holds (see Nav.RPL). */
+    static final int PFREPLAY = mode("MCBX_PFREPLAY");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */
@@ -51,6 +53,7 @@ final class PerfSw {
             w.write(build + " pfcore=" + PFCORE + " pfdry=" + PFDRY + " defersort=" + DEFERSORT
                 + " | pfdry asks=" + Nav.dryAsks + " hits=" + Nav.dryHits + " stores=" + Nav.dryStores + " given_up=" + Nav.dryGivenUp + " stale=" + Nav.dryStale + " probes=" + Nav.dryProbes
                 + " | defersort sorts=" + deferSorts + " sorted_picks=" + deferSortedPicks + " scans=" + deferScans
+                + " | pfreplay asks=" + Nav.rplAsks + " hits=" + Nav.rplHits + " stores=" + Nav.rplStores + " stale=" + Nav.rplStale
                 + " | wayOut q1 n/ms/exp found,dry,budget=" + java.util.Arrays.toString(wq[0]) + " q2=" + java.util.Arrays.toString(wq[1]) + " q2again=" + wq2again + " q2small=" + wq2small + "\n");
         } catch (java.io.IOException e) { /* (counts only) */ }
     }

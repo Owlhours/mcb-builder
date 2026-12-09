@@ -84,7 +84,7 @@ public final class Grid {
     }
 
     /** (MCBX_PFDRY, Nav's dry pockets) While recOn: the cells of the grid that get() has read, each once (recList). */
-    static final boolean REC = PerfSw.PFDRY != PerfSw.OFF;
+    static final boolean REC = PerfSw.PFDRY != PerfSw.OFF || PerfSw.PFREPLAY != PerfSw.OFF;
     boolean recOn;
     long[] recMark;
     int[] recList = new int[0];
