@@ -134,6 +134,7 @@ public final class ClientRun {
         int pm = killAtPlaced >= 0 ? 18 : 2;   // (a death: the wider pickup grid's chunks too)
         env.pinSite(gx0 - pm, gz0 - pm, gx1 + pm, gz1 + pm, ox, oz - 2);
         int seed = System.getenv("MCB_SEED") == null ? 0 : Integer.parseInt(System.getenv("MCB_SEED"));
+        DetRand.resetEntityIds(DetRand.PLAYER_IDS);   // (MCB_DETRAND, see there)
         BotClient client = env.join("Bot" + (ox / 64), ox + 0.5 + Math.floorMod(seed, Math.max(1, Math.min(target.sx, 12))), oy, oz - 2 + 0.5);
         DetRand.reset(env, client, seed);   // MCB_DETRAND: drops repeat (no-op otherwise)
         for (int i = 0; i < 3; i++) client.tick();
@@ -152,6 +153,7 @@ public final class ClientRun {
         client.clearChanges();
         client.takeLoadedChunks();
         if (oracle == null) oracle = new mcb.env.ServerOracle(env);
+        DetRand.resetEntityIds(DetRand.ITEM_IDS);   // MCB_DETRAND: entity ids independent of earlier builds in this JVM (no-op otherwise)
         // ---- read the containers
         Site site0 = new Site(target, ox, oy, oz, carried(client));
         for (Container c : containers) {

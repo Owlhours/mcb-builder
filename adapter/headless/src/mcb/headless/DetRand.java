@@ -17,6 +17,28 @@ public final class DetRand {
     private DetRand() { }
     public static final boolean ON = System.getenv("MCB_DETRAND") != null;
 
+    /**
+     * (hostdiff, 12-08) MCB_DETRAND: sets the server's entity id counter ({@code ServerLevel.ENTITY_COUNTER}) to a
+     * fixed value, so that a run does not depend on how many entities earlier runs in the same JVM made. Without it
+     * the counter carries over from build to build, and the number of item entities a build's end leaves (the wipe
+     * drops the supply chests' contents in stacks split by the level's random, which the chunk-ticking shuffle draws
+     * from a timing-dependent number of times) varies run to run. A resting item moves only when
+     * (tickCount + id) % 4 == 0, so a shifted id changes when drops slide and get picked up, and the client env's
+     * later builds diverge. Called twice per run: {@link #PLAYER_IDS} just before the bot joins (so its id is fixed
+     * too and lies far from the ids items take; the game skips ids in use, and a player id met by the item count
+     * shifted every later item id by one) and {@link #ITEM_IDS} once the run's own players exist. ITEM_IDS = 2^24 + 2
+     * has the remainder mod 4 the counter has at that point of the first build of a fresh JVM (player 1, oracle 2).
+     */
+    public static final int PLAYER_IDS = 1 << 30, ITEM_IDS = (1 << 24) + 2;
+    public static void resetEntityIds(int next) {
+        if (!ON) return;
+        try {
+            java.lang.reflect.Field f = net.minecraft.server.level.ServerLevel.class.getDeclaredField("ENTITY_COUNTER");
+            f.setAccessible(true);
+            ((java.util.concurrent.atomic.AtomicInteger) f.get(null)).set(next);
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+
     public static void reset(Env env, BotClient bc, long salt) {
         if (!ON) return;
         Class<?> hook;
