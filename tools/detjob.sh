@@ -23,6 +23,6 @@ grep -v '^#' $list | awk 'NF{print $1}' | while read b; do
   echo "$b rc=$rc $(( $(date +%s)-t0 ))s" >> $d/jobs.log
   if [ $rc != 0 ]; then grep -v 'INFO\|WARN' /work/w/tmp/err-$rung.log | tail -60 > $d/$b.fail; fi
   grep -h 'detrand' /work/w/tmp/err-$rung.log | sort | uniq -c > $d/agent.log
-  for u in /work/w/tmp/universe-*; do [ -e "$u" ] || continue; p=${u##*-}; kill -0 $p 2>/dev/null || rm -rf "$u"; done
+  for u in /work/w/tmp/universe-*; do [ -e "$u" ] || continue; live=; for p in $(echo "${u##*/}" | tr -c '0-9\n' ' '); do kill -0 "$p" 2>/dev/null && live=1; done; [ -n "$live" ] || rm -rf "$u"; done
 done
 rm -f /work/w/tmp/one-$rung.txt
