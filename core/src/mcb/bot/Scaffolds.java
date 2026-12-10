@@ -602,7 +602,7 @@ abstract class Scaffolds extends Stances {
                 if (tw && !bestTower) continue;
                 // columns are taken by the foot - and the ones standing highest up first, while the lower ones are
                 // still there to climb
-                if (tw && scaffold.contains(i - g.nx * g.nz) && StateInfo.scaffolding[g.cur[i - g.nx * g.nz]]) continue;
+                if (tw && i >= g.nx * g.nz && scaffold.contains(i - g.nx * g.nz) && StateInfo.scaffolding[g.cur[i - g.nx * g.nz]]) continue;
                 // WALK_WAY: a piece that hangs on a column through its neighbours comes down with that column: it is not
                 // climbed for while a piece that stands on something is left to try
                 if (tw && wingsHang && Grid.scafDistance(g.cur[i]) != 0) continue;
