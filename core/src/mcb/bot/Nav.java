@@ -1516,6 +1516,7 @@ public final class Nav {
         while (!spent && heap.size() > 0) {
             if (resume && stamp[goal] == epoch) { build(goal); goalCost = cost[goal]; reached = goal; found = true; break; }
             long top = pop();
+            if (NavDiag.ON) NavDiag.heapPop(heap.size());
             int i = (int) top;
             int c = cost[i];
             int x, y, z;
@@ -1524,7 +1525,7 @@ public final class Nav {
                 int ry = i / gnxz, r = i - ry * gnxz, rz = r / gnx;
                 x = gx0 + (r - rz * gnx); y = gy0 + ry; z = gz0 + rz;
                 if (PF_CHECK && (x != g.xOf(i) || y != g.yOf(i) || z != g.zOf(i))) throw pfDiff("coordinates of node " + i + ": " + x + "," + y + "," + z);
-                if (!once && (int) (top >>> 32) != c + heuristic(x, y, z)) continue; // stale entry
+                if (!once && (int) (top >>> 32) != c + heuristic(x, y, z)) { if (NavDiag.ON) NavDiag.heapStale++; continue; } // stale entry
             } else {
             if (!once && (int) (top >>> 32) != c + heuristic(g.xOf(i), g.yOf(i), g.zOf(i))) continue; // stale entry
             x = g.xOf(i); y = g.yOf(i); z = g.zOf(i);

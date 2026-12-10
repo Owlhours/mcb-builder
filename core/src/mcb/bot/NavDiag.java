@@ -104,6 +104,10 @@ final class NavDiag {
     static final long[][] rplHitN = new long[2][2], rplHitExp = new long[2][2];
     static void rplHit(int exp, boolean dry, boolean q2) { rplHitN[q2 ? 1 : 0][dry ? 1 : 0]++; rplHitExp[q2 ? 1 : 0][dry ? 1 : 0] += exp; }
 
+    // --- the open list: pops, stale pops, size seen at pops
+    static long heapPops, heapStale, heapSizeSum; static int heapSizeMax;
+    static void heapPop(int size) { heapPops++; heapSizeSum += size; if (size > heapSizeMax) heapSizeMax = size; }
+
     static String report() {
         StringBuilder sb = new StringBuilder();
         sb.append(" | q2 unwatched f/d/b=").append(java.util.Arrays.toString(q2[0])).append(" watched f/d/b=").append(java.util.Arrays.toString(q2[1]))
@@ -114,6 +118,7 @@ final class NavDiag {
           .append(" seeds=").append(floodSeeds).append(" cells=").append(floodCells).append(" visits=").append(floodVisits).append(" ms=").append(floodNs / 1_000_000)
           .append(" outcome[notover|over][f,d,b]=").append(java.util.Arrays.deepToString(floodOutcome)).append(" overBudgetExp=").append(floodOverBudgetExp)
           .append(" | rplHits [other|q2][budget|dry] n=").append(java.util.Arrays.deepToString(rplHitN)).append(" exp=").append(java.util.Arrays.deepToString(rplHitExp))
+          .append(" | heap pops=").append(heapPops).append(" stale=").append(heapStale).append(" avgSize=").append(heapPops == 0 ? 0 : heapSizeSum / heapPops).append(" maxSize=").append(heapSizeMax)
           .append(" | seal asks=").append(sealAsks).append(" repeats=").append(sealRepeats).append(" exp=").append(sealExp).append(" repeatExp=").append(sealRepeatExp)
           .append(" | callers n/ms/exp/found/dry/budget:");
         byCaller.entrySet().stream().sorted((x, y) -> Long.compare(y.getValue().ns, x.getValue().ns)).limit(30).forEach(e -> {
