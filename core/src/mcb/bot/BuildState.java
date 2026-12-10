@@ -350,6 +350,9 @@ abstract class BuildState extends Body {
     @Override protected void catchPlaced(int x, int y, int z) { if (g.in(x, y, z)) addScaffold(x, y, z); }
 
     void addScaffold(int x, int y, int z) {
+        // (survmid) PITESCAPE/STRANDHOLD climb out from below the grid: a block placed outside it is not tracked (its
+        // index would be negative or another cell's; crashes 5716d071 in cleanupImpl and reclaimLoose)
+        if ((Moves.PIT_ESCAPE || Builder.STRAND_HOLD) && !g.in(x, y, z)) return;
         if (scaffold.add(g.idx(x, y, z))) { if (Trace.sink != null) Trace.sink.temp(ticks, x, y, z, true); scaffoldInColumn[col(x, z)]++; scaffoldPlaced++; scafLog.add(g.idx(x, y, z)); if (scaffold.size() > scaffoldPeak) scaffoldPeak = scaffold.size(); churnNote(g.idx(x, y, z)); }
     }
 
