@@ -55,6 +55,8 @@ final class PerfSw {
     static final int PFSCAFBITS = mode("MCBX_PFSCAFBITS");
     /** MCBX_PFLAVA: Grid.lavaNear answered from per-search block bits where the neighbourhood is inside the grid (see Grid.LVB). */
     static final int PFLAVA = mode("MCBX_PFLAVA");
+    /** MCBX_PFCLEARMEMO: clear() inside the grid once per cell and search (see Nav.CLM). */
+    static final int PFCLEARMEMO = mode("MCBX_PFCLEARMEMO");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */

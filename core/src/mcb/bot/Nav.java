@@ -380,7 +380,7 @@ public final class Nav {
     private boolean search1(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         // the grid does not change while a search runs (a continued search may follow other changes: a new count)
         // (the search's stamp is 16 bits, kept in the top of each memo word: once in 65535 searches the words are cleared)
-        if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); footEpoch++; }
+        if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); if (clMemo != null) java.util.Arrays.fill(clMemo, 0); footEpoch++; }
         footStamp = (footEpoch & 0xFFFF) << 16;
         footOn = !footMemoOff;
         if (SB) sbEnter();
@@ -649,7 +649,7 @@ public final class Nav {
             dryRoom = 64 + listed / 4;
             dryProbe = true;
             boolean vs = virtualStand;
-            if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); footEpoch++; }
+            if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); if (clMemo != null) java.util.Arrays.fill(clMemo, 0); footEpoch++; }
             footStamp = (footEpoch & 0xFFFF) << 16;
             footOn = !footMemoOff;
             if (SB) sbEnter();
@@ -1858,6 +1858,7 @@ public final class Nav {
     private boolean clearPfc(int x, int y, int z) {
         int dx = x - gx0, dy = y - gy0, dz = z - gz0;
         boolean in = (dx | dy | dz) >= 0 && dx < gnx && dy < gny && dz < gnz;
+        if (CLM && in && footOn) return clearM((dy * gnz + dz) * gnx + dx, x, y, z);
         boolean r;
         if (!in && y >= gy0) r = g.get(x, y, z) == 0;
         else {
@@ -1869,6 +1870,36 @@ public final class Nav {
         if (PFCL_CHECK) clearCheck(x, y, z, r);
         return r;
     }
+    // ------------------------------------------------------------------ MCBX_PFCLEARMEMO
+    /** MCBX_PFCLEARMEMO (design /work/designs/planner5-clearmemo.md): clear() of a cell inside the grid answered once
+     *  per cell and search (clMemo, stamped with footStamp like foot[]), the state test from one table built from the
+     *  same nine StateInfo tables. The first ask reads the cell through Grid.get (recorded as before) and the scaffold
+     *  memo exactly as clearPfc does. =check compares every answer with clear worked out without any memo. */
+    static final boolean CLM = PerfSw.PFCLEARMEMO != PerfSw.OFF, CLM_CHECK = PerfSw.PFCLEARMEMO == PerfSw.CHECK;
+    private int[] clMemo;
+    private static boolean[] CLEAR_STATE;
+    private static boolean[] clearStates() {
+        boolean[] t = new boolean[StateInfo.N];
+        for (int s = 0; s < t.length; s++)
+            t[s] = StateInfo.walkThrough[s] && !StateInfo.scaffolding[s] && !StateInfo.climbable[s] && !StateInfo.cobweb[s] && !StateInfo.fluid[s]
+                && !StateInfo.hazard[s] && StateInfo.doorEdges[s] == 0 && !StateInfo.closedGate[s] && StateInfo.rung[s] == 0;
+        return CLEAR_STATE = t;
+    }
+    private boolean clearM(int i, int x, int y, int z) {
+        if (clMemo == null) clMemo = new int[g.cur.length];
+        int v = clMemo[i];
+        boolean r;
+        if ((v & 0xFFFF0000) == footStamp) r = (v & 1) != 0;
+        else {
+            boolean[] t = CLEAR_STATE == null ? clearStates() : CLEAR_STATE;
+            int s = g.get(x, y, z);
+            r = t[s] && !scafMemo(memoAt(i), x, y, z);
+            clMemo[i] = footStamp | (r ? 1 : 0);
+        }
+        if (CLM_CHECK) clearCheck(x, y, z, r);
+        return r;
+    }
+
     /** isScaffold's memo for a memo cell i (>= 0) */
     private boolean scafMemo(int i, int x, int y, int z) {
         int v = foot[i];
