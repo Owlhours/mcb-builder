@@ -163,6 +163,15 @@ public final class TimerPlan {
         return rechargeMult;
     }
 
+    /**
+     * The player left the game for n server ticks (a log-off): the module's own reset on leaving a game (boost and recharge
+     * counters to 0, adaptive state from the start, as observed in the jar), and the clock moves on by the time offline.
+     */
+    public void gameLeft(long n) {
+        working = 0; recharge = 0; ground = groundBase; counted = 0; wasEligible = false;
+        vtime = Math.floor(vtime + 1e-9) + n; serverTicks += n;
+    }
+
     /** Virtual wall time in ms since the start (server ticks x 50): the clock the client mod's break pacing reads. */
     public double nowMs() { return vtime * 50.0; }
     /** The multiplier of the last client tick. */
