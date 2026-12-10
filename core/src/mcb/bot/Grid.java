@@ -329,6 +329,49 @@ public final class Grid {
      *  flow away from burning). */
     static final boolean LAVA_MARGIN = Sw.env("MCB_LAVAGUARD") != null;
     boolean lavaNear(int x, int y, int z) {
+        if (LVB && lavaStamp != 0 && !(REC && recOn)) {
+            int r = lavaNearBlocks(x, y, z);
+            if (r == 0) { if (LVB_CHECK && lavaNearOld(x, y, z)) throw new IllegalStateException("MCBX_PFLAVA=check: lava near " + x + "," + y + "," + z); return false; }
+        }
+        return lavaNearOld(x, y, z);
+    }
+
+    // ------------------------------------------------------------------ MCBX_PFLAVA
+    /** MCBX_PFLAVA (design /work/designs/planner5-lava.md): while a search runs (lavaStamp != 0, set by Nav), lavaNear of
+     *  a cell whose 3x3x3 neighbourhood lies inside the grid answers "no lava" from per-block (8x8x8, grid-relative)
+     *  bits "no lava among the block's grid cells", each computed once per search from cur. A block with lava, a
+     *  neighbourhood touching the grid's border, or a recording search (PFDRY / replay lists every read) take the old
+     *  path. cur does not change during a search, so a bit computed in the search holds for the whole search. */
+    static final boolean LVB = PerfSw.PFLAVA != PerfSw.OFF, LVB_CHECK = PerfSw.PFLAVA == PerfSw.CHECK;
+    int lavaStamp;
+    private int[] lbStamp; private boolean[] lbLava; private int lbNx, lbNy, lbNz;
+    /** 0: no lava within reach (sure); -1: not known this way */
+    private int lavaNearBlocks(int x, int y, int z) {
+        int dx = x - x0, dy = y - y0, dz = z - z0;
+        if (dx < 1 || dy < 1 || dz < 1 || dx + 1 >= nx || dy + 1 >= ny || dz + 1 >= nz) return -1;
+        if (lbStamp == null) { lbNx = (nx + 7) >> 3; lbNy = (ny + 7) >> 3; lbNz = (nz + 7) >> 3; lbStamp = new int[lbNx * lbNy * lbNz]; lbLava = new boolean[lbStamp.length]; }
+        for (int by = (dy - 1) >> 3; by <= (dy + 1) >> 3; by++)
+            for (int bz = (dz - 1) >> 3; bz <= (dz + 1) >> 3; bz++)
+                for (int bx = (dx - 1) >> 3; bx <= (dx + 1) >> 3; bx++)
+                    if (blockLava(bx, by, bz)) return -1;
+        return 0;
+    }
+    private boolean blockLava(int bx, int by, int bz) {
+        int b = (by * lbNz + bz) * lbNx + bx;
+        if (lbStamp[b] == lavaStamp) return lbLava[b];
+        boolean lava = false;
+        int xe = Math.min(nx, (bx + 1) << 3), ye = Math.min(ny, (by + 1) << 3), ze = Math.min(nz, (bz + 1) << 3);
+        scan:
+        for (int yy = by << 3; yy < ye; yy++)
+            for (int zz = bz << 3; zz < ze; zz++) {
+                int base = (yy * nz + zz) * nx;
+                for (int xx = bx << 3; xx < xe; xx++) if (StateInfo.lava[cur[base + xx]]) { lava = true; break scan; }
+            }
+        lbStamp[b] = lavaStamp; lbLava[b] = lava;
+        return lava;
+    }
+
+    private boolean lavaNearOld(int x, int y, int z) {
         for (int dy = -1; dy <= 1; dy++) {
             if (StateInfo.lava[get(x, y + dy, z)]) return true;
             if (StateInfo.lava[get(x + 1, y + dy, z)] || StateInfo.lava[get(x - 1, y + dy, z)] || StateInfo.lava[get(x, y + dy, z + 1)] || StateInfo.lava[get(x, y + dy, z - 1)]) return true;

@@ -53,6 +53,8 @@ final class PerfSw {
     static final int PFOUTMEMO = mode("MCBX_PFOUTMEMO");
     /** MCBX_PFSCAFBITS: the scaffold set as a per-search bitset, the flood's rule answers per flood (see Nav.SB). */
     static final int PFSCAFBITS = mode("MCBX_PFSCAFBITS");
+    /** MCBX_PFLAVA: Grid.lavaNear answered from per-search block bits where the neighbourhood is inside the grid (see Grid.LVB). */
+    static final int PFLAVA = mode("MCBX_PFLAVA");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */

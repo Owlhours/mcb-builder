@@ -384,10 +384,12 @@ public final class Nav {
         footStamp = (footEpoch & 0xFFFF) << 16;
         footOn = !footMemoOff;
         if (SB) sbEnter();
+        int lavaWas = g.lavaStamp;
+        if (Grid.LVB) g.lavaStamp = lavaStampNext();
         try {
             if (PFR) return search1r(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
             try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
-        } finally { if (SB) sbLeave(); }
+        } finally { if (SB) sbLeave(); if (Grid.LVB) g.lavaStamp = lavaWas; }
     }
 
     // ------------------------------------------------------------------ MCBX_PFRULE
@@ -1282,6 +1284,10 @@ public final class Nav {
         fldTopsChecked = true;
     }
     private boolean fMarkSet(int c) { long b = 1L << c; int w = c >>> 6; if ((fMark[w] & b) != 0) return false; fMark[w] |= b; return true; }
+
+    // (MCBX_PFLAVA) a fresh non-zero stamp per search for Grid's lava block bits
+    private static int lavaClock;
+    private static int lavaStampNext() { if (++lavaClock == 0) lavaClock = 1; return lavaClock; }
 
     // ------------------------------------------------------------------ MCBX_PFSCAFBITS
     /** MCBX_PFSCAFBITS (design /work/designs/planner4-scafbits.md): (1) while a search (or a dry-pocket probe) runs,
