@@ -55,9 +55,10 @@ import net.minecraft.world.level.levelgen.Heightmap;
  *     inside the box is in the way and must be cleared: the judge counts it as leftover); below the floor nothing is
  *     changed;</li>
  * <li>supply hut: a lit wooden hut with a door, a bed (respawn point) and as many double chests as the supplies
- *     need, overwriting the terrain on the flattest spot beside the box; exact bill of materials + 256 loose blocks
- *     and scaffolding: survival env 2 (owner 12-10, the default) {@link #SCAF_ENV2} pieces, effectively unlimited;
- *     env 1 ({@code MCB_SURV_ENV=1}) capped as the capped env (-Dloose/-Dscaf, 256 + 64); a spare kit chest;</li>
+ *     need, overwriting the terrain on the flattest spot beside the box; exact bill of materials + temporary blocks:
+ *     survival env 2 (owner 12-10, the default) {@link #LOOSE_ENV2} loose blocks and {@link #SCAF_ENV2} scaffolding,
+ *     effectively unlimited, and no death cap; env 1 ({@code MCB_SURV_ENV=1}) capped as the capped env (-Dloose/-Dscaf,
+ *     256 + 64) and 12 deaths at most; a spare kit chest;</li>
  * <li>the bot starts in the hut wearing max-enchanted netherite armour, carrying max-enchanted netherite tools and
  *     food (all unbreakable unless MCB_SURV_BREAKABLE);</li>
  * <li>deaths: the bot respawns at the bed and walks back for its items; all recovered = the run goes on, else the
@@ -75,7 +76,9 @@ public final class SurvivalRun {
      *  rows' scaf_min_avail says how close each run came. A fixed stock, not a restock: a refill the bot does not see
      *  would leave its picture of the chests stale (it would never go back for scaffolding it thinks is gone). */
     public static final int SCAF_ENV2 = envInt("MCB_SURV_SCAF", 6912);
-    public static final int LOOSE = Integer.getInteger("loose", 256), SCAF = ENV >= 2 ? SCAF_ENV2 : Integer.getInteger("scaf", 64);
+    /** Env 2's loose temporary blocks (owner 12-10: unlimited too), the same reasoning and size as the scaffolding. */
+    public static final int LOOSE_ENV2 = envInt("MCB_SURV_LOOSE", 6912);
+    public static final int LOOSE = ENV >= 2 ? LOOSE_ENV2 : Integer.getInteger("loose", 256), SCAF = ENV >= 2 ? SCAF_ENV2 : Integer.getInteger("scaf", 64);
     /** Reject sites whose estimated ground range over the footprint exceeds this (blocks); 0 = keep any. */
     public static final int RELIEF = envInt("MCB_SURV_RELIEF", 12);
     /** Breakable tools with mending + a chest of experience bottles (final mode). */
@@ -83,7 +86,9 @@ public final class SurvivalRun {
     /** Tick limit of a run (all segments, the clock runs through deaths and resets). */
     public static final long TICK_LIMIT = envInt("MCB_SURV_TICKS", 48 * 3600 * 20);
     /** At most this many deaths, then the run stops ("too many deaths"). */
-    public static final int MAX_DEATHS = envInt("MCB_SURV_MAXDEATHS", 12);
+    /** Deaths after which a run stops: env 1 12; env 2 (owner 12-10) none, only the 48 h clock ends a run (deaths are
+     *  still counted and reported). MCB_SURV_MAXDEATHS sets it in either env. */
+    public static final int MAX_DEATHS = envInt("MCB_SURV_MAXDEATHS", ENV >= 2 ? Integer.MAX_VALUE : 12);
     /** Radius (blocks) round the bot in which mobs count as encountered. */
     public static final int MOB_R = envInt("MCB_SURV_MOBR", 16);
     /** Gap between the build box and the hut's front wall. */
@@ -467,7 +472,7 @@ public final class SurvivalRun {
         c.put("silk_breaks", "" + st.silkBreaks);   // (int3) silk-only blocks broken with a silk-touch kit tool
         // (owner 12-10) the survival env version and how close the scaffolding stock came to running out
         scafAvail(level, client, containers, st);
-        c.put("surv_env", "" + ENV); c.put("hut_scaf", "" + SCAF);
+        c.put("surv_env", "" + ENV); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
         c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
         if (tw != null) {
             tw.judged(out.judge, snap, surv);

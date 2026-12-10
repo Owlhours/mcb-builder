@@ -156,10 +156,11 @@ default in a survival world are in the table above).
 
 | switch | default | what it does |
 |---|---|---|
-| `MCB_SURV_ENV` | 2 | Survival env version (row column `surv_env`; abcheck refuses to pair rows of different versions). 2 (owner 12-10): scaffolding effectively unlimited in the hut (`MCB_SURV_SCAF`); 1: scaffolding capped as the capped env (-Dscaf, 64). See docs/SURVIVAL-ENV.md. |
+| `MCB_SURV_ENV` | 2 | Survival env version (row column `surv_env`; abcheck refuses to pair rows of different versions). 2 (owner 12-10): scaffolding and loose blocks effectively unlimited in the hut (`MCB_SURV_SCAF`, `MCB_SURV_LOOSE`), no death cap; 1: capped as the capped env (-Dloose/-Dscaf, 256 + 64), 12 deaths at most. See docs/SURVIVAL-ENV.md. |
 | `MCB_SURV_SCAF` | 6912 | Env 2: scaffolding pieces in the hut (two double chests). |
+| `MCB_SURV_LOOSE` | 6912 | Env 2: loose temporary blocks in the hut (two double chests). |
 | `MCB_SURV_TICKS` | 3456000 | Tick limit of a run (48 hours; the clock runs through deaths). |
-| `MCB_SURV_MAXDEATHS` | 12 | At most this many deaths, then the run stops. |
+| `MCB_SURV_MAXDEATHS` | 12 (env 1) / none (env 2) | At most this many deaths, then the run stops. |
 | `MCB_SURV_MOBR` | 16 | Radius round the bot in which mobs count as encountered. |
 | `MCB_SURV_RELIEF` | 12 | Reject sites whose estimated ground range over the footprint exceeds this (0 = keep any). |
 | `MCB_SURV_TIME` | 1000 | Day time at the start. |
