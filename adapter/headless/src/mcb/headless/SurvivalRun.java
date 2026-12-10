@@ -100,14 +100,34 @@ public final class SurvivalRun {
     // ---- (timer, MCB_TIMER) ----
     /** The builder now running: its activity switches the timer on and off, and its tick budget is kept in game ticks. */
     static volatile Builder timerBody;
-    /** MCB_TIMER_WHEN: travel (default, owner 12-10: timer on while the bot walks a route, i.e. activity "travel"; never in a
-     *  fight) or always. */
-    static final String TIMER_WHEN = System.getenv("MCB_TIMER_WHEN") == null ? "travel" : System.getenv("MCB_TIMER_WHEN");
-    static java.util.function.BooleanSupplier timerGate() {
+    /** MCB_TIMER_WHEN: trip (default; owner 12-10 + orchestrator 12:50: the timer is on while the bot walks a route, activity
+     *  "travel", outside the build site: supply runs and the walks to and from the build; off for walks inside the site between
+     *  placements, and never in a fight), travel (every route walk) or always. */
+    static final String TIMER_WHEN = System.getenv("MCB_TIMER_WHEN") == null ? "trip" : System.getenv("MCB_TIMER_WHEN");
+    /** MCB_TIMER_SITE: "inside the build site" = the player's block x/z within the build's footprint box grown by this many
+     *  blocks (default 3; the hut stands GAP = 4 blocks off the box, so walks to the hut chests count as supply runs). Any y. */
+    static final int TIMER_SITE = envInt("MCB_TIMER_SITE", 3);
+    /** The build's footprint box (x0, z0, x1, z1), set when the site is known. */
+    static int[] timerSite;
+    /** (timer) Sent ticks of route walks (activity travel, no fight) inside / outside the site rule. */
+    static long travelSiteTicks, travelOutTicks;
+    static java.util.function.BooleanSupplier timerGate(BotClient client) {
+        travelSiteTicks = travelOutTicks = 0;
         switch (TIMER_WHEN) {
             case "always": return () -> true;
-            case "travel": return () -> { Builder tb = timerBody; return tb != null && "travel".equals(mcb.bot.ModView.activity(tb)); };
-            default: throw new IllegalArgumentException("MCB_TIMER_WHEN: travel or always: " + TIMER_WHEN);
+            case "travel": case "trip": {
+                boolean trip = TIMER_WHEN.equals("trip");
+                return () -> {
+                    Builder tb = timerBody;
+                    if (tb == null || !"travel".equals(mcb.bot.ModView.activity(tb))) return false;
+                    int[] b = timerSite;
+                    int x = net.minecraft.util.Mth.floor(client.player.getX()), z = net.minecraft.util.Mth.floor(client.player.getZ());
+                    boolean inSite = b != null && x >= b[0] - TIMER_SITE && x <= b[2] + TIMER_SITE && z >= b[1] - TIMER_SITE && z <= b[3] + TIMER_SITE;
+                    if (inSite) travelSiteTicks++; else travelOutTicks++;
+                    return !(trip && inSite);
+                };
+            }
+            default: throw new IllegalArgumentException("MCB_TIMER_WHEN: trip, travel or always: " + TIMER_WHEN);
         }
     }
     /** At most this many deaths, then the run stops ("too many deaths"). */
@@ -318,7 +338,7 @@ public final class SurvivalRun {
         // ---- per-tick statistics
         Map<Integer, Integer>[] lastCarried = new Map[] { ClientRun.carried(client) };
         final long moveChestAt = envInt("MCB_SURV_MOVECHEST", -1);
-        if (client.timer != null) { timerBody = null; client.timerGate = timerGate(); }
+        if (client.timer != null) { timerBody = null; timerSite = new int[] { ox, oz, ox + target.sx - 1, oz + target.sz - 1 }; client.timerGate = timerGate(client); }
         client.afterTick = () -> {
             if (client.timer != null) {
                 // (timer) the run's clock, statistics and 48 h budget go by server (game) ticks; the bot counts sent ticks
@@ -526,7 +546,8 @@ public final class SurvivalRun {
         c.put("food_eaten", "" + st.foodEaten);
         c.put("night_ticks", "" + st.nightTicks); c.put("rain_ticks", "" + st.rainTicks);
         if (client.timer != null) {   // (timer) only with MCB_TIMER, so rows without it keep their columns
-            c.put("timer", client.timer.spec.replace(',', ';')); c.put("timer_when", TIMER_WHEN);
+            c.put("timer", client.timer.spec.replace(',', ';')); c.put("timer_when", TIMER_WHEN + (TIMER_WHEN.equals("always") ? "" : ":" + TIMER_SITE));
+            c.put("travel_site_ticks", "" + travelSiteTicks); c.put("travel_out_ticks", "" + travelOutTicks);
             c.put("client_ticks", "" + client.timer.clientTicks()); c.put("timer_on_ticks", "" + client.timerOnTicks);
             c.put("break_holds", "" + client.breakHolds); c.put("use_holds", "" + client.useHolds);
         }
