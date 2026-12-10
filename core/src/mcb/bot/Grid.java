@@ -234,6 +234,8 @@ public final class Grid {
         int a = get(x, y, z), b = get(x, y - 1, z);
         if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;   // (a lit campfire, magma, cactus ...: it would hurt)
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
+        // (MCB_FLUIDS) no stand in poured water or lava: feet in a fluid float, and the bot cannot step out of it
+        if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[get(x, y + 1, z)])) return -1;
         // (survival) SWIM: no wading along the bottom with the head under water
         if (SWIM && StateInfo.water[a] && StateInfo.water[get(x, y + 1, z)]) return -1;
         int h = footH(a, b);
@@ -270,6 +272,8 @@ public final class Grid {
         return h;
     }
 
+    /** MCB_FLUIDS: the bot pours water and lava; it never stands in them. */
+    static final boolean NO_WADE = mcb.build.Target.FLUIDS;
     // ------------------------------------------------------------------ MCBX_PFCELL
     /** MCBX_PFCELL: the route search reads cells of a column it knows to be inside the grid by index (idx = idx(x, y, z)
      *  of that column at level y; colIn: the column is inside), not through get()'s bounds tests and index arithmetic;
@@ -299,6 +303,7 @@ public final class Grid {
         if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
         if (SWIM && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) return -1;
+        if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[getAt(colIn, idx, x, y, z, 1)])) return -1;   // (idea-fluids)
         int h = footH(a, b);
         if (h < 0) return -1;
         int top = h + 29;

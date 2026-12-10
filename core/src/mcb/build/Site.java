@@ -134,8 +134,18 @@ public final class Site {
             int extra = StateInfo.contentItem[id];
             if (extra != ItemInfo.NONE) need.merge(extra, perState[id], Integer::sum);
         }
+        // (idea-fluids, MCB_FLUIDS) the buckets for the source cells: one lava bucket per lava source (lava does not
+        // renew); water buckets up to FLUID_WATER_CAP (the bot fills its empty ones again at a renewing source of its own)
+        if (Target.FLUIDS && target.fluid != null) {
+            long w = target.waterSources + target.waterlogged, l = target.lavaSources;
+            if (w > 0 && ItemInfo.WATER_BUCKET >= 0) need.merge(ItemInfo.WATER_BUCKET, (int) Math.min(w, FLUID_WATER_CAP), Integer::sum);
+            if (l > 0 && ItemInfo.LAVA_BUCKET >= 0) need.merge(ItemInfo.LAVA_BUCKET, (int) Math.min(l, FLUID_LAVA_CAP), Integer::sum);
+        }
         return need;
     }
+    /** (MCB_FLUIDS) how many water buckets the owner's supply holds at most (MCB_FLUIDS_WCAP), lava buckets (MCB_FLUIDS_LCAP). */
+    public static final int FLUID_WATER_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_WCAP", "16"));
+    public static final int FLUID_LAVA_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_LCAP", "256"));
 
     /** Requirements for the cells that are not yet right in the world (what still has to be placed). */
     public Map<Integer, Integer> stillNeeded(BlockView world) {

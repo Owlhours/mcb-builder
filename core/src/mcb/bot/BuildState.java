@@ -52,9 +52,12 @@ abstract class BuildState extends Body {
     /** True when the supplies are the site's own depot of double chests (the headless runs, the singleplayer mod);
      *  false when they are containers someone registered (the client mod), read by {@code Supplies.survey}. */
     final boolean depot;
+    /** (idea-fluids) the site, for its target's fluid cells */
+    final Site site;
 
     BuildState(Client c, Grid g, Site site, Oracle oracle, Rules rules) {
         super(c, g, rules);
+        this.site = site;
         this.oracle = oracle;
         this.depot = site.depot;
         this.stock = site.stock;
@@ -651,8 +654,11 @@ abstract class BuildState extends Body {
     int shutIn;
 
     /** Temporary blocks may go where the target has nothing, or where its turn has not come yet (they are removed before it does). */
+    /** (idea-fluids) while set: cells where no temporary block may go (the wet cells of the pour phase) */
+    java.util.function.IntPredicate tempBan;
     final boolean scaffoldOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveScaffold || noScaffoldNav) return false;
+        if (tempBan != null && tempBan.test(g.idx(x, y, z))) return false;
         if (z < g.oz - 1 || pistonFaces(x, y, z)) return false;
         if (g.tgt[g.idx(x, y, z)] == 0 || (brokenOut.contains(g.idx(x, y, z)) && g.cur[g.idx(x, y, z)] == 0)) return true;
         if (!g.inBox(x, y, z) || colNext == null) return false;
@@ -852,6 +858,7 @@ abstract class BuildState extends Body {
     /** Where a scaffolding column may stand: wherever the target has nothing. (It may be built over: it comes down from its foot.) */
     final boolean towerOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveTower || noScaffoldNav || towersOff) return false;
+        if (tempBan != null && tempBan.test(g.idx(x, y, z))) return false;
         if (z < g.oz - 1) return false;   // (not among the supply chests: a column there gets in the way of opening them)
         if (pistonFaces(x, y, z)) return false;
         int i = g.idx(x, y, z);

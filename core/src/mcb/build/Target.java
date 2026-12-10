@@ -11,21 +11,50 @@ public final class Target {
     public final int sx, sy, sz;
     public final char[] ids;          // normalised target state per cell (0 = nothing to build)
     public long fluidCells, floatingGravityCells, technicalCells, blocks;
+    /** (idea-fluids) MCB_FLUIDS: the bot pours water and lava source cells (and waterlogs blocks) from a bucket, last. */
+    public static final boolean FLUIDS = on("MCB_FLUIDS");
+    /** (idea-fluids) MCB_FLUIDJUDGE: the judge counts those cells too (a source cell must hold that source, a waterlogged
+     *  block must be waterlogged). Off: the judge of GOAL.md (fluids not part of the target, waterlogging dropped). */
+    public static final boolean FLUID_JUDGE = on("MCB_FLUIDJUDGE");
+    /** (idea-fluids) MCB_PASSFULL: the judge also reports pass_full (fluid cells counted, as with FLUID_JUDGE) next to
+     *  the usual pass; it changes nothing else. On by itself with FLUIDS or FLUID_JUDGE. */
+    public static final boolean PASS_FULL = on("MCB_PASSFULL");
+    /** (FLUIDS or FLUID_JUDGE) per cell: the source state to pour there (water or lava, level 0), or the waterlogged
+     *  state of the block {@link #ids} holds dewatered; 0 = nothing. Null when both switches are off. */
+    public final char[] fluid;
+    /** (FLUIDS) per cell: 1 = water of any kind in the schematic (source, flowing, water plants, waterlogged), 2 = lava;
+     *  where poured fluid may run without flooding anything. */
+    public final byte[] wet;
+    public long waterSources, lavaSources, waterlogged;
+    public static final int KIND_WATER = 1, KIND_LAVA = 2;
+    /** (as mcb.bot.Sw.env, no baked-in default: set and not "off") */
+    private static boolean on(String name) { String v = System.getenv(name); return v != null && !"off".equals(v); }
 
     public Target(Schem s) {
         StateInfo.init();
         sx = s.sx; sy = s.sy; sz = s.sz;
         ids = new char[s.ids.length];
         int layer = sx * sz;
+        boolean fl = FLUIDS || FLUID_JUDGE || PASS_FULL;
+        fluid = fl ? new char[ids.length] : null;
+        wet = fl ? new byte[ids.length] : null;
+        int water = fl ? StateInfo.defaultState("water") : -1, lava = fl ? StateInfo.defaultState("lava") : -1;
         for (int i = 0; i < ids.length; i++) {
             int id = s.ids[i];
             if (id == 0 || StateInfo.air[id]) continue;
+            if (fl) {
+                if (StateInfo.lava[id]) wet[i] = KIND_LAVA;
+                else if (StateInfo.water[id] || (StateInfo.fluid[id] && !StateInfo.lava[id]) || StateInfo.dewater[id] != id) wet[i] = KIND_WATER;
+                if (id == water) { fluid[i] = (char) id; waterSources++; }
+                else if (id == lava) { fluid[i] = (char) id; lavaSources++; }
+            }
             if (StateInfo.fluid[id]) { fluidCells++; continue; }
             if (StateInfo.technical[id]) { technicalCells++; continue; }
+            if (fl && StateInfo.dewater[id] != id) { fluid[i] = (char) id; waterlogged++; }
             id = StateInfo.dewater[id];
             if (StateInfo.gravity[id] && i >= layer) {
                 int below = ids[i - layer]; // already normalised (we go bottom-up)
-                if (below == 0 || StateInfo.replaceable[below]) { floatingGravityCells++; continue; }
+                if (below == 0 || StateInfo.replaceable[below]) { floatingGravityCells++; if (fl && fluid[i] != 0 && StateInfo.dewater[fluid[i]] == id) { fluid[i] = 0; waterlogged--; } continue; }
             }
             ids[i] = (char) id;
             blocks++;

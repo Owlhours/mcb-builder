@@ -492,6 +492,9 @@ public final class BotClient implements mcb.game.Client {
     private void startUseItem() {
         if (isDestroying) return;
         rightClickDelay = 4;
+        // (idea-fluids) a bucket: vanilla's client goes on to the item branch when the click on the block did nothing
+        // (Minecraft.startUseItem: useItemOn PASS -> useItem), and the server pours or fills along the player's own look
+        boolean bucket = player.getMainHandItem().getItem() instanceof net.minecraft.world.item.BucketItem;
         if (hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK) {
             env.noteAction();
             if (tap != null) tap.beforeClick(TraceTap.USE, b.getBlockPos(), b.getDirection(), b.getLocation().x, b.getLocation().y, b.getLocation().z, hitForced);
@@ -507,7 +510,7 @@ public final class BotClient implements mcb.game.Client {
             // (survival3) Minecraft.startUseItem: when the block use does not consume the click (InteractionResult PASS:
             // nothing placed, no screen opened, nothing started), the vanilla client goes on to useItem for the same hand.
             // Without this an eat or a bottle throw with a block in the eye ray did nothing.
-            boolean passed = itemUse && !held.isEmpty() && player.getMainHandItem().getItem() == heldItem && player.getMainHandItem().getCount() == heldCount
+            boolean passed = (itemUse || bucket) && !held.isEmpty() && player.getMainHandItem().getItem() == heldItem && player.getMainHandItem().getCount() == heldCount
                 && player.containerMenu == menuBefore && !player.isUsingItem() && !(heldItem instanceof net.minecraft.world.item.BlockItem);
             if (passed) {
                 net.handleUseItem(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(InteractionHand.MAIN_HAND, ++sequence, yaw, pitch));
@@ -515,7 +518,7 @@ public final class BotClient implements mcb.game.Client {
                 ClientProtocol.useSwing(net);
                 if (tap != null) tap.swing(false);
             }
-        } else if (itemUse && !player.getMainHandItem().isEmpty()) {
+        } else if ((itemUse || bucket) && !player.getMainHandItem().isEmpty()) {
             env.noteAction();
             net.handleUseItem(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(InteractionHand.MAIN_HAND, ++sequence, yaw, pitch));
         }

@@ -315,6 +315,10 @@ public final class Builder extends Supplies {
      * masses rise as terraces the bot can walk on, and a lone pillar or tower is finished in one visit. Among the
      * cells that are allowed, the bot takes the one nearest to it.
      */
+    /** (MCB_FLUIDS) the pour phase of this run, if it had one */
+    Pour pour;
+    public String pourStats() { return pour == null ? "" : pour.stats(); }
+
     public void run() {
         try {
             colNext = new int[g.nx * g.nz];
@@ -325,6 +329,7 @@ public final class Builder extends Supplies {
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "start");
             restock(g.oy);
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "main");
+            if (mcb.build.Target.FLUIDS && Pour.EARLY && hasFluids()) pour = new Pour(this);
             mainLoop();
             // WALK_WAY: if none of the walkway is left hanging, the clean-up is the one it was (Rust's `walkdown` line before
             // this one - undo_rope and wings_down when wing_recs is not empty - is left out: wing_recs stays empty without it)
@@ -395,6 +400,16 @@ public final class Builder extends Supplies {
             if (ownRepair) { long r0 = ticks; repair(); repairTicks += ticks - r0; }
             if (tailSplit != null && tailSplit.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; splitRepairs++; }
             if (soloRepair == null || soloRepair.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; soloRepairTicks += ticks - r0; }
+            // (idea-fluids, MCB_FLUIDS) the water and lava source cells and the waterlogged blocks, last (see Pour)
+            if (mcb.build.Target.FLUIDS && hasFluids() && !timeShort()) {
+                if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "pour");
+                if (pour == null) pour = new Pour(this);
+                try { pour.run(); } finally {
+                    if (pour.unsafeCells > 0) skipReasons.merge("fluid could flood", (int) pour.unsafeCells, Integer::sum);
+                    if (pour.unreachedCells > 0) skipReasons.merge("fluid not poured", (int) pour.unreachedCells, Integer::sum);
+                }
+                if (!scaffold.isEmpty() && !timeShort()) { noScaffoldNav = true; try { cleanup(); } finally { noScaffoldNav = false; } undoRope(); }
+            }
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "finish");
             if (REACH_DIAG) {
                 java.util.TreeMap<String, Integer> cls = new java.util.TreeMap<>();
@@ -511,6 +526,7 @@ public final class Builder extends Supplies {
                 if (timeShort()) { if (Trace.sink != null) Trace.sink.event(ticks, "time_short", Trace.NO, 0, 0, (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " temporary blocks standing"); if (verbose) log("time is running out: " + (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " scaffold blocks standing - on to the clean-up"); break; }
                 // COVER_TOUR: the spot nearby that serves the most cells first (coverTour)
                 if (coverTour()) { guard = 0; continue; }
+                if (pour != null) pour.early();   // (MCB_FLUIDS_EARLY)
                 boundCheck();   // (hugefix: BOUND)
                 dropWatch();    // (hugefix: DROPWATCH)
                 int i = pickNext();
@@ -2544,6 +2560,17 @@ public final class Builder extends Supplies {
      */
     /** (survival) MCB_STRAYBOX: only blocks inside the build box can become strays (see reconcile). */
     static final boolean STRAY_BOX = Sw.env("MCB_STRAYBOX") != null;
+    /** MCB_FLUIDS: the target has a cell to pour (a source or a waterlogged block); else the run is as without it. */
+    boolean hasFluids() { mcb.build.Target tg = site.target; return tg.fluid != null && tg.waterSources + tg.lavaSources + tg.waterlogged > 0; }
+
+    /** MCB_FLUIDS: is w the fluid the target holds at (x,y,z) (a source, a flowing cell or a waterlogged block of it)? */
+    boolean fluidWanted(int x, int y, int z, int w) {
+        mcb.build.Target tg = site.target;
+        if (!mcb.build.Target.FLUIDS || tg.wet == null || !StateInfo.fluid[w] || !g.inBox(x, y, z)) return false;
+        int k = tg.wet[tg.index(x - g.ox, y - g.oy, z - g.oz)];
+        return k == mcb.build.Target.KIND_WATER ? StateInfo.water[w] : k == mcb.build.Target.KIND_LAVA && StateInfo.lava[w];
+    }
+
     void reconcile() {
         if (!changedAgain.isEmpty()) {
             for (int k = 0; k < changedAgain.size(); k++) {
@@ -2563,6 +2590,8 @@ public final class Builder extends Supplies {
             // their distance, vines growing, snow): not the bot's to take down
             if (STRAY_BOX && !g.inBox(x, y, z)) continue;
             int t = g.tgt[i];
+            // (MCB_FLUIDS) water or lava where the target has that fluid: poured, not a stray
+            if (fluidWanted(x, y, z, w)) continue;
             // (multibot) a partner's temporary block: theirs to take down, unless it stands in a cell I am to build
             if (teamTemp != null && teamTemp.test(i) && !(t != 0 && mine != null && mine.test(i))) { partnerTemp++; continue; }
             // (a piston's head is part of the piston: breaking it would take the piston with it)

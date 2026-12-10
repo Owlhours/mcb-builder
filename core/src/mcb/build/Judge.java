@@ -16,8 +16,10 @@ public final class Judge {
         /** (owner 2026-12-06) grass cells under a block that kills grass, standing as dirt (counted right). */
         public long grassDirt;
         public long strictMismatch;            // judged cells whose exact state (ignoring waterlogging) differs
+        public long fluidBad;                  // (MCB_FLUIDJUDGE) source cells without their source, waterlogged blocks dry
         public double worstRatio;              // worst bad/target over sections
         public boolean pass;
+        public Boolean passFull;               // (idea-fluids) pass with the fluid cells counted; null: not judged
         public int failedSectionsByVolume;     // alternative reading: bad <= 3 % of the section's volume
         public boolean passByVolume;
         /** The same build under the wider reading of the exemptions (see {@link StateInfo#decorativeWide}); game-master blocks not counted. */
@@ -256,9 +258,18 @@ public final class Judge {
 
     /** @param survival the game's survival rule for the impossible-cell rule (see {@link #impossibleCells}) */
     public static Result judge(Target t, char[] world, Survival survival) {
+        Result r = judge(t, world, survival, Target.FLUID_JUDGE);
+        // (idea-fluids) pass_full: the same world judged with the fluid cells counted
+        if (t.fluid != null) r.passFull = Target.FLUID_JUDGE ? r.pass : judge(t, world, survival, true).pass;
+        return r;
+    }
+
+    /** @param fluids count the schematic's fluid cells (see {@link Target#FLUID_JUDGE}); needs {@link Target#fluid} */
+    public static Result judge(Target t, char[] world, Survival survival, boolean fluids) {
         StateInfo.init();
         Result r = new Result();
         String[] imp = impossibleCells(t, survival);
+        char[] fj = fluids ? t.fluid : null;
         int nx = (t.sx + 15) >> 4, ny = (t.sy + 15) >> 4, nz = (t.sz + 15) >> 4;
         for (int cy = 0; cy < ny; cy++) for (int cz = 0; cz < nz; cz++) for (int cx = 0; cx < nx; cx++) {
             int tgt = 0, bad = 0, vol = 0, tgtW = 0, badW = 0;
@@ -283,6 +294,12 @@ public final class Judge {
                     // (impossible cells, the owner's decision of 2026-11-20, second form: counted as standing right
                     // whatever stands there - part of the section's count, never bad - so the rule can only help)
                     if (a != 0 && imp != null && imp[i] != null) { r.exemptCells++; tgt++; continue; }
+                    // (idea-fluids, MCB_FLUIDJUDGE) a water or lava source cell of the schematic must hold that source
+                    if (a == 0 && fj != null && fj[i] != 0) {
+                        tgt++;
+                        if (world[i] != fj[i]) { bad++; r.missing++; r.fluidBad++; note(r, "missing " + StateInfo.name(fj[i]), x, y, z); }
+                        continue;
+                    }
                     if (a == 0) {
                         // (a piston's head where the target shows the piston drawn in is part of that piston, not a block left behind)
                         // (nor the upper half of a door or the head of a bed where the target only has the other part)
@@ -295,6 +312,7 @@ public final class Judge {
                     if (w != 0 && grassAsDirt(t, i, y, a, w)) { if (StateInfo.block[w] != StateInfo.block[a]) r.grassDirt++; continue; }
                     if (w == 0) { bad++; r.missing++; note(r, "missing " + StateInfo.name(a), x, y, z); }
                     else if (!rightCell(a, w)) { bad++; r.wrong++; note(r, "wrong " + StateInfo.name(a) + " <- " + StateInfo.name(w), x, y, z); }
+                    else if (fj != null && fj[i] != 0 && StateInfo.dewater[w] == w) { bad++; r.wrong++; r.fluidBad++; note(r, "dry " + StateInfo.name(fj[i]), x, y, z); }
                     else if (StateInfo.dewater[w] != a) r.strictMismatch++;
                 }
             }

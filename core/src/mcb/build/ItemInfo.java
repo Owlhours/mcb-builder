@@ -13,6 +13,8 @@ public final class ItemInfo {
     public static int AIR, SCAFFOLDING;
     /** (huge round 2) the plain shulker box item (-1 until the adapter sets it). */
     public static int SHULKER_BOX = -1;
+    /** (idea-fluids) the buckets; -1 until filled */
+    public static int WATER_BUCKET = -1, LAVA_BUCKET = -1, BUCKET = -1;
 
     public static int N;
     /** The item's registry name without the namespace ({@code oak_planks}). */
