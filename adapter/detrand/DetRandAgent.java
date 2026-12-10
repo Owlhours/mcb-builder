@@ -17,6 +17,10 @@ public class DetRandAgent {
             @Override public byte[] transform(ClassLoader l, String name, Class<?> c, ProtectionDomain pd, byte[] in) {
                 try {
                     if ("net/minecraft/world/level/levelgen/RandomSupport".equals(name)) return patch(in, "generateUniqueSeed", name);
+                    // (javaspeed, owner item 6; MODEL CHANGE, MCBX_DETSHUFFLE=1) vanilla shuffles with java.util.Collections'
+                    // own static Random (seeded from System.nanoTime) in two behaviours: villagers' InsideBrownianWalk and
+                    // LongJumpToRandomPos; the shuffle takes a random of its own that the harness reseeds per server
+                    if (DETSHUFFLE && SHUFFLERS.contains(name)) return shuffle(in, name);
                     if ("net/minecraft/world/level/block/Block".equals(name)) return SYNC ? strongCaches(in, name) : patch(in, "popResource", name);
                     if ("net/minecraft/world/entity/item/ItemEntity".equals(name)) return patch(in, "<init>", name);
                     if ("net/minecraft/world/entity/Entity".equals(name)) return patch(in, "<init>", name);
@@ -37,6 +41,20 @@ public class DetRandAgent {
                 return null;
             }
         });
+    }
+    static final boolean DETSHUFFLE = "1".equals(System.getenv("MCBX_DETSHUFFLE"));
+    static final java.util.Set<String> SHUFFLERS = java.util.Set.of("net/minecraft/world/entity/ai/behavior/InsideBrownianWalk", "net/minecraft/world/entity/ai/behavior/LongJumpToRandomPos");
+    static byte[] shuffle(byte[] in, String cls) {
+        ClassFile cf = ClassFile.of();
+        int[] n = {0};
+        byte[] out = cf.transformClass(cf.parse(in), ClassTransform.transformingMethodBodies(m -> true, (cb, e) -> {
+            if (e instanceof InvokeInstruction ii && ii.opcode() == Opcode.INVOKESTATIC && ii.owner().asInternalName().equals("java/util/Collections")
+                && ii.name().equalsString("shuffle") && ii.typeSymbol().parameterCount() == 1) {
+                cb.invokestatic(HOOK, "shuffle", MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("java.util.List"))); n[0]++;
+            } else cb.with(e);
+        }));
+        System.err.println("detrand: " + cls + " Collections.shuffle(List) -> DetRandHook.shuffle (" + n[0] + ", MCBX_DETSHUFFLE)");
+        return out;
     }
     /** TracingExecutor.forName(name) returns its raw ExecutorService outside the IDE / Tracy: make it return the
      *  TracingExecutor itself (whose execute is patched) instead. */

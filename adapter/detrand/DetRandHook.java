@@ -75,5 +75,9 @@ public final class DetRandHook {
         if (HOUT == null) HOUT = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true);
         HOUT.println("htrace " + hdepth + " " + label + " " + st);
     }
+    /** (MCBX_DETSHUFFLE, model change) the random of vanilla's unseeded Collections.shuffle(List) calls; reseeded per server. */
+    static final java.util.Random SHUF = new java.util.Random(0x5EED5EEDL);
+    public static void shuffle(java.util.List<?> l) { java.util.Collections.shuffle(l, SHUF); }
+    public static void resetShuffle(long seed) { SHUF.setSeed(seed); }
     public static void reset(long seed) { R.setSeed(seed); draws = 0; entitySeed = seed; }
 }
