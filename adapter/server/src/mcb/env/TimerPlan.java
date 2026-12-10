@@ -5,37 +5,70 @@ package mcb.env;
  * the client's tick loop faster than 20 per second. Each client tick moves the player once, looks once and sends at most
  * one click; the server and the world (mobs, day/night, block ticks) still tick 20 times a second.
  *
- * Deterministic, no wall clock: virtual time is counted in server ticks. A client tick at multiplier m costs 1/m of a
- * server tick, and a server tick follows the client tick during which the virtual time reaches the next whole tick.
- * Multipliers are at least 1, so at most one server tick follows a client tick.
+ * Deterministic, no wall clock: virtual time is counted in server ticks. The rate chosen at the start of a client tick
+ * (multiplier m &gt;= 1) sets the time to the next client tick, 1/m of a server tick; a server tick runs between two client
+ * ticks whenever the virtual time passes a whole tick. So at most one server tick follows a client tick.
  *
  * Specs (env MCB_TIMER):
  * <ul>
  * <li>unset, "", "0", "off": no timer (the caller keeps its old code path; {@link #parse} returns null);</li>
- * <li>{@code const:<m>}: a fixed multiplier m &gt;= 1 ({@code const:1} = the timer code path at normal speed);</li>
- * <li>{@code customv2[:boost=<m>x<n>,recharge=<m>x<n>,unit=client|server]}: alternating phases, a boost of n ticks at
- *     multiplier m, then a recharge of n ticks at multiplier m (defaults: boost 12x6, recharge 1.43x2, unit client: the
- *     owner's 9b9t settings, 12-10). unit says whether a phase's tick count is in client ticks (sent ticks) or in server
- *     ticks (virtual time). The adaptive part of the real module is not modelled (see /work/STATUS.md).</li>
+ * <li>{@code const:<m>}: a fixed multiplier ({@code const:1} = the timer code path at normal speed);</li>
+ * <li>{@code customv2[:key=value,...]}: the burst/recharge behaviour of Meteor+ timer+ in mode "Custom v2", as observed in
+ *     its bytecode (meteor-plus 26.2_1.0.9.5, read with javap 12-10; behaviour described, no code copied):
+ *     <ul>
+ *     <li>each client tick, before it runs: if a recharge is pending, count it down and run at the recharge multiplier;
+ *         else, if the boost has run more than {@code delay} counted ticks, start a recharge of {@code recharge} ticks
+ *         and run this one tick at 1.0; else, if the player moves (or {@code onlymove=0}), count a boost tick and run
+ *         at {@code mult} on the ground or {@code air} in the air; else (standing still, {@code onlymove=1}) run at the
+ *         recharge multiplier without counting. A full cycle on the ground: delay+1 boost ticks, one tick at 1.0,
+ *         {@code recharge} ticks at the recharge multiplier.</li>
+ *     <li>adaptive multiplier ({@code adapt=<max>/<step>/<ramp ms>}, or {@code adapt=off}): the ground multiplier starts at
+ *         {@code mult}; time while the player is alive and moving is counted (at most 250 ms per tick); at the start of a
+ *         cycle, after {@code ramp} ms counted, it goes up by {@code step} (capped at max, never below mult) and the
+ *         count restarts. The module backs off on server position corrections; the harness never corrects a position,
+ *         so here it only ramps up.</li>
+ *     </ul>
+ *     Keys and defaults (owner's 9b9t settings 12-10 where known, else the jar's defaults): {@code mult=12}, {@code air=2}
+ *     (jar default; owner's value asked), {@code delay=6} (the adaptive "test delay"), {@code recharge=1.43x2},
+ *     {@code onlymove=1} (jar default; owner's value asked), {@code adapt=18.1/0.2/1000}.</li>
  * </ul>
- * This is a description of observed settings, not a copy of any module's code.
  */
 public final class TimerPlan {
     public final String spec;
-    private final double[] mult;     // multiplier of each phase
-    private final double[] len;      // length of each phase, in client ticks (unit client) or server ticks (unit server)
-    private final boolean serverUnit;
-
-    private int phase;
-    private double inPhase;          // client ticks (unit client) or virtual server ticks (unit server) spent in the phase
-    /** Virtual time in server ticks: the whole part is the number of server ticks run so far. */
-    private double vtime;
+    private final boolean custom;
+    // const
+    private final double constMult;
+    // customv2 settings
+    private final double groundBase, air, rechargeMult, adaptMax, adaptStep;
+    private final int delay, rechargeDelay;
+    private final boolean onlyInMove, adaptive;
+    private final double rampMs;
+    // customv2 state
+    private int working, recharge;
+    private double ground;            // current ground multiplier (adaptive)
+    private double counted;           // ms of eligible time counted toward the next ramp step
+    private double lastMs;
+    private boolean wasEligible;
+    // clock
+    private double vtime;             // virtual time in server ticks
     private long serverTicks, clientTicks;
+    private double lastMult = 1;
 
-    private TimerPlan(String spec, double[] mult, double[] len, boolean serverUnit) {
-        this.spec = spec; this.mult = mult; this.len = len; this.serverUnit = serverUnit;
-        for (double m : mult) if (!(m >= 1.0) || Double.isInfinite(m)) throw new IllegalArgumentException("MCB_TIMER: multiplier must be >= 1: " + spec);
-        for (double l : len) if (!(l > 0.0) || Double.isInfinite(l)) throw new IllegalArgumentException("MCB_TIMER: phase length must be > 0: " + spec);
+    private TimerPlan(String spec, double constMult) {
+        this.spec = spec; this.custom = false; this.constMult = constMult;
+        groundBase = air = rechargeMult = adaptMax = adaptStep = rampMs = 0; delay = rechargeDelay = 0; onlyInMove = adaptive = false;
+        if (!(constMult >= 1.0) || Double.isInfinite(constMult)) throw new IllegalArgumentException("MCB_TIMER: multiplier must be >= 1: " + spec);
+    }
+
+    private TimerPlan(String spec, double mult, double air, int delay, double rechargeMult, int rechargeDelay, boolean onlyInMove,
+                      boolean adaptive, double adaptMax, double adaptStep, double rampMs) {
+        this.spec = spec; this.custom = true; this.constMult = 0;
+        this.groundBase = mult; this.air = air; this.delay = delay; this.rechargeMult = rechargeMult; this.rechargeDelay = rechargeDelay;
+        this.onlyInMove = onlyInMove; this.adaptive = adaptive; this.adaptMax = Math.max(adaptMax, mult); this.adaptStep = adaptStep; this.rampMs = rampMs;
+        for (double m : new double[] {mult, air, rechargeMult}) if (!(m >= 1.0) || Double.isInfinite(m)) throw new IllegalArgumentException("MCB_TIMER: multipliers must be >= 1: " + spec);
+        if (delay < 0 || rechargeDelay < 0) throw new IllegalArgumentException("MCB_TIMER: delays must be >= 0: " + spec);
+        if (adaptive && (!(adaptStep > 0) || !(rampMs > 0))) throw new IllegalArgumentException("MCB_TIMER: adapt needs step > 0 and ramp > 0: " + spec);
+        this.ground = mult;
     }
 
     /** The plan for a spec, or null for "no timer". */
@@ -47,13 +80,11 @@ public final class TimerPlan {
         int c = s.indexOf(':');
         if (c >= 0) { name = s.substring(0, c); args = s.substring(c + 1); }
         switch (name.toLowerCase()) {
-            case "const": {
-                double m = Double.parseDouble(args);
-                return new TimerPlan(s, new double[] {m}, new double[] {1}, false);
-            }
+            case "const": return new TimerPlan(s, Double.parseDouble(args));
             case "customv2": {
-                double bm = 12.0, bn = 6, rm = 1.43, rn = 2;
-                boolean server = false;
+                double mult = 12.0, air = 2.0, rm = 1.43, max = 18.1, step = 0.2, ramp = 1000;
+                int delay = 6, rd = 2;
+                boolean onlyMove = true, adapt = true;
                 for (String kv : args.split(",")) {
                     kv = kv.trim();
                     if (kv.isEmpty()) continue;
@@ -61,63 +92,73 @@ public final class TimerPlan {
                     if (e < 0) throw new IllegalArgumentException("MCB_TIMER: expected key=value: " + kv);
                     String k = kv.substring(0, e).trim(), v = kv.substring(e + 1).trim();
                     switch (k) {
-                        case "boost": { double[] p = pair(v); bm = p[0]; bn = p[1]; break; }
-                        case "recharge": { double[] p = pair(v); rm = p[0]; rn = p[1]; break; }
-                        case "unit": {
-                            if (v.equals("server")) server = true;
-                            else if (!v.equals("client")) throw new IllegalArgumentException("MCB_TIMER: unit is client or server: " + v);
+                        case "mult": mult = Double.parseDouble(v); break;
+                        case "air": air = Double.parseDouble(v); break;
+                        case "delay": delay = Integer.parseInt(v); break;
+                        case "recharge": {
+                            int x = v.indexOf('x');
+                            if (x < 0) throw new IllegalArgumentException("MCB_TIMER: recharge=<mult>x<ticks>: " + v);
+                            rm = Double.parseDouble(v.substring(0, x)); rd = Integer.parseInt(v.substring(x + 1));
+                            break;
+                        }
+                        case "onlymove": onlyMove = !v.equals("0"); break;
+                        case "adapt": {
+                            if (v.equals("off")) { adapt = false; break; }
+                            String[] p = v.split("/");
+                            if (p.length != 3) throw new IllegalArgumentException("MCB_TIMER: adapt=<max>/<step>/<ramp ms> or off: " + v);
+                            adapt = true; max = Double.parseDouble(p[0]); step = Double.parseDouble(p[1]); ramp = Double.parseDouble(p[2]);
                             break;
                         }
                         default: throw new IllegalArgumentException("MCB_TIMER: unknown key " + k);
                     }
                 }
-                return new TimerPlan(s, new double[] {bm, rm}, new double[] {bn, rn}, server);
+                return new TimerPlan(s, mult, air, delay, rm, rd, onlyMove, adapt, max, step, ramp);
             }
             default: throw new IllegalArgumentException("MCB_TIMER: unknown timer " + s);
         }
     }
 
-    private static double[] pair(String v) {
-        int x = v.indexOf('x');
-        if (x < 0) throw new IllegalArgumentException("MCB_TIMER: expected <mult>x<ticks>: " + v);
-        return new double[] {Double.parseDouble(v.substring(0, x)), Double.parseDouble(v.substring(x + 1))};
+    /**
+     * Counts one client tick, given the player's state as the tick begins (a movement key held, on the ground, alive).
+     * True if a server tick follows it; the caller then runs exactly one server tick before the next client tick.
+     */
+    public boolean clientTick(boolean moving, boolean onGround, boolean alive) {
+        double m = custom ? customRate(moving, onGround, alive) : constMult;
+        lastMult = m;
+        long before = (long) Math.floor(vtime + 1e-9);
+        vtime += 1.0 / m;
+        clientTicks++;
+        boolean server = (long) Math.floor(vtime + 1e-9) > before;
+        if (server) { serverTicks++; if (vtime < serverTicks) vtime = serverTicks; }
+        return server;
     }
 
-    /** The multiplier in effect for the next client tick. */
-    public double multiplier() { return mult[phase]; }
-
-    /**
-     * Counts one client tick. True if a server tick follows it (the virtual time reached the next whole server tick
-     * during this client tick); the caller then runs exactly one server tick.
-     */
-    public boolean clientTick() {
-        double m = mult[phase];
-        double cost = 1.0 / m;
-        long before = (long) Math.floor(vtime);
-        vtime += cost;
-        clientTicks++;
-        inPhase += serverUnit ? cost : 1.0;
-        if (inPhase >= len[phase] - 1e-9) { inPhase = Math.max(0, inPhase - len[phase]); phase = (phase + 1) % mult.length; }
-        boolean server = (long) Math.floor(vtime + 1e-9) > before;
-        if (server) { serverTicks++; vtime = Math.max(vtime, serverTicks); }
-        return server;
+    private double customRate(boolean moving, boolean onGround, boolean alive) {
+        boolean active = !onlyInMove || moving;
+        if (adaptive) {
+            double now = nowMs();
+            boolean eligible = alive && active;
+            if (eligible && wasEligible) counted += Math.min(now - lastMs, 250.0);
+            lastMs = now; wasEligible = eligible;
+            if (eligible && working == 0 && recharge == 0 && counted >= rampMs) {
+                ground = Math.rint(Math.min(adaptMax, ground + adaptStep) * 1e6) / 1e6;
+                counted = 0;
+            }
+        }
+        if (recharge > 0) { recharge--; return rechargeMult; }
+        if (working > delay) { recharge = rechargeDelay; working = 0; return 1.0; }
+        if (active) { working++; return onGround ? ground : air; }
+        return rechargeMult;
     }
 
     /** Virtual wall time in ms since the start (server ticks x 50): the clock the client mod's break pacing reads. */
     public double nowMs() { return vtime * 50.0; }
-
+    /** The multiplier of the last client tick. */
+    public double lastMultiplier() { return lastMult; }
+    /** The current ground boost multiplier (customv2; changes with adaptive tuning). */
+    public double groundMultiplier() { return custom ? ground : constMult; }
     public long serverTicks() { return serverTicks; }
     public long clientTicks() { return clientTicks; }
-
-    /** Client ticks per server tick over one full cycle of the phases (the long-run speed). */
-    public double meanSpeed() {
-        double client = 0, server = 0;
-        for (int i = 0; i < mult.length; i++) {
-            if (serverUnit) { server += len[i]; client += len[i] * mult[i]; }
-            else { client += len[i]; server += len[i] / mult[i]; }
-        }
-        return client / server;
-    }
 
     @Override public String toString() { return spec; }
 }
