@@ -156,7 +156,7 @@ default in a survival world are in the table above).
 
 | switch | default | what it does |
 |---|---|---|
-| `MCB_SURV_ENV` | 2 | Survival env version (row column `surv_env`; abcheck refuses to pair rows of different versions). 2 (owner 12-10): scaffolding and loose blocks effectively unlimited in the hut (`MCB_SURV_SCAF`, `MCB_SURV_LOOSE`), no death cap; 1: capped as the capped env (-Dloose/-Dscaf, 256 + 64), 12 deaths at most. See docs/SURVIVAL-ENV.md. |
+| `MCB_SURV_ENV` | 3 | Survival env version (row column `surv_env`; abcheck refuses to pair rows of different versions). 3 (12-10): env 2 + `MCBX_DETSHUFFLE=1` (required). 2 (owner 12-10): scaffolding and loose blocks effectively unlimited in the hut (`MCB_SURV_SCAF`, `MCB_SURV_LOOSE`), no death cap; 1: capped as the capped env (-Dloose/-Dscaf, 256 + 64), 12 deaths at most. See docs/SURVIVAL-ENV.md. |
 | `MCB_SURV_SCAF` | 6912 | Env 2: scaffolding pieces in the hut (two double chests). |
 | `MCB_SURV_LOOSE` | 6912 | Env 2: loose temporary blocks in the hut (two double chests). |
 | `MCB_SURV_TICKS` | 3456000 | Tick limit of a run (48 hours; the clock runs through deaths). |

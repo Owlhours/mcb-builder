@@ -7,6 +7,7 @@ Rows without the column are version 1.
 |---|---|---|---|
 | 1 | 1.2.0 (12-07) | The hut holds the exact bill of materials (plus the `MCB_SURV_SLACK` kit slack), 256 loose blocks and 64 scaffolding, "capped as the capped env". | An agent-made carry-over from the capped env. |
 | 2 | 12-10 (owner) | One bundle: scaffolding 6,912 pieces (`MCB_SURV_SCAF`) and loose temporary blocks 6,912 (`MCB_SURV_LOOSE`), each two double chests: effectively unlimited; no death cap (only the 48 h clock ends a run; deaths are still counted). Site picker filters unchanged. The capped env (256 + 64) is unchanged; it stays the stress env for temporary blocks. | Owner: "a few double chests of shulkers of scaffolding blocks is effectively infinite"; census answers 12-10 (loose blocks and deaths too). Temporary blocks were 44.9 % of survival bad cells. |
+| 3 | 12-10 (coordinator) | Env 2 + `MCBX_DETSHUFFLE=1` (a model change in the detrand agent: vanilla's unseeded `Collections.shuffle` calls reseeded from the world seed per boot), on the F7 speed env. An env-3 run refuses to start without the switch. Rows add `detshuffle` and `bot_commit`. | The two small43 builds that did not repeat at the same site and seed (32cf56c4, c6f8a627) repeat byte for byte with it. |
 
 **Why a fixed stock, not a restock.** Over 645 survival rows the most temporary pieces any run had standing at once
 was 788, and the most it never got back was 140. Two double chests are about 9x that peak. A refill the bot does not

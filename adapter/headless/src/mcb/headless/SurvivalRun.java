@@ -70,11 +70,16 @@ public final class SurvivalRun {
 
     /** Survival env version (row column surv_env; abcheck refuses to pair rows of different versions). 2 (owner 12-10):
      *  scaffolding effectively unlimited in the hut; 1: scaffolding capped as the capped env (the -Dscaf / -S<n> value). */
-    public static final int ENV = envInt("MCB_SURV_ENV", 2);
+    public static final int ENV = envInt("MCB_SURV_ENV", 3);
+    /** (coordinator 12-10) env 3 = env 2 + MCBX_DETSHUFFLE=1 (a model change: vanilla's unseeded shuffles reseeded from
+     *  the world seed, so the builds that did not repeat now do). The detrand agent reads the switch at start-up, so an
+     *  env-3 run refuses to start without it. */
+    static final boolean DETSHUFFLE = "1".equals(System.getenv("MCBX_DETSHUFFLE"));
     /** Env 2's scaffolding stock: two double chests (6,912). The most a capped run ever had standing at once was 788
      *  temporary pieces and the most it never got back 140 (645 survival rows, 12-10), so no run comes near it; the
      *  rows' scaf_min_avail says how close each run came. A fixed stock, not a restock: a refill the bot does not see
      *  would leave its picture of the chests stale (it would never go back for scaffolding it thinks is gone). */
+    static { if (ENV >= 3 && !DETSHUFFLE) throw new IllegalStateException("survival env 3 needs MCBX_DETSHUFFLE=1 (and MCB_DETRAND=1); MCB_SURV_ENV=2 for env 2 without it"); }
     public static final int SCAF_ENV2 = envInt("MCB_SURV_SCAF", 6912);
     /** Env 2's loose temporary blocks (owner 12-10: unlimited too), the same reasoning and size as the scaffolding. */
     public static final int LOOSE_ENV2 = envInt("MCB_SURV_LOOSE", 6912);
@@ -472,7 +477,7 @@ public final class SurvivalRun {
         c.put("silk_breaks", "" + st.silkBreaks);   // (int3) silk-only blocks broken with a silk-touch kit tool
         // (owner 12-10) the survival env version and how close the scaffolding stock came to running out
         scafAvail(level, client, containers, st);
-        c.put("surv_env", "" + ENV); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
+        c.put("surv_env", "" + ENV); c.put("detshuffle", DETSHUFFLE ? "1" : "0"); c.put("bot_commit", botCommit()); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
         c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
         if (tw != null) {
             tw.judged(out.judge, snap, surv);
@@ -498,6 +503,15 @@ public final class SurvivalRun {
             }
         if (n < st.scafMinAvail) st.scafMinAvail = n;
         if (n == 0) { st.scafZeroSamples++; if (st.scafZeroTick < 0) st.scafZeroTick = st.ticks; }
+    }
+
+    /** The classes' build stamp (mcb-build.properties bot.commit, short), so rows say which tree made them. */
+    static String botCommit() {
+        try (var in = SurvivalRun.class.getClassLoader().getResourceAsStream("mcb-build.properties")) {
+            if (in == null) return "";
+            var p = new java.util.Properties(); p.load(in);
+            String c = p.getProperty("bot.commit", ""); return c.length() > 7 ? c.substring(0, 7) : c;
+        } catch (java.io.IOException e) { return ""; }
     }
 
     static String join(Map<String, Double> m) { StringBuilder b = new StringBuilder(); for (var e : m.entrySet()) b.append(b.length() == 0 ? "" : ",").append(e.getKey()).append('=').append(String.format("%.1f", e.getValue())); return b.toString(); }
