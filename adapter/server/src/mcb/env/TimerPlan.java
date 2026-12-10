@@ -30,7 +30,9 @@ package mcb.env;
  *     </ul>
  *     Keys and defaults (owner's 9b9t settings 12-10 where known, else the jar's defaults): {@code mult=12}, {@code air=2}
  *     (jar default; owner's value asked), {@code delay=6} (the adaptive "test delay"), {@code recharge=1.43x2},
- *     {@code onlymove=1} (jar default; owner's value asked), {@code adapt=18.1/0.2/1000}.</li>
+ *     {@code onlymove=1} (jar default), {@code adapt=off} (owner 12-10: "leave adaptive mode off"; the owner's adaptive
+ *     settings were 18.1/0.2/1000), {@code rod=0} (recharge-on-disable, jar default: switching the module off and on keeps
+ *     the boost/recharge counters).</li>
  * </ul>
  */
 public final class TimerPlan {
@@ -41,7 +43,8 @@ public final class TimerPlan {
     // customv2 settings
     private final double groundBase, air, rechargeMult, adaptMax, adaptStep;
     private final int delay, rechargeDelay;
-    private final boolean onlyInMove, adaptive;
+    private final boolean onlyInMove, adaptive, rechargeOnDisable;
+    private boolean wasOn = true;
     private final double rampMs;
     // customv2 state
     private int working, recharge;
@@ -55,14 +58,14 @@ public final class TimerPlan {
     private double lastMult = 1;
 
     private TimerPlan(String spec, double constMult) {
-        this.spec = spec; this.custom = false; this.constMult = constMult;
+        this.spec = spec; this.custom = false; this.constMult = constMult; this.rechargeOnDisable = false;
         groundBase = air = rechargeMult = adaptMax = adaptStep = rampMs = 0; delay = rechargeDelay = 0; onlyInMove = adaptive = false;
         if (!(constMult >= 1.0) || Double.isInfinite(constMult)) throw new IllegalArgumentException("MCB_TIMER: multiplier must be >= 1: " + spec);
     }
 
     private TimerPlan(String spec, double mult, double air, int delay, double rechargeMult, int rechargeDelay, boolean onlyInMove,
-                      boolean adaptive, double adaptMax, double adaptStep, double rampMs) {
-        this.spec = spec; this.custom = true; this.constMult = 0;
+                      boolean adaptive, double adaptMax, double adaptStep, double rampMs, boolean rechargeOnDisable) {
+        this.spec = spec; this.custom = true; this.constMult = 0; this.rechargeOnDisable = rechargeOnDisable;
         this.groundBase = mult; this.air = air; this.delay = delay; this.rechargeMult = rechargeMult; this.rechargeDelay = rechargeDelay;
         this.onlyInMove = onlyInMove; this.adaptive = adaptive; this.adaptMax = Math.max(adaptMax, mult); this.adaptStep = adaptStep; this.rampMs = rampMs;
         for (double m : new double[] {mult, air, rechargeMult}) if (!(m >= 1.0) || Double.isInfinite(m)) throw new IllegalArgumentException("MCB_TIMER: multipliers must be >= 1: " + spec);
@@ -84,7 +87,7 @@ public final class TimerPlan {
             case "customv2": {
                 double mult = 12.0, air = 2.0, rm = 1.43, max = 18.1, step = 0.2, ramp = 1000;
                 int delay = 6, rd = 2;
-                boolean onlyMove = true, adapt = true;
+                boolean onlyMove = true, adapt = false, rod = false;
                 for (String kv : args.split(",")) {
                     kv = kv.trim();
                     if (kv.isEmpty()) continue;
@@ -102,6 +105,7 @@ public final class TimerPlan {
                             break;
                         }
                         case "onlymove": onlyMove = !v.equals("0"); break;
+                        case "rod": rod = !v.equals("0"); break;
                         case "adapt": {
                             if (v.equals("off")) { adapt = false; break; }
                             String[] p = v.split("/");
@@ -112,18 +116,26 @@ public final class TimerPlan {
                         default: throw new IllegalArgumentException("MCB_TIMER: unknown key " + k);
                     }
                 }
-                return new TimerPlan(s, mult, air, delay, rm, rd, onlyMove, adapt, max, step, ramp);
+                return new TimerPlan(s, mult, air, delay, rm, rd, onlyMove, adapt, max, step, ramp, rod);
             }
             default: throw new IllegalArgumentException("MCB_TIMER: unknown timer " + s);
         }
     }
 
     /**
-     * Counts one client tick, given the player's state as the tick begins (a movement key held, on the ground, alive).
+     * Counts one client tick, given the state as the tick begins: the module on (the bot's gate, e.g. travelling only),
+     * a movement key held, on the ground, alive.
      * True if a server tick follows it; the caller then runs exactly one server tick before the next client tick.
      */
-    public boolean clientTick(boolean moving, boolean onGround, boolean alive) {
-        double m = custom ? customRate(moving, onGround, alive) : constMult;
+    public boolean clientTick(boolean on, boolean moving, boolean onGround, boolean alive) {
+        double m;
+        if (!on) {
+            // module off: normal speed; the boost/recharge counters keep their values (reset only with recharge-on-disable),
+            // the adaptive state starts again on the next activation
+            if (wasOn && custom) { if (rechargeOnDisable) { working = 0; recharge = 0; } ground = groundBase; counted = 0; wasEligible = false; }
+            m = 1.0;
+        } else m = custom ? customRate(moving, onGround, alive) : constMult;
+        wasOn = on;
         lastMult = m;
         long before = (long) Math.floor(vtime + 1e-9);
         vtime += 1.0 / m;

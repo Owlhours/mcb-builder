@@ -96,6 +96,20 @@ public final class SurvivalRun {
     public static final boolean BREAKABLE = System.getenv("MCB_SURV_BREAKABLE") != null;
     /** Tick limit of a run (all segments, the clock runs through deaths and resets). */
     public static final long TICK_LIMIT = envInt("MCB_SURV_TICKS", 48 * 3600 * 20);
+
+    // ---- (timer, MCB_TIMER) ----
+    /** The builder now running: its activity switches the timer on and off, and its tick budget is kept in game ticks. */
+    static volatile Builder timerBody;
+    /** MCB_TIMER_WHEN: travel (default, owner 12-10: timer on while the bot walks a route, i.e. activity "travel"; never in a
+     *  fight) or always. */
+    static final String TIMER_WHEN = System.getenv("MCB_TIMER_WHEN") == null ? "travel" : System.getenv("MCB_TIMER_WHEN");
+    static java.util.function.BooleanSupplier timerGate() {
+        switch (TIMER_WHEN) {
+            case "always": return () -> true;
+            case "travel": return () -> { Builder tb = timerBody; return tb != null && "travel".equals(mcb.bot.ModView.activity(tb)); };
+            default: throw new IllegalArgumentException("MCB_TIMER_WHEN: travel or always: " + TIMER_WHEN);
+        }
+    }
     /** At most this many deaths, then the run stops ("too many deaths"). */
     /** Deaths after which a run stops: env 1 12; env 2 (owner 12-10) none, only the 48 h clock ends a run (deaths are
      *  still counted and reported). MCB_SURV_MAXDEATHS sets it in either env. */
@@ -304,7 +318,14 @@ public final class SurvivalRun {
         // ---- per-tick statistics
         Map<Integer, Integer>[] lastCarried = new Map[] { ClientRun.carried(client) };
         final long moveChestAt = envInt("MCB_SURV_MOVECHEST", -1);
+        if (client.timer != null) { timerBody = null; client.timerGate = timerGate(); }
         client.afterTick = () -> {
+            if (client.timer != null) {
+                // (timer) the run's clock, statistics and 48 h budget go by server (game) ticks; the bot counts sent ticks
+                if (!client.serverTickRan()) return;
+                Builder tb = timerBody;
+                if (tb != null) tb.maxTicks = tb.ticks + 1 - tb.freed + (TICK_LIMIT - (st.ticks + 1));
+            }
             st.ticks++;
             // (survmid, test hook) MCB_SURV_MOVECHEST=<tick>: the first storage chest's contents go into a new double chest
             // beside the hut's porch, and the old chest is removed (supplies moved, as a helper or a griefer might)
@@ -362,6 +383,7 @@ public final class SurvivalRun {
             b.leftClearHere = true;   // (survmid) MCB_LEFTCLEAR acts in survival only
             b.ticks = st.ticks;
             b.maxTicks = TICK_LIMIT;
+            if (client.timer != null) timerBody = b;
             try {
                 b.clearBox(i -> clearable(grid, site, i));
                 b.levelSite();   // (survival3) MCB_LEVEL: fill the dips under the footprint
@@ -401,6 +423,7 @@ public final class SurvivalRun {
             r2.keep.addAll(keep);
             care(r2, hut);
             r2.ticks = st.ticks; r2.maxTicks = TICK_LIMIT;
+            if (client.timer != null) timerBody = r2;
             try { r2.careNow(); r2.pickUpAround(diedAt[0], diedAt[1], diedAt[2], 18, 5000); } catch (RuntimeException e) { }
             if (client.player.isDeadOrDying()) {
                 // died again on the way back for its items: a death of its own
@@ -502,6 +525,11 @@ public final class SurvivalRun {
         c.put("engagements", joinI(st.engage));
         c.put("food_eaten", "" + st.foodEaten);
         c.put("night_ticks", "" + st.nightTicks); c.put("rain_ticks", "" + st.rainTicks);
+        if (client.timer != null) {   // (timer) only with MCB_TIMER, so rows without it keep their columns
+            c.put("timer", client.timer.spec.replace(',', ';')); c.put("timer_when", TIMER_WHEN);
+            c.put("client_ticks", "" + client.timer.clientTicks()); c.put("timer_on_ticks", "" + client.timerOnTicks);
+            c.put("break_holds", "" + client.breakHolds); c.put("use_holds", "" + client.useHolds);
+        }
         c.put("water_ticks", "" + st.waterTicks); c.put("under_ticks", "" + st.underTicks); c.put("min_air", "" + st.minAir);
         c.put("swim_dist", String.format("%.1f", st.swim));
         c.put("terrain_cleared", "" + cleared); c.put("outside_broken", "" + outsideBroken);
@@ -1063,6 +1091,7 @@ public final class SurvivalRun {
             r2.keep.addAll(keep);
             care(r2, hut);
             r2.ticks = st.ticks; r2.maxTicks = TICK_LIMIT;
+            if (client.timer != null) timerBody = r2;
             r2.verbose = Boolean.getBoolean("mcb.verbose");
             rb[0] = r2;
             long meals0 = r2.meals;

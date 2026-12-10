@@ -190,7 +190,7 @@ public final class BotPlayer extends ServerPlayer {
         }
         if (isSprinting() && shouldStopRunSprinting()) setSprinting(false);
         double x0 = getX(), y0 = getY(), z0 = getZ();
-        super.aiStep();
+        if (clientOnly) moveAiStep(); else super.aiStep();   // (timer) a sent tick without a server tick: movement only
         // HARNESS_FALLS (gaps experiment, MCB_HARNESS_FALLS=1): a player is client-authoritative, so Entity.move never
         // counts its falls on the server; a real server does it from the movement packets
         // (ServerGamePacketListenerImpl.handleMovePlayer -> doCheckFallDamage). Without this the harness never hurts the
@@ -432,6 +432,89 @@ public final class BotPlayer extends ServerPlayer {
             if (!res.equals(ref)) throw new IllegalStateException("MCBX_FASTPHYS support mismatch fast=" + res + " ref=" + ref + " pos=" + myPos);
         }
         return res;
+    }
+
+
+    // ------------------------------------------------------------------ (timer, MCB_TIMER) sent ticks without a server tick
+    /** True while {@link #clientMoveStep} runs. */
+    boolean clientOnly;
+    private static final VarHandle NO_JUMP_DELAY = findNoJumpDelay();
+    private static VarHandle findNoJumpDelay() {
+        try { return MethodHandles.privateLookupIn(net.minecraft.world.entity.LivingEntity.class, MethodHandles.lookup()).findVarHandle(net.minecraft.world.entity.LivingEntity.class, "noJumpDelay", int.class); }
+        catch (ReflectiveOperationException | RuntimeException e) { return null; }
+    }
+
+    /**
+     * (timer) One client tick that is not followed by a server tick (a timer client sends several per server tick): what
+     * the client's own player tick does to the player's movement, and nothing the server does once per its own tick.
+     * The tick that a server tick follows keeps the full {@link #doTick()}.
+     * Kept (client, movement): the under-water and fluid state and the fluid push (Entity.baseTick), the key input,
+     * sprint/crouch state and corner push-out (the LocalPlayer prefix in aiStep), jump delay and jumping, travel, the
+     * effects of blocks the player is inside (cobwebs, berry bushes ...), entity push, the pose; fall damage per sent
+     * tick with MCB_HARNESS_FALLS (the server checks it per move packet).
+     * Left to the server tick (once per server tick on a real server): food and regeneration, item use and its
+     * completion, item and XP pickup, worn-item ticks, freezing, fire, attack strength, item cooldowns, invulnerability,
+     * tickCount, stats.
+     */
+    void clientMoveStep() {
+        if (NO_JUMP_DELAY == null) throw new IllegalStateException("MCB_TIMER: no access to LivingEntity.noJumpDelay");
+        clientOnly = true;
+        try {
+            // Player.tick, start
+            noPhysics = isSpectator();
+            updateIsUnderwater();
+            // Entity.baseTick: fluid state and push
+            wasInPowderSnow = isInPowderSnow;
+            isInPowderSnow = false;
+            wasEyeInWater = isEyeInFluid(net.minecraft.tags.FluidTags.WATER);
+            updateFluidInteraction();
+            updateSwimming();
+            if (isInLava()) fallDistance *= 0.5;
+            // LivingEntity.tick -> aiStep (the LocalPlayer prefix in aiStepBody, then moveAiStep)
+            if (!isRemoved()) aiStep();
+            // Player.tick, end
+            updatePlayerPose();
+        } finally {
+            clientOnly = false;
+        }
+    }
+
+    /** (timer) The movement part of Player.aiStep + LivingEntity.aiStep (vanilla 26.2 order), for {@link #clientMoveStep}. */
+    private void moveAiStep() {
+        // Player.aiStep, before super.aiStep (regeneration and inventory ticks are the server's)
+        if (jumpTriggerTime > 0) jumpTriggerTime--;
+        if (getAbilities().flying && !isPassenger()) resetFallDistance();
+        // LivingEntity.aiStep
+        int njd = (int) NO_JUMP_DELAY.get(this);
+        if (njd > 0) NO_JUMP_DELAY.set(this, --njd);
+        if (isInterpolating()) getInterpolation().interpolate();
+        else if (!canSimulateMovement()) setDeltaMovement(getDeltaMovement().scale(0.98));
+        Vec3 mv = getDeltaMovement();
+        double dx = mv.x, dy = mv.y, dz = mv.z;
+        if (mv.horizontalDistanceSqr() < 9.0E-6) { dx = 0.0; dz = 0.0; }
+        if (Math.abs(mv.y) < 0.003) dy = 0.0;
+        setDeltaMovement(dx, dy, dz);
+        applyInput();
+        if (isImmobile()) { jumping = false; xxa = 0.0f; zza = 0.0f; }
+        if (jumping && isAffectedByFluids()) {
+            double fh = isInLava() ? getFluidHeight(net.minecraft.tags.FluidTags.LAVA) : getFluidHeight(net.minecraft.tags.FluidTags.WATER);
+            boolean inWater = isInWater() && fh > 0.0;
+            double th = getFluidJumpThreshold();
+            if (!inWater || onGround() && !(fh > th)) {
+                if (!isInLava() || onGround() && isInShallowFluid(net.minecraft.tags.FluidTags.LAVA)) {
+                    if ((onGround() || inWater && fh <= th) && njd == 0) { jumpFromGround(); NO_JUMP_DELAY.set(this, 10); }
+                } else jumpInLiquid(net.minecraft.tags.FluidTags.LAVA);
+            } else jumpInLiquid(net.minecraft.tags.FluidTags.WATER);
+        } else NO_JUMP_DELAY.set(this, 0);
+        if (isFallFlying()) updateFallFlying();
+        Vec3 input = new Vec3(xxa, yya, zza);
+        if (hasEffect(net.minecraft.world.effect.MobEffects.SLOW_FALLING) || hasEffect(net.minecraft.world.effect.MobEffects.LEVITATION)) resetFallDistance();
+        if (canSimulateMovement() && isEffectiveAi()) travel(input);   // (the bot never rides)
+        applyEffectsFromBlocks();
+        pushEntities();
+        // Player.aiStep, after super.aiStep (pickup, swing animation and shoulder entities are the server's)
+        yHeadRot = getYRot();
+        setSpeed((float) getAttributeValue(Attributes.MOVEMENT_SPEED));
     }
 
     static final boolean HARNESS_FALLS = System.getenv("MCB_HARNESS_FALLS") != null;

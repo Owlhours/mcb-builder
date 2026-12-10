@@ -379,6 +379,53 @@ public final class BotClient implements mcb.game.Client {
     /** (checks) Run at the end of each tick; null: nothing. */
     public Runnable afterTick;
 
+    // ---- (timer, MCB_TIMER) a timer client: several sent ticks per server tick, see TimerPlan ----
+    /** The timer, or null (MCB_TIMER unset: the old code path, unchanged). */
+    public final TimerPlan timer = TimerPlan.parse(mcb.bot.Sw.env("MCB_TIMER"));
+    /** When the timer module is switched on (owner 12-10: on trips only, off while placing, breaking or fighting); set by
+     *  the runner from the bot's activity; null: always on. Off during a fight in any case (the bot tracks its crosshair). */
+    public java.util.function.BooleanSupplier timerGate;
+    private boolean serverThisTick = true, timerOnNow, keepUseClick;
+    /** Virtual wall clock (ms) at the start of this client tick: the pacing below reads it as the client mod reads its clock. */
+    private double nowMs;
+    private double breakStartMs, breakNeedMs, lastBreakEndMs = -1e18, lastUseMs = -1e18;
+    /** (timer) Ticks the timer was on, continues held back to keep breaks at real-time length / the 320 ms gap, use
+     *  clicks held back to the vanilla real-time pace (4 ticks = 200 ms). */
+    public long timerOnTicks, breakHolds, useHolds;
+    /** (timer) A server tick ran at the end of the last client tick (always true without a timer). */
+    public boolean serverTickRan() { return serverThisTick; }
+    /** Click pacing in wall time (Driver.holdBreak, owner 12-10 for placements): while the timer is on. */
+    private boolean pacing() { return timer != null && timerOnNow; }
+
+    private void timerStart() {
+        if (team != null) throw new IllegalStateException("MCB_TIMER: not with a team (multibot)");
+        timerOnNow = !wantCrosshair && (timerGate == null || timerGate.getAsBoolean());
+        nowMs = timer.nowMs();
+        boolean moving = !screenOpen() && (kForward || kBack || kLeft || kRight);
+        serverThisTick = timer.clientTick(timerOnNow, moving, player.onGround(), player.isAlive());
+        if (timerOnNow) timerOnTicks++;
+    }
+
+    /** Minecraft.startUseItem may run now: at most one use click per 200 ms of wall time while pacing. */
+    private boolean usePaced() {
+        if (!pacing() || nowMs - lastUseMs >= 200.0) return true;
+        useHolds++;
+        return false;
+    }
+
+    /** As mcbc.Driver.holdBreak (Minecraft.continueAttack HEAD): true = skip this tick's continue. A break does not
+     *  finish sooner in wall time than at 20 ticks a second (+30 ms), and no new break begins within 320 ms of the last. */
+    private boolean holdBreak(boolean down) {
+        if (!pacing() || !down) return false;
+        if (isDestroying) {
+            float next = destroyProgress + env.level.getBlockState(destroyPos).getDestroyProgress(player, env.level, destroyPos);
+            if (next >= 1.0f && nowMs - breakStartMs < breakNeedMs + 30) { breakHolds++; return true; }
+            return false;
+        }
+        if (nowMs - lastBreakEndMs < 320) { breakHolds++; return true; }
+        return false;
+    }
+
     @Override public void tick() {
         clientTicks++;
         tick0();
@@ -392,6 +439,7 @@ public final class BotClient implements mcb.game.Client {
         traceIn((kForward ? 1 : 0) | (kBack ? 2 : 0) | (kLeft ? 4 : 0) | (kRight ? 8 : 0) | (kJump ? 16 : 0) | (kSneak ? 32 : 0) | (kSprint ? 64 : 0)
             | (useHeld ? 128 : 0) | (attackHeld ? 256 : 0) | (useClick ? 512 : 0) | (attackClick ? 1024 : 0) | (wantCloseScreen ? 2048 : 0) | (wantOpenInventory ? 4096 : 0));
         traceIn(wantSlot); traceIn(screenClicks.size());
+        if (timer != null) timerStart();
         acceptTeleports();
         // view direction: the mouse turns the player continuously; by tick time the new angles are in effect
         player.setYRot(yaw);
@@ -421,16 +469,17 @@ public final class BotClient implements mcb.game.Client {
         }
         useClick = false;
         attackClick = false;
+        if (keepUseClick) { keepUseClick = false; useClick = true; }   // (timer) a use click held back by the pacing stays queued
 
         // --- LocalPlayer tick: movement from key states (no keys reach the player while a screen is open) ---
         player.pendingKeys = screenOpen() ? Input.EMPTY : new Input(kForward, kBack, kLeft, kRight, kJump, kSneak, kSprint);
-        player.doTick();
+        if (serverThisTick) player.doTick(); else player.clientMoveStep();   // (timer) a sent tick without a server tick
         // On a real connection the client now reports its new position and the server's move handler updates
         // which chunks are kept loaded around the player; do that part here.
         if (!env.pinned()) env.level.getChunkSource().move(player);
 
         // --- the server's tick --- (multibot: once per round of the team, see Team)
-        if (team != null) team.endTurn(this); else env.tick(player);
+        if (serverThisTick) { if (team != null) team.endTurn(this); else env.tick(player); }
         acceptTeleports();
         traceIn(Double.doubleToLongBits(player.getX())); traceIn(Double.doubleToLongBits(player.getY())); traceIn(Double.doubleToLongBits(player.getZ()));
     }
@@ -459,10 +508,10 @@ public final class BotClient implements mcb.game.Client {
             }
         }
         if (attackClick) attackedInstantly = startAttack();
-        if (useClick) startUseItem();
-        if (useHeld && rightClickDelay == 0 && !player.isUsingItem()) startUseItem();
+        if (useClick) { if (timer == null || usePaced()) startUseItem(); else keepUseClick = true; }
+        if (useHeld && rightClickDelay == 0 && !player.isUsingItem() && (timer == null || usePaced())) startUseItem();
         if (itemUse && !useHeld && player.isUsingItem()) net.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.RELEASE_USE_ITEM, BlockPos.ZERO, Direction.DOWN));
-        continueAttack(!attackedInstantly && attackHeld);
+        if (timer == null || !holdBreak(!attackedInstantly && attackHeld)) continueAttack(!attackedInstantly && attackHeld);
     }
 
     private void handleScreen() {
@@ -492,6 +541,7 @@ public final class BotClient implements mcb.game.Client {
     private void startUseItem() {
         if (isDestroying) return;
         rightClickDelay = 4;
+        if (timer != null) lastUseMs = nowMs;
         // (idea-fluids) a bucket: vanilla's client goes on to the item branch when the click on the block did nothing
         // (Minecraft.startUseItem: useItemOn PASS -> useItem), and the server pours or fills along the player's own look
         boolean bucket = player.getMainHandItem().getItem() instanceof net.minecraft.world.item.BucketItem;
@@ -574,6 +624,11 @@ public final class BotClient implements mcb.game.Client {
             if (isDestroying) { net.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, destroyPos, face)); if (tap != null) tap.breakAbort(destroyPos); }
             BlockState state = env.level.getBlockState(pos);
             boolean instant = !state.isAir() && state.getDestroyProgress(player, env.level, pos) >= 1.0f;
+            if (timer != null) {   // (timer) Driver.breakStarted / destroyed
+                float dmg = state.isAir() ? 0 : state.getDestroyProgress(player, env.level, pos);
+                if (instant) lastBreakEndMs = nowMs;
+                else { breakStartMs = nowMs; breakNeedMs = dmg <= 0 ? 1e15 : Math.ceil(1.0 / dmg) * 50; }
+            }
             if (!instant) {
                 isDestroying = true;
                 destroyPos = pos.immutable();
@@ -623,6 +678,7 @@ public final class BotClient implements mcb.game.Client {
                 if (ClientProtocol.REPORTS_BREAK_FACE) destroyFace = null;
                 destroyProgress = 0.0f;
                 destroyDelay = 5;
+                if (timer != null) lastBreakEndMs = nowMs;
             } else if (ClientProtocol.REPORTS_BREAK_FACE) {
                 if (destroyFace != face) {
                     destroyFace = face;
