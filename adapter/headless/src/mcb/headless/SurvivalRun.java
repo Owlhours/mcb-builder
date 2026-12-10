@@ -325,6 +325,9 @@ public final class SurvivalRun {
             b.keep.addAll(keep);
             care(b, hut);
             b.verbose = Boolean.getBoolean("mcb.verbose");
+            // (survmid) MCB_LOGOFF=night: the hut night as a log-off (Env.logoff); the server ticks that pass count toward
+            // the run's clock (st.ticks: no client tick runs while offline)
+            if ("night".equals(System.getenv("MCB_LOGOFF"))) b.logoffHook = until -> { long n = client.logoff(until, 24000); st.ticks += n; return n; };
             b.ticks = st.ticks;
             b.maxTicks = TICK_LIMIT;
             try {
@@ -491,6 +494,7 @@ public final class SurvivalRun {
         scafAvail(level, client, containers, st);
         c.put("surv_env", "" + ENV); c.put("detshuffle", DETSHUFFLE ? "1" : "0"); c.put("bot_commit", botCommit()); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
         c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
+        c.put("logoffs", "" + env.logoffs); c.put("logoff_ticks", "" + env.logoffTicks);   // (survmid) MCB_LOGOFF
         if (tw != null) {
             tw.judged(out.judge, snap, surv);
             Map<String, Object> meta = new HashMap<>();

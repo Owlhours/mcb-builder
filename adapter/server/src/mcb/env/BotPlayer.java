@@ -54,6 +54,9 @@ public final class BotPlayer extends ServerPlayer {
         super(server, level, profile, clientInfo(viewDistance));
     }
 
+    /** (survmid, MCB_LOGOFF) the same player logs in again after a log-off (the server read its saved data back). */
+    void rejoinPrep() { unsetRemoved(); }
+
     /** Default client settings, except for the render distance. */
     private static ClientInformation clientInfo(int viewDistance) {
         ClientInformation d = ClientInformation.createDefault();

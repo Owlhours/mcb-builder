@@ -1597,6 +1597,10 @@ public final class Builder extends Supplies {
      *  (round 2 set the night as done and worked through it). */
     static final boolean ROPE_NIGHT = Sw.env("MCB_ROPENIGHT") != null;
     public long hutNights, hutTicks;
+    /** (survmid) MCB_LOGOFF=night: see hideInHut. The harness sets the hook (server ticks passed while offline). */
+    static final boolean LOGOFF_NIGHT = "night".equals(Sw.env("MCB_LOGOFF"));
+    public java.util.function.ToLongFunction<java.util.function.BooleanSupplier> logoffHook;
+    public long logoffs, logoffTicks;
     /** MCB_TORCHES: where the bot stands outside the box (not a target cell, on a full floor that is not its own) and the
      *  block light is under 8, it puts a torch at its feet (Builder.torchItem, from the kit): the paths and stands round
      *  the build get lit, and no monster spawns there. */
@@ -1731,6 +1735,13 @@ public final class Builder extends Supplies {
         boolean[] put = new boolean[2];
         if (count(scaffoldItem) >= 2) for (int k = 0; k < 2; k++) put[k] = putTemp(dx, dy + k, dz);
         long w0 = ticks;
+        // (survmid) MCB_LOGOFF=night: in the walled hut, the bot logs off; the harness runs the server (site unloaded)
+        // until morning and logs it in again. The time passed counts toward the run's clock (real time on a server).
+        if (forNight && LOGOFF_NIGHT && logoffHook != null && night() && !c.dead()) {
+            long n = logoffHook.applyAsLong(() -> !night());
+            ticks += n; logoffTicks += n; logoffs++;
+            if (Trace.sink != null) Trace.sink.event(ticks, "logoff", cx(), cy(), cz(), n + " ticks offline");
+        }
         while (!c.dead() && (forNight ? night() : (ticks - w0 < 3000 && (c.health() < 18 || c.hostilesNear(16) > 0)))) {
             for (int w = 0; w < 100 && !c.dead() && (forNight ? night() : true); w++) tick();
             if (EAT && !foods.isEmpty() && (c.food() <= 14 || (c.food() < 20 && c.health() < EAT_HP))) eat();

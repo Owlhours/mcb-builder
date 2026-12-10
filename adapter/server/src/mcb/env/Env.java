@@ -822,6 +822,35 @@ public final class Env {
         serverTicks++;
     }
 
+    /** (survmid) MCB_LOGOFF=night, faithful to a real server: the player logs out (PlayerList.remove: its data saved,
+     *  the entity removed, its chunk tickets gone), the site's forced chunks are released (a real server forces none),
+     *  and the server runs on with nobody near: the site's chunks unload by the vanilla ticket rules (their entities
+     *  are saved in the chunk and come back on reload; nothing there is ticked), and an empty level stops ticking
+     *  entities after 300 ticks as vanilla does. Every skipped tick is a real server tick (time, weather), just cheap.
+     *  Then the same profile logs in again at the same spot (placeNewPlayer reads the saved data back), the chunks
+     *  reload, and the site is pinned again as before. Returns the server ticks that passed. */
+    public long logoff(BotClient client, FakeConnection conn, java.util.function.BooleanSupplier until, long maxTicks) {
+        BotPlayer p = client.player;
+        double x = p.getX(), y = p.getY(), z = p.getZ(); float yr = p.getYRot(), xr = p.getXRot();
+        java.util.List<long[]> saved = new java.util.ArrayList<>(pins); boolean wasPinned = pinned; int vd = viewDistance;
+        server.getPlayerList().remove(p);
+        unpinSite();
+        long n = 0;
+        while (!until.getAsBoolean() && n < maxTicks) { tickServer(); n++; }
+        p.rejoinPrep();
+        p.snapTo(x, y, z, yr, xr);
+        for (long[] c : saved) { level.setChunkForced((int) c[0], (int) c[1], true); pins.add(c); }
+        pinned = wasPinned; viewDistance = vd;
+        forceFull = Math.max(forceFull, 40); hoppersKnown = false;
+        server.getPlayerList().placeNewPlayer(conn, p, CommonListenerCookie.createInitial(p.getGameProfile(), false));
+        p.setGameMode(GameType.SURVIVAL);
+        client.attach();
+        client.adminTeleport(x, y, z);
+        logoffs++; logoffTicks += n;
+        return n;
+    }
+    public long logoffs, logoffTicks;
+
     /** Adds the bot's player to the world in survival mode with an empty inventory. */
     public BotClient join(String name, double x, double y, double z) {
         GameProfile profile = new GameProfile(UUID.nameUUIDFromBytes(("mcb:" + name).getBytes()), name);

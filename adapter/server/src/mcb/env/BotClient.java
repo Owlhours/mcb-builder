@@ -101,6 +101,10 @@ public final class BotClient implements mcb.game.Client {
         conn.sink = this::onPacket;
     }
 
+    /** (survmid) MCB_LOGOFF: log off, let the server run (site unloaded) until {@code until} holds or maxTicks
+     *  passed, log in again at the same spot. Returns the server ticks that passed. See {@link Env#logoff}. */
+    public long logoff(java.util.function.BooleanSupplier until, long maxTicks) { return env.logoff(this, conn, until, maxTicks); }
+
     void attach() {
         net = player.connection;
         net.handleAcceptPlayerLoad(new ServerboundPlayerLoadedPacket());
