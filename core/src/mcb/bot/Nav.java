@@ -372,7 +372,7 @@ public final class Nav {
     private boolean searchQ(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && (g.outside == null || DRY_OUT) && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return drySearch(sx, sy, sz, gx, gy, gz, maxExpand);
-        if (RPL && stopAt == null && goalAny == null && mine == null && kept == null && !snowOn && g.cur.length < (1 << 30)
+        if ((RPL || (QM && q2memo)) && stopAt == null && goalAny == null && mine == null && kept == null && !snowOn && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return rplSearch(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
         return search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
     }
@@ -500,7 +500,7 @@ public final class Nav {
     /** A question of the scaffold set (listed while a pocket is made). */
     private boolean scafHas(int i) {
         boolean r = scaffold.contains(i);
-        if ((DRY && dryRec && dryVerify == null) || (RPL && rplRec)) {
+        if ((DRY && dryRec && dryVerify == null) || ((RPL || QM) && rplRec)) {
             long b = 1L << i; int w = i >>> 6;
             if ((scafMark[w] & b) == 0) {
                 scafMark[w] |= b;
@@ -701,6 +701,14 @@ public final class Nav {
      * main thread). MCBX_PFREPLAY=check runs the real search beside every replay and compares all of it.
      */
     static final boolean RPL = PerfSw.PFREPLAY != PerfSw.OFF, RPL_CHECK = PerfSw.PFREPLAY == PerfSw.CHECK;
+    /** MCBX_PFQ2MEMO (design /work/designs/planner4-drymemo.md): PFREPLAY's record / validate / replay, only for the
+     *  searches of wayOut's second question (q2memo, set by Moves.wayOut) and only for DRY results (exhausted: never a
+     *  found, out-of-budget, PFUNK- or PFFLOOD-cut search). A replay is used only while every cell, outside cell,
+     *  scaffold-set question and rule / gate answer the search read is unchanged (re-read and compared). =check runs the
+     *  real search on every hit and compares the result and every replayed field. */
+    static final boolean QM = PerfSw.PFQ2MEMO != PerfSw.OFF, QM_CHECK = PerfSw.PFQ2MEMO == PerfSw.CHECK;
+    /** Set by Moves.wayOut around its second question (MCBX_PFQ2MEMO). */
+    public boolean q2memo;
     private boolean rplRec;
     private CellRule rplOrigScaf, rplOrigTower;
     private final it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap rplScafAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap(), rplTowerAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap();
@@ -761,7 +769,7 @@ public final class Nav {
             rplHits++;
             r.used = ++rplClock;
             if (NavDiag.ON) NavDiag.rplHit(r.expanded, r.exhausted, NavDiag.watch != null);
-            if (RPL_CHECK) {
+            if (RPL_CHECK || QM_CHECK) {
                 long t0 = totalExpanded;
                 boolean res = search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
                 if (res || expanded != r.expanded || exhausted != r.exhausted || newExpanded != r.newExpanded || wentOnce != r.wentOnce || lastBudget != r.lastBudget
@@ -795,6 +803,7 @@ public final class Nav {
             for (int k = 0; k < scafN; k++) scafMark[scafList[k] >>> 6] = 0;
         }
         if (res || g.recN + g.recOutN > (1 << 21)) return res;
+        if (!RPL && !exhausted) return res;   // (MCBX_PFQ2MEMO: dry answers only - never an out-of-budget or cut search)
         Replay r = new Replay();
         r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.onceAfter = onceAfter;
         r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty;
@@ -1330,7 +1339,7 @@ public final class Nav {
         // may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
         final boolean stiltOn = wingOn && stiltGate != null && stiltGate.getAsBoolean();
-        if (RPL && rplRec) { rplWing = wingOn; rplStilt = stiltOn; }
+        if ((RPL || QM) && rplRec) { rplWing = wingOn; rplStilt = stiltOn; }
         gapNow = gapOn && (gapGate == null || gapGate.getAsBoolean());
         if (resume && (kept.tx != gx || kept.ty != gy || kept.tz != gz)) {
             // aim the search at this question's goal: every open cell gets its key for the new goal (entries that

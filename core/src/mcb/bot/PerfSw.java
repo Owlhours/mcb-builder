@@ -47,6 +47,8 @@ final class PerfSw {
     static final int PFCLEAR = mode("MCBX_PFCLEAR");
     /** MCBX_PFFLOOD: wayOut's second question stops when an open-air flood shows it cannot run dry (see Nav.FLD). Refuses to start with MCBX_PFREPLAY. */
     static final int PFFLOOD = mode("MCBX_PFFLOOD");
+    /** MCBX_PFQ2MEMO: dry answers of wayOut's second question replayed while everything they read holds (see Nav.QM). */
+    static final int PFQ2MEMO = mode("MCBX_PFQ2MEMO");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */
