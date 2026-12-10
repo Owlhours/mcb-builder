@@ -45,6 +45,8 @@ final class PerfSw {
     static final int PFOCACHE = mode("MCBX_PFOCACHE");
     /** MCBX_PFCLEAR: Nav.clear by index (see Nav.PFCL). */
     static final int PFCLEAR = mode("MCBX_PFCLEAR");
+    /** MCBX_PFFLOOD: wayOut's second question stops when an open-air flood shows it cannot run dry (see Nav.FLD). */
+    static final int PFFLOOD = mode("MCBX_PFFLOOD");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */
@@ -67,7 +69,7 @@ final class PerfSw {
                 + " | pfdry asks=" + Nav.dryAsks + " hits=" + Nav.dryHits + " stores=" + Nav.dryStores + " given_up=" + Nav.dryGivenUp + " stale=" + Nav.dryStale + " probes=" + Nav.dryProbes
                 + " | defersort sorts=" + deferSorts + " sorted_picks=" + deferSortedPicks + " scans=" + deferScans
                 + " | pfreplay asks=" + Nav.rplAsks + " hits=" + Nav.rplHits + " stores=" + Nav.rplStores + " stale=" + Nav.rplStale
-                + " | wayOut q1 n/ms/exp found,dry,budget=" + java.util.Arrays.toString(wq[0]) + " q2=" + java.util.Arrays.toString(wq[1]) + " unkStops=" + Nav.unkStops + " q2again=" + wq2again + " q2small=" + wq2small + (NavDiag.ON ? NavDiag.report() : "") + "\n");
+                + " | wayOut q1 n/ms/exp found,dry,budget=" + java.util.Arrays.toString(wq[0]) + " q2=" + java.util.Arrays.toString(wq[1]) + " unkStops=" + Nav.unkStops + " flood floods/cuts/visits=" + Nav.fldFloods + "/" + Nav.fldCuts + "/" + Nav.fldVisits + " q2again=" + wq2again + " q2small=" + wq2small + (NavDiag.ON ? NavDiag.report() : "") + "\n");
         } catch (java.io.IOException e) { /* (counts only) */ }
     }
 }

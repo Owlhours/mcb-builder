@@ -1108,6 +1108,85 @@ public final class Nav {
         return !scaffold.contains(c) && !(c + gnxz < g.cur.length && scaffold.contains(c + gnxz));
     }
 
+    // ------------------------------------------------------------------ MCBX_PFFLOOD
+    /** MCBX_PFFLOOD (design and proof: /work/designs/planner3-budget.md): a question with unknownOk, at its switch to
+     *  "every place once", floods the open-air cells it must reach (PILLAR always, BRIDGE when no tower move can exist);
+     *  if the expansions so far + the open entries + the flooded cells not yet stamped exceed the budget, the search
+     *  cannot run dry: it stops as out of budget. MCBX_PFFLOOD=check never stops: it throws if the search then runs dry. */
+    static final boolean FLD = PerfSw.PFFLOOD != PerfSw.OFF, FLD_CHECK = PerfSw.PFFLOOD == PerfSw.CHECK;
+    /** Set by the caller with unknownOk: BuildState.towerOk is false everywhere in this question (!haveTower ||
+     *  towersOff || noScaffoldNav), so no cell is entered by TOWER, WING or STILT. */
+    public boolean towersImpossible;
+    private boolean fldCut, fldSaid;
+    static long fldFloods, fldCuts, fldVisits;
+    private long[] fMark; private int[] fQ = new int[0];
+
+    private boolean floodCut(CellRule scaffoldOk, int maxExpand, int start) {
+        if (scaffoldOk == null || mine != null || snowOn || !blockedEdges.isEmpty()) return false;
+        fldFloods++;
+        int need = maxExpand - expanded - heap.size();   // (more new cells than this: the budget runs out first)
+        if (need < 0) need = 0;
+        boolean r = floodMore(scaffoldOk, need, start);
+        if (r) fldCuts++;
+        if (FLD_CHECK) { fldSaid = r; return false; }
+        return r;
+    }
+
+    /** The flood (see FLD): true when more than `need` cells not stamped by this search are reached. Allocation-free
+     *  after the first use; the marks are cleared again from the queue. */
+    private boolean floodMore(CellRule scaffoldOk, int need, int start) {
+        int n = g.cur.length;
+        if (fMark == null) fMark = new long[(n + 63) >>> 6];
+        if (fQ.length < 4096) fQ = new int[4096];
+        final char[] cur = g.cur;
+        int qt = 0, fresh = 0;
+        int open = heap.size();
+        for (int k = 0; k < open; k++) {
+            int c = (int) heap.peekAt(k);
+            if (c != start && openAir(c) && fMarkSet(c)) { if (qt == fQ.length) fQ = java.util.Arrays.copyOf(fQ, qt * 2); fQ[qt++] = c; }
+        }
+        int qh = 0;
+        boolean more = false;
+        try {
+            while (qh < qt) {
+                int u = fQ[qh++];
+                fldVisits++;
+                if (u == start || !openAir(u)) continue;   // (the start is entered as standing, not virtualStand: no PILLAR / BRIDGE from it is sure)
+                int ry = u / gnxz, r = u - ry * gnxz, rz = r / gnx, rx = r - rz * gnx;
+                int x = gx0 + rx, y = gy0 + ry, z = gz0 + rz;
+                // PILLAR up (upMoves): the cell above walk-through, head room two up (inside the grid), the rule at u
+                if (ry + 2 < gny && StateInfo.walkThrough[cur[u + gnxz]] && StateInfo.walkThrough[cur[u + 2 * gnxz]] && scaffoldOk.ok(x, y, z)) {
+                    int v = u + gnxz;
+                    if (fMarkSet(v)) {
+                        if (qt == fQ.length) fQ = java.util.Arrays.copyOf(fQ, qt * 2);
+                        fQ[qt++] = v;
+                        if (stamp[v] != epoch && ++fresh > need) { more = true; break; }
+                    }
+                }
+                if (!towersImpossible || ry < 2 || ry + 1 >= gny || cur[u + gnxz] != 0) continue;
+                // BRIDGE to the four sides (sideMoves -> edgeMoves), all of whose tests are settled by air cells
+                for (int d = 0; d < 4; d++) {
+                    int nx = rx + DX[d], nz = rz + DZ[d];
+                    if (nx < 0 || nx >= gnx || nz < 0 || nz >= gnz) continue;
+                    int v = u + DI[d] + DZ[d] * gnx;
+                    if (cur[v] != 0 || cur[v + gnxz] != 0 || cur[v - gnxz] != 0 || cur[v - 2 * gnxz] != 0) continue;
+                    if (scaffold.contains(v) || scaffold.contains(v + gnxz)) continue;
+                    if (!scaffoldOk.ok(gx0 + nx, y - 1, gz0 + nz)) continue;
+                    if (fMarkSet(v)) {
+                        if (qt == fQ.length) fQ = java.util.Arrays.copyOf(fQ, qt * 2);
+                        fQ[qt++] = v;
+                        if (stamp[v] != epoch && ++fresh > need) { more = true; break; }
+                    }
+                }
+                if (more) break;
+            }
+        } finally {
+            for (int k = 0; k < qt; k++) fMark[fQ[k] >>> 6] = 0;
+        }
+        return more;
+    }
+    private boolean fMarkSet(int c) { long b = 1L << c; int w = c >>> 6; if ((fMark[w] & b) != 0) return false; fMark[w] |= b; return true; }
+
     // ------------------------------------------------------------------ MCBX_PFUNK
     /** MCBX_PFUNK: a question whose caller takes "out of budget" like "found" (unknownOk: Moves.wayOut's second question
      *  without breaking: it reads only found || !exhausted) stops as out of budget as soon as it can no longer run dry.
@@ -1230,6 +1309,7 @@ public final class Nav {
         tx = gx; ty = gy; tz = gz;
         if (!g.in(sx, sy, sz) || !g.in(gx, gy, gz)) return false;
         if (UNK_CHECK) unkWould = false;
+        fldCut = false; fldSaid = false;
         // WALK_WAY (Rust `wing_on`, nav.rs): in the main pass of a build, from the top of a scaffolding column the bot
         // may put a piece out sideways and step onto it (BuildState.wingGate keeps the Rust order)
         final boolean wingOn = scaffoldOk != null && wingGate != null && wingGate.getAsBoolean();
@@ -1315,6 +1395,7 @@ public final class Nav {
             if (expanded == onceAfter && !once) goOnOnce();
             if (NavDiag.ON && NavDiag.watch != null) { NavDiag.seen(i, expanded, once, heap.size(), maxExpand); if (expanded == onceAfter) diagFlood(scaffoldOk, maxExpand, start); }
             if (UNK && unknownOk && once && kept == null && expanded + heap.size() > maxExpand && unkStop()) break;
+            if (FLD && unknownOk && once && expanded == onceAfter && kept == null && floodCut(scaffoldOk, maxExpand, start)) { fldCut = true; break; }
             expand(i, x, y, z, c, start, wingOn, stiltOn, scaffoldOk);
         }
         // (nothing left to expand: there is no route. Stopped by the budget: there may be one - the caller must not
@@ -1331,7 +1412,8 @@ public final class Nav {
             totalExpanded += newExpanded;
             return found;
         }
-        exhausted = heap.size() == 0 && expanded <= maxExpand;
+        exhausted = heap.size() == 0 && expanded <= maxExpand && !fldCut;
+        if (FLD_CHECK && fldSaid && exhausted) throw new IllegalStateException("MCBX_PFFLOOD=check: the search ran dry after the open-air flood said it could not (expanded " + expanded + ")");
         if (UNK_CHECK && unkWould && exhausted) throw new IllegalStateException("MCBX_PFUNK=check: the search ran dry after its open list and count had passed the budget (expanded " + expanded + ")");
         totalExpanded += expanded;
         newExpanded = expanded;
