@@ -59,7 +59,8 @@ final class NavDiag {
     private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap seenKeys = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
     static long sealAsks, sealRepeats, sealRepeatExp, sealExp;
     static long sealKey;
-    static void sealAsk(long key) { sealKey = key; }
+    static void sealAsk(long key) { sealKey = key; sealRepeat = seenKeys.containsKey(key); }
+    static boolean sealRepeat, inSeal;
     static void sealDone(int q2expanded) {
         sealAsks++; sealExp += q2expanded;
         if (seenKeys.addTo(sealKey, 1) > 0) { sealRepeats++; sealRepeatExp += q2expanded; }
@@ -71,12 +72,33 @@ final class NavDiag {
     static long floodN, floodSkip, floodTowers, floodOver, floodSeeds, floodCells, floodVisits, floodNs;
     static int floodLastOver = -1;
     static void flood(int seeds, int cells, int visits, int max, boolean towers, long ns) {
+        lastFloodCells = cells;
         floodN++; if (towers) floodTowers++; floodSeeds += seeds; floodCells += cells; floodVisits += visits; floodNs += ns;
         floodLastOver = cells > max ? 1 : 0; if (cells > max) floodOver++;
     }
     /** outcome of q2 by flood verdict: [over?][found, dry, budget]; dry with over = the bound is WRONG */
     static final long[][] floodOutcome = new long[2][3];
     static long floodOverBudgetExp;
+
+    // --- MCBX_Q2LOG=<file> (with MCBX_STAT): one line per wayOut second question
+    private static final String Q2LOG = ON ? System.getenv("MCBX_Q2LOG") : null;
+    static final boolean LOG = Q2LOG != null;
+    private static java.io.PrintWriter q2w;
+    static int lastFloodCells = -1;
+    static void q2Log(boolean found, boolean exhausted, int expanded, int budget, int searches, long ns, int open, int scaf,
+                      int x, int y, int z, int ax, int ay, int az, boolean breaking) {
+        try {
+            if (q2w == null) { q2w = new java.io.PrintWriter(new java.io.BufferedWriter(new java.io.FileWriter(Q2LOG, true), 1 << 16));
+                q2w.println("#cols outcome expanded budget searches us open343 scaf dist caller repeat breaking towers watched watchFirst boundFirst flood"); }
+            String o = found ? "f" : exhausted ? "d" : "b";
+            int dist = Math.abs(ax - x) + Math.abs(az - z) + 3 * Math.abs(ay - y);
+            q2w.println(o + " " + expanded + " " + budget + " " + searches + " " + ns / 1000 + " " + open + " " + scaf + " " + dist + " "
+                + (inSeal ? "seal" : "other") + " " + (inSeal && sealRepeat ? 1 : 0) + " " + (breaking ? 1 : 0) + " " + (towersPossible ? 1 : 0) + " "
+                + (watch != EMPTY && watch != null ? 1 : 0) + " " + watchFirst + " " + boundFirst + " " + lastFloodCells);
+        } catch (java.io.IOException e) { /* (diagnostics only) */ }
+        lastFloodCells = -1;
+    }
+    static void q2LogBuild(String build) { if (q2w != null) { q2w.println("#end " + build); q2w.flush(); } }
 
     static String report() {
         StringBuilder sb = new StringBuilder();

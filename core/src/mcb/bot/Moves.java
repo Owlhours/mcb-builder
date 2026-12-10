@@ -132,6 +132,7 @@ abstract class Moves extends BuildState {
         if (!ok) { trapSearches++; nav.effort = 4; long wq1 = PerfSw.STAT_ON ? System.nanoTime() : 0; long s0 = nav.searches; long unkSnap = Nav.UNK_CHECK ? unkSnapshot() : 0; nav.unknownOk = !breaking; try { ok = breaking ? nav.ask(x, y, z, ax, ay, az, 30000, this::scaffoldOk) : nav.askLast(x, y, z, ax, ay, az, 30000, this::scaffoldOk); } finally { nav.effort = 1; nav.unknownOk = false; }
             if (Nav.UNK_CHECK && unkSnap != unkSnapshot()) throw new IllegalStateException("MCBX_PFUNK=check: wayOut's second question changed the remembered ways / edges / scaffold set"); certainNo = !ok && nav.exhausted;
             if (PerfSw.STAT_ON) { PerfSw.wayQ(1, ok, nav.exhausted, System.nanoTime() - wq1, nav.expanded); if (nav.searches - s0 > 1) PerfSw.wq2again++; if (!ok && nav.exhausted && nav.expanded <= nav.lastBudget / 4) PerfSw.wq2small++; }
+            if (NavDiag.LOG) NavDiag.q2Log(ok, nav.exhausted, nav.expanded, nav.lastBudget, (int) (nav.searches - s0), System.nanoTime() - wq1, q2Open(x, y, z), scaffold.size(), x, y, z, ax, ay, az, breaking);
             if (NavDiag.ON) { NavDiag.q2Exp = nav.expanded; NavDiag.q2Done(ok, nav.exhausted, nav.expanded, NavDiag.watch != NavDiag.EMPTY); } }
         if (NavDiag.ON) NavDiag.watch = null;
         if (Builder.PARANOID && !plainOk && ok && verbose && wayOutLogs++ < 400) {
@@ -167,6 +168,13 @@ abstract class Moves extends BuildState {
      */
     /** (MCBX_PFUNK=check) what wayOut's second question must leave as it was: the remembered ways, blocked edges,
      *  the scaffold set, the counters wayOut keeps (sizes and contents hashed) */
+    /** (MCBX_Q2LOG diagnostics) air cells of the grid within 3 of (x,y,z) (Chebyshev), read from g.cur only */
+    private int q2Open(int x, int y, int z) {
+        int n = 0;
+        for (int dy = -3; dy <= 3; dy++) for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++)
+            if (g.in(x + dx, y + dy, z + dz) && g.cur[g.idx(x + dx, y + dy, z + dz)] == 0) n++;
+        return n;
+    }
     private long unkSnapshot() {
         long h = exitNodes.hashCode() * 31L + exitNodes.size();
         h = h * 31 + exitCells.hashCode() * 31L + exitCells.size();
@@ -395,9 +403,10 @@ abstract class Moves extends BuildState {
             key = key * 0x9E3779B97F4A7C15L + ((relaxNext ? 1 : 0) | (desperate ? 2 : 0) | (noScaffoldNav ? 4 : 0) | (haveTower ? 8 : 0) | (haveScaffold ? 16 : 0) | (acceptTraps ? 32 : 0) | (witnessUsable ? 64 : 0));
             key = key * 0x9E3779B97F4A7C15L + exitGen;
             NavDiag.sealAsk(key);
+            NavDiag.inSeal = true;
         }
         try { trapped = !wayOut(bx, by, bz, acceptTraps); } finally { witnessUsable = usableWas; witnessLearn = learnWas; }
-        if (NavDiag.ON) NavDiag.sealDone(NavDiag.q2Exp);
+        if (NavDiag.ON) { NavDiag.sealDone(NavDiag.q2Exp); NavDiag.inSeal = false; }
         sealDbg = "with block: trapped=" + trapped + " expanded=" + nav.expanded + " helper=" + hc;
         g.cur[i] = old;
         // (no way out without the block either - shut in already, or too far for the search: then it is not this

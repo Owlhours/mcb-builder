@@ -61,6 +61,7 @@ final class PerfSw {
     }
     static void stat(String build) {
         if (STAT == null) return;
+        if (NavDiag.LOG) NavDiag.q2LogBuild(build);
         try (java.io.FileWriter w = new java.io.FileWriter(STAT, true)) {
             w.write(build + " pfcore=" + PFCORE + " pfdry=" + PFDRY + " defersort=" + DEFERSORT
                 + " | pfdry asks=" + Nav.dryAsks + " hits=" + Nav.dryHits + " stores=" + Nav.dryStores + " given_up=" + Nav.dryGivenUp + " stale=" + Nav.dryStale + " probes=" + Nav.dryProbes
