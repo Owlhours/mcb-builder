@@ -108,16 +108,20 @@ public final class Grid {
         recList[recN++] = i;
     }
     /** Starts a list (empty). */
-    void recStart() { if (recMark == null) recMark = new long[(cur.length + 63) >>> 6]; recN = 0; recOutN = 0; recOutSeen.clear(); recOn = true; }
+    void recStart() { if (recMark == null) recMark = new long[(cur.length + 63) >>> 6]; recN = 0; recOutN = 0; if (roKey == null) { roKey = new long[1 << 14]; roStamp = new int[1 << 14]; } if (++recOutStamp == 0) { java.util.Arrays.fill(roStamp, 0); recOutStamp = 1; } recOn = true; }
     /** (MCBX_PFDRY with an outside world) the cells outside the grid that get() has read while recOn, with the answers */
     long[] recOutKey = new long[0];
     int[] recOutVal = new int[0];
     int recOutN;
-    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet recOutSeen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    // (cells outside listed once per recording: a direct-mapped table stamped per recording instead of a hash set; a
+    //  slot taken by another key lists the cell again - a repeated entry is harmless, every entry is checked)
+    private long[] roKey; private int[] roStamp; private int recOutStamp;
     static long outKey(int x, int y, int z) { return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF); }
     private void recOut(int x, int y, int z, int v) {
         long k = outKey(x, y, z);
-        if (!recOutSeen.add(k)) return;
+        int h = (int) (k ^ (k >>> 29) ^ (k >>> 47)) * 0x9E3779B1, s = (h >>> 18) & ((1 << 14) - 1);
+        if (roStamp[s] == recOutStamp && roKey[s] == k) return;
+        roStamp[s] = recOutStamp; roKey[s] = k;
         if (recOutN == recOutKey.length) { int n = Math.max(256, recOutN * 2); recOutKey = java.util.Arrays.copyOf(recOutKey, n); recOutVal = java.util.Arrays.copyOf(recOutVal, n); }
         recOutKey[recOutN] = k; recOutVal[recOutN++] = v;
     }
