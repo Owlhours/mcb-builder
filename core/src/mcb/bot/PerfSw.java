@@ -39,13 +39,13 @@ final class PerfSw {
     static final int PFRULE = mode("MCBX_PFRULE");
     /** MCBX_PFLAND (with PFMEMO): Nav.landing's column scan by memo index (see Nav.PFL). */
     static final int PFLAND = mode("MCBX_PFLAND");
-    /** MCBX_PFUNK: wayOut's second question stops once it cannot run dry any more (see Nav.UNK). */
+    /** MCBX_PFUNK: wayOut's second question stops once it cannot run dry any more (see Nav.UNK). Refuses to start with MCBX_PFREPLAY. */
     static final int PFUNK = mode("MCBX_PFUNK");
     /** MCBX_PFOCACHE: Grid's outside cache in one array (see Grid.OC2). */
     static final int PFOCACHE = mode("MCBX_PFOCACHE");
     /** MCBX_PFCLEAR: Nav.clear by index (see Nav.PFCL). */
     static final int PFCLEAR = mode("MCBX_PFCLEAR");
-    /** MCBX_PFFLOOD: wayOut's second question stops when an open-air flood shows it cannot run dry (see Nav.FLD). */
+    /** MCBX_PFFLOOD: wayOut's second question stops when an open-air flood shows it cannot run dry (see Nav.FLD). Refuses to start with MCBX_PFREPLAY. */
     static final int PFFLOOD = mode("MCBX_PFFLOOD");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)

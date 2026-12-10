@@ -651,7 +651,7 @@ abstract class BuildState extends Body {
     int shutIn;
 
     /** Temporary blocks may go where the target has nothing, or where its turn has not come yet (they are removed before it does). */
-    boolean scaffoldOk(int x, int y, int z) {
+    final boolean scaffoldOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveScaffold || noScaffoldNav) return false;
         if (z < g.oz - 1 || pistonFaces(x, y, z)) return false;
         if (g.tgt[g.idx(x, y, z)] == 0 || (brokenOut.contains(g.idx(x, y, z)) && g.cur[g.idx(x, y, z)] == 0)) return true;
@@ -850,7 +850,7 @@ abstract class BuildState extends Body {
     boolean towersOff;
 
     /** Where a scaffolding column may stand: wherever the target has nothing. (It may be built over: it comes down from its foot.) */
-    boolean towerOk(int x, int y, int z) {
+    final boolean towerOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveTower || noScaffoldNav || towersOff) return false;
         if (z < g.oz - 1) return false;   // (not among the supply chests: a column there gets in the way of opening them)
         if (pistonFaces(x, y, z)) return false;

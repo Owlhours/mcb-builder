@@ -1121,7 +1121,9 @@ public final class Nav {
     static long fldFloods, fldCuts, fldVisits;
     private long[] fMark; private int[] fQ = new int[0];
 
+    private static boolean fldTopsChecked;
     private boolean floodCut(CellRule scaffoldOk, int maxExpand, int start) {
+        if (!fldTopsChecked) fldTopsCheck();
         if (scaffoldOk == null || mine != null || snowOn || !blockedEdges.isEmpty()) return false;
         fldFloods++;
         int need = maxExpand - expanded - heap.size();   // (more new cells than this: the budget runs out first)
@@ -1185,6 +1187,13 @@ public final class Nav {
         }
         return more;
     }
+    /** The flood's BRIDGE step relies on any floor two levels down being a fall of more than 10/16: 32 - (colTopS - 16)
+     *  > 10, i.e. colTopS <= 37 for every state (vanilla: at most 24). Asserted once. */
+    private static void fldTopsCheck() {
+        for (int s = 0; s < StateInfo.N; s++)
+            if (Grid.colTopS(s) > 37) throw new IllegalStateException("MCBX_PFFLOOD: state " + s + " has a stand top of " + Grid.colTopS(s) + " > 37/16");
+        fldTopsChecked = true;
+    }
     private boolean fMarkSet(int c) { long b = 1L << c; int w = c >>> 6; if ((fMark[w] & b) != 0) return false; fMark[w] |= b; return true; }
 
     // ------------------------------------------------------------------ MCBX_PFUNK
@@ -1196,6 +1205,12 @@ public final class Nav {
      *  internal (expanded, the open list, path / route counters, which wayOut restores or nobody reads; exitUnknown
      *  counts a found way as unknown: metrics only). MCBX_PFUNK=check goes on with the search and throws if it runs dry. */
     static final boolean UNK = PerfSw.PFUNK != PerfSw.OFF, UNK_CHECK = PerfSw.PFUNK == PerfSw.CHECK;
+    static {
+        // (agy review 12-10) MCBX_PFREPLAY would record a cut question as a replay (the flood reads cells without
+        // listing them, and both cuts end with exhausted = false): the two may not run together.
+        if ((PerfSw.PFUNK != PerfSw.OFF || PerfSw.PFFLOOD != PerfSw.OFF) && PerfSw.PFREPLAY != PerfSw.OFF)
+            throw new IllegalStateException("MCBX_PFUNK / MCBX_PFFLOOD cannot run with MCBX_PFREPLAY");
+    }
     /** Set by the caller for the one question (see UNK). */
     public boolean unknownOk;
     private boolean unkWould;
