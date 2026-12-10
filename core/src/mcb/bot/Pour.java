@@ -44,6 +44,11 @@ final class Pour {
     private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap fails = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
     private static boolean[] loggable;
     static final int MAX_FAILS = 3;
+    /** MCB_FLUIDS_SCAFMAX (default 32): pouring stops once it has put up more temporary blocks than this (a tower of
+     *  seventy for three cells high up was left standing: lgfail c0844480). */
+    static final int SCAF_MAX = Integer.parseInt(java.util.Objects.requireNonNullElse(Sw.env("MCB_FLUIDS_SCAFMAX"), "32"));
+    /** scaffoldPlaced when the current pass of pourCells began */
+    private long scaf0;
 
     Pour(Builder b) {
         this.b = b; this.g = b.g; this.t = b.site.target;
@@ -360,7 +365,9 @@ final class Pour {
 
     /** Pours the cells of one kind, bottom up, nearest first, until all are done or have failed MAX_FAILS times. */
     private void pourCells(IntArrayList cells, int kind) {
+        scaf0 = b.scaffoldPlaced;
         for (int round = 0; round < 1000 && !b.timeShort(); round++) {
+            if (b.scaffoldPlaced - scaf0 > SCAF_MAX) { if (b.verbose) b.log("pour: scaffolding budget spent (" + (b.scaffoldPlaced - scaf0) + " > " + SCAF_MAX + "), the rest stays dry"); break; }
             int pick = -1, py = Integer.MAX_VALUE, pd = Integer.MAX_VALUE, waiting = 0;
             for (int k = 0; k < cells.size(); k++) {
                 int i = cells.getInt(k);

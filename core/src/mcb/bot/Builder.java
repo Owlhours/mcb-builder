@@ -408,7 +408,7 @@ public final class Builder extends Supplies {
                     if (pour.unsafeCells > 0) skipReasons.merge("fluid could flood", (int) pour.unsafeCells, Integer::sum);
                     if (pour.unreachedCells > 0) skipReasons.merge("fluid not poured", (int) pour.unreachedCells, Integer::sum);
                 }
-                if (!scaffold.isEmpty() && !timeShort()) { noScaffoldNav = true; try { cleanup(); } finally { noScaffoldNav = false; } undoRope(); }
+                if (!scaffold.isEmpty() && !timeShort()) endGame();   // (the clean-up in full, as at the end of the build: the restricted one gave up on pour towers)
             }
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "finish");
             if (REACH_DIAG) {
