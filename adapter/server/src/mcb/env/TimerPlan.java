@@ -29,7 +29,7 @@ package mcb.env;
  *         so here it only ramps up.</li>
  *     </ul>
  *     Keys and defaults (owner's 9b9t settings 12-10 where known, else the jar's defaults): {@code mult=12}, {@code air=2}
- *     (jar default; owner's value asked), {@code delay=6} (the adaptive "test delay"), {@code recharge=1.43x2},
+ *     (jar default; not in the owner's saved config, so the default applies), {@code delay=6} (the adaptive "test delay"), {@code recharge=1.43x2},
  *     {@code onlymove=1} (jar default), {@code adapt=off} (owner 12-10: "leave adaptive mode off"; the owner's adaptive
  *     settings were 18.1/0.2/1000), {@code rod=0} (recharge-on-disable, jar default: switching the module off and on keeps
  *     the boost/recharge counters).</li>
@@ -130,9 +130,11 @@ public final class TimerPlan {
     public boolean clientTick(boolean on, boolean moving, boolean onGround, boolean alive) {
         double m;
         if (!on) {
-            // module off: normal speed; the boost/recharge counters keep their values (reset only with recharge-on-disable),
-            // the adaptive state starts again on the next activation
+            // module off: normal speed; the boost/recharge counters are reset only with recharge-on-disable, and the adaptive
+            // state starts again on the next activation. The module stays subscribed to ticks while off (jar), so a pending
+            // recharge still counts down and an overdue boost run still turns into a recharge, both at 1.0; no boost counting.
             if (wasOn && custom) { if (rechargeOnDisable) { working = 0; recharge = 0; } ground = groundBase; counted = 0; wasEligible = false; }
+            if (custom) { if (recharge > 0) recharge--; else if (working > delay) { recharge = rechargeDelay; working = 0; } }
             m = 1.0;
         } else m = custom ? customRate(moving, onGround, alive) : constMult;
         wasOn = on;
