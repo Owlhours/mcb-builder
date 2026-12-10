@@ -427,10 +427,29 @@ public final class BotClient implements mcb.game.Client {
     }
 
     @Override public void tick() {
+        if (timer != null) holdForUse();
+        tickOne();
+    }
+
+    private void tickOne() {
         clientTicks++;
         tick0();
         if (tap != null) tap.tickEnd();
         if (afterTick != null) afterTick.run();
+    }
+
+    /** (timer) As the client mod (clientsurv-f3 6dd11af): a use click due sooner than 200 ms of wall time after the last
+     *  one, while the timer is on, holds the whole bot. This turn's frame waits; the player gets sent ticks with no movement
+     *  keys and no clicks, looking where the frame looks (sneak and held buttons stay as they are), until the gap has
+     *  passed. Then the frame is applied with its click. The bot gets no turns meanwhile (as on a late tick). */
+    private void holdForUse() {
+        if (!useClick || !pacing() || nowMs - lastUseMs >= 200.0) return;
+        boolean f = kForward, b = kBack, l = kLeft, r = kRight, j = kJump, sp = kSprint, ac = attackClick;
+        kForward = kBack = kLeft = kRight = kJump = kSprint = false;
+        useClick = attackClick = false;
+        for (int n = 0; n < 100 && pacing() && nowMs - lastUseMs < 200.0; n++) { useHolds++; tickOne(); }
+        kForward = f; kBack = b; kLeft = l; kRight = r; kJump = j; kSprint = sp;
+        useClick = true; attackClick = ac;
     }
 
     private void tick0() {
