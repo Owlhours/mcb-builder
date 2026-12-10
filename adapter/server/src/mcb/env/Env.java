@@ -706,6 +706,11 @@ public final class Env {
         env.survival = true;
         idh("41");
         if (SURV_DET) { DetHash.reset(3); env.detLevels(worldSeed); }
+        // (javaspeed, owner item 6; MODEL CHANGE) MCBX_DETSHUFFLE=1: the detrand agent's shuffle random starts from the world seed
+        if ("1".equals(System.getenv("MCBX_DETSHUFFLE"))) {
+            try { Class.forName("DetRandHook").getMethod("resetShuffle", long.class).invoke(null, worldSeed); }
+            catch (ReflectiveOperationException e) { throw new IllegalStateException("MCBX_DETSHUFFLE needs the detrand agent", e); }
+        }
         idh("42");
         env.skipIdleWorld = false;
         idh("43");
