@@ -55,7 +55,11 @@ public final class Sw {
         Map.entry("MCB_GRASSDIRT", "1"), Map.entry("MCB_LEVEL", "4"),
         // survmid 2026-12-10 (owner: LOGOFF accepted; LOGOFF-REPORT: survival A/B NOT SHOWN, passes 38 -> 38, wall clock
         // -36 %): the hut night as a log-off. Survival only (the survival harness sets the hook); MCB_LOGOFF=off turns it off.
-        Map.entry("MCB_LOGOFF", "night"));
+        Map.entry("MCB_LOGOFF", "night"),
+        // survmid's CHESTAIM, default3's env-2 A/B 2026-12-10 (owner: fix the bot, not the env): container clicks aim at
+        // the container block. Survival 38 -> 44 passes, bad cells 12/2 (p 0.013); every env (the depot and client guards
+        // test it there); MCB_CHESTAIM=off turns it off.
+        Map.entry("MCB_CHESTAIM", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
