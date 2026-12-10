@@ -1,0 +1,25 @@
+# The survival env: versions
+
+Survival rows carry `surv_env`. Rows of different versions never go into one A/B: `abcheck.py` refuses to pair them.
+Rows without the column are version 1.
+
+| version | from | what changed | why |
+|---|---|---|---|
+| 1 | 1.2.0 (12-07) | The hut holds the exact bill of materials (plus the `MCB_SURV_SLACK` kit slack), 256 loose blocks and 64 scaffolding, "capped as the capped env". | An agent-made carry-over from the capped env. |
+| 2 | 12-10 (owner) | Scaffolding: 6,912 pieces (`MCB_SURV_SCAF`), two double chests: effectively unlimited. Loose blocks unchanged (256 + whatever levelling and clearing drop). The capped env (256 + 64) is unchanged; it stays the stress env for temporary blocks. | Owner: "a few double chests of shulkers of scaffolding blocks is effectively infinite". Temporary blocks were 44.9 % of survival bad cells. |
+
+**Why a fixed stock, not a restock.** Over 645 survival rows the most temporary pieces any run had standing at once
+was 788, and the most it never got back was 140. Two double chests are about 9x that peak. A refill the bot does not
+see would leave its picture of the chests stale: it would never go back for scaffolding it believes is gone.
+
+**Checking the claim in every row:**
+- `scaf_min_avail`: the lowest number of scaffolding pieces the bot could still get (its inventory plus the hut
+  chests), sampled every 100 ticks and at the end.
+- `scaf_zero_samples` / `scaf_zero_tick`: samples at 0, and the first such tick.
+
+A run reaching 0 would show the stock is not effectively unlimited for that build.
+
+**Side effect:** the extra chests make the hut longer, so it can sit in another place beside the box. That is part of
+env 2.
+
+`MCB_SURV_ENV=1` gives version 1 (for re-taking old baselines).

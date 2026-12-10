@@ -55,8 +55,9 @@ import net.minecraft.world.level.levelgen.Heightmap;
  *     inside the box is in the way and must be cleared: the judge counts it as leftover); below the floor nothing is
  *     changed;</li>
  * <li>supply hut: a lit wooden hut with a door, a bed (respawn point) and as many double chests as the supplies
- *     need, overwriting the terrain on the flattest spot beside the box; exact bill of materials + loose blocks and
- *     scaffolding capped as the capped env (256 + 64), a spare kit chest;</li>
+ *     need, overwriting the terrain on the flattest spot beside the box; exact bill of materials + 256 loose blocks
+ *     and scaffolding: survival env 2 (owner 12-10, the default) {@link #SCAF_ENV2} pieces, effectively unlimited;
+ *     env 1 ({@code MCB_SURV_ENV=1}) capped as the capped env (-Dloose/-Dscaf, 256 + 64); a spare kit chest;</li>
  * <li>the bot starts in the hut wearing max-enchanted netherite armour, carrying max-enchanted netherite tools and
  *     food (all unbreakable unless MCB_SURV_BREAKABLE);</li>
  * <li>deaths: the bot respawns at the bed and walks back for its items; all recovered = the run goes on, else the
@@ -66,7 +67,15 @@ import net.minecraft.world.level.levelgen.Heightmap;
 public final class SurvivalRun {
     private SurvivalRun() { }
 
-    public static final int LOOSE = Integer.getInteger("loose", 256), SCAF = Integer.getInteger("scaf", 64);
+    /** Survival env version (row column surv_env; abcheck refuses to pair rows of different versions). 2 (owner 12-10):
+     *  scaffolding effectively unlimited in the hut; 1: scaffolding capped as the capped env (the -Dscaf / -S<n> value). */
+    public static final int ENV = envInt("MCB_SURV_ENV", 2);
+    /** Env 2's scaffolding stock: two double chests (6,912). The most a capped run ever had standing at once was 788
+     *  temporary pieces and the most it never got back 140 (645 survival rows, 12-10), so no run comes near it; the
+     *  rows' scaf_min_avail says how close each run came. A fixed stock, not a restock: a refill the bot does not see
+     *  would leave its picture of the chests stale (it would never go back for scaffolding it thinks is gone). */
+    public static final int SCAF_ENV2 = envInt("MCB_SURV_SCAF", 6912);
+    public static final int LOOSE = Integer.getInteger("loose", 256), SCAF = ENV >= 2 ? SCAF_ENV2 : Integer.getInteger("scaf", 64);
     /** Reject sites whose estimated ground range over the footprint exceeds this (blocks); 0 = keep any. */
     public static final int RELIEF = envInt("MCB_SURV_RELIEF", 12);
     /** Breakable tools with mending + a chest of experience bottles (final mode). */
@@ -131,6 +140,8 @@ public final class SurvivalRun {
         final TreeMap<String, Integer> engage = new TreeMap<>();
         final HashMap<Integer, Object[]> open = new HashMap<>();   // mob id -> {type, startTick, hurt(bool)}
         int foodEaten, deaths, resets, itemsLost, recovered;
+        // (env 2) scaffolding available (inventory + hut chests), sampled every 100 ticks: lowest, and samples at 0
+        long scafMinAvail = Long.MAX_VALUE, scafZeroSamples, scafZeroTick = -1;
         final List<String> causes = new ArrayList<>();
         int toolBreaks, kitLost;
         // (recovery metrics; every arm) death episodes recovered fully / partly / not at all; items not picked back by
@@ -267,6 +278,7 @@ public final class SurvivalRun {
             st.ticks++;
             if (wallDeadline > 0 && System.currentTimeMillis() > wallDeadline) throw new IllegalStateException("wall limit");
             tickStats(env, client, st, tw0);
+            if (st.ticks % 100 == 0) scafAvail(level, client, containers, st);
             DetProbe.line("t", st.ticks, env, client);
             if (!client.player.isDeadOrDying()) lastCarried[0] = carriedAll(client);
             st.drops.update(client);
@@ -453,6 +465,10 @@ public final class SurvivalRun {
         c.put("drop_despawned", "" + st.drops.despawned); c.put("drop_burned", "" + st.drops.burned); c.put("drop_void", "" + st.drops.voided);
         c.put("drop_mob", "" + st.drops.mob); c.put("drop_notfound", "" + st.drops.notFound);
         c.put("silk_breaks", "" + st.silkBreaks);   // (int3) silk-only blocks broken with a silk-touch kit tool
+        // (owner 12-10) the survival env version and how close the scaffolding stock came to running out
+        scafAvail(level, client, containers, st);
+        c.put("surv_env", "" + ENV); c.put("hut_scaf", "" + SCAF);
+        c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
         if (tw != null) {
             tw.judged(out.judge, snap, surv);
             Map<String, Object> meta = new HashMap<>();
@@ -465,6 +481,18 @@ public final class SurvivalRun {
             else try { tw.write(null, null, meta); } catch (java.io.IOException e) { System.err.println("trace not written: " + e); }
         }
         return out;
+    }
+
+    /** (env 2 measurement) scaffolding the bot could still get: in its inventory (and cursor) plus in the hut chests. */
+    static void scafAvail(net.minecraft.server.level.ServerLevel level, BotClient client, List<ClientRun.Container> containers, Stats st) {
+        long n = client.player.getInventory().countItem(Items.SCAFFOLDING);
+        for (ClientRun.Container ct : containers)
+            for (BlockPos p : new BlockPos[] { ct.pos, ct.other }) {
+                if (p == null || !(level.getBlockEntity(p) instanceof net.minecraft.world.Container box)) continue;
+                for (int i = 0; i < box.getContainerSize(); i++) { ItemStack it = box.getItem(i); if (it.is(Items.SCAFFOLDING)) n += it.getCount(); }
+            }
+        if (n < st.scafMinAvail) st.scafMinAvail = n;
+        if (n == 0) { st.scafZeroSamples++; if (st.scafZeroTick < 0) st.scafZeroTick = st.ticks; }
     }
 
     static String join(Map<String, Double> m) { StringBuilder b = new StringBuilder(); for (var e : m.entrySet()) b.append(b.length() == 0 ? "" : ",").append(e.getKey()).append('=').append(String.format("%.1f", e.getValue())); return b.toString(); }
