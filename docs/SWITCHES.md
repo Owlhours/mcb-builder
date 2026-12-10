@@ -215,6 +215,7 @@ Read by the harness or by measurement code; none of them changes a bot decision.
 | `MCB_CLIENT_FREEFALL` | off | Client env ceiling run: no fall damage and no cap on planned drops. |
 | `MCB_PINALL` | off | Sites wider than the view distance allows are pinned too (all chunks forced), so runs repeat. |
 | `MCB_DETRAND` | off | Runs with block drops on repeat exactly (needs the detrand java agent). |
+| `MCB_DETRAND_SALT` | unset | Placebo arm of targeted A/Bs: a long mixed into the seeds `MCB_DETRAND` resets (level random, random-tick positions, drops, entity seeds, the bot player's random); world seed, site, seed column and bot rules unchanged. Unset or 0 = no change. Needs `MCB_DETRAND`. |
 | `MCB_SURV_DET` | off | Survival env determinism (with the detrand agent): background tasks on the server thread, level randoms from fixed seeds. |
 | `MCB_SURV_DET_NOORDER` | off | `MCB_SURV_DET` without the insertion-ordered hash sets and maps. |
 | `MCB_SURV_DET_ORDERED` | (none) | `MCB_SURV_DET`: more classes whose hash sets and maps get insertion order (comma-separated). |

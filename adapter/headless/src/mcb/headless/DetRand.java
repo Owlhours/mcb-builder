@@ -10,12 +10,31 @@ import mcb.env.Env;
  * ItemEntity's first motion) from one random of its own (DetRandHook) instead of the level's random, which async
  * chunk ticking draws from a varying number of times, and (3) gives every new entity a random seeded from a counter
  * only entity construction moves. At a run's start (after the bot joined) this resets those, the level's random and
- * the bot player's random (items it throws) to fixed seeds derived from {@code salt} (MCB_SEED).
+ * the bot player's random (items it throws) to fixed seeds derived from {@code salt} (MCB_SEED), optionally perturbed
+ * by MCB_DETRAND_SALT (see {@link #SALT_X}).
  * Without the agent loaded, or without MCB_DETRAND, it does nothing.
  */
 public final class DetRand {
     private DetRand() { }
     public static final boolean ON = System.getenv("MCB_DETRAND") != null;
+
+    /**
+     * MCB_DETRAND_SALT=&lt;long&gt; (placebo arm of targeted A/Bs, coordinator 12-10; a MODEL-NEUTRAL PERTURBATION, never a
+     * default): a value mixed into the {@code salt} of {@link #reset}, so that the level's random, the random-tick
+     * position LCG, the bot player's random, the drop random and the entity-seed counter start elsewhere, while the
+     * world seed, the site, the seed column and every bot decision rule stay as they are. Unset (or 0): {@link
+     * #SALT_X} is 0 and nothing changes, bit for bit. n != 0 gives a non-zero mix (odd multiplier and xor-shift are
+     * bijections). Needs MCB_DETRAND (a salt without it would silently do nothing: {@link #reset} refuses that).
+     */
+    public static final long SALT_X = saltX(System.getenv("MCB_DETRAND_SALT"));
+    static long saltX(String v) {
+        if (v == null || v.trim().isEmpty()) return 0L;
+        long n;
+        try { n = Long.parseLong(v.trim()); }
+        catch (NumberFormatException e) { throw new IllegalStateException("MCB_DETRAND_SALT must be a long, got '" + v + "'"); }
+        long x = n * 0x9E3779B97F4A7C15L;
+        return x ^ (x >>> 29);
+    }
 
     /**
      * (hostdiff, 12-08) MCB_DETRAND: sets the server's entity id counter ({@code ServerLevel.ENTITY_COUNTER}) to a
@@ -40,7 +59,11 @@ public final class DetRand {
     }
 
     public static void reset(Env env, BotClient bc, long salt) {
-        if (!ON) return;
+        if (!ON) {
+            if (SALT_X != 0) throw new IllegalStateException("MCB_DETRAND_SALT set but MCB_DETRAND is not: the salt would do nothing");
+            return;
+        }
+        salt ^= SALT_X;   // MCB_DETRAND_SALT (placebo arm); 0 when unset
         Class<?> hook;
         try { hook = Class.forName("DetRandHook"); }
         catch (ClassNotFoundException e) { throw new IllegalStateException("MCB_DETRAND set but the JVM has no -javaagent:detrand.jar"); }
