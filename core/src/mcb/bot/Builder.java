@@ -165,6 +165,8 @@ public final class Builder extends Supplies {
      *  leaves the bot stood on) is otherwise never tried again and stays as leftovers (4 base failures had nothing else). */
     public static final boolean LEFT_CLEAR = Sw.env("MCB_LEFTCLEAR") != null;
     java.util.function.IntPredicate clearAllowed;
+    /** Set by SurvivalRun only: LEFTCLEAR acts in survival runs (depot/client identical by construction). */
+    public boolean leftClearHere;
     public long leftCleared, leftStill;
     String clearWhy;
     public java.util.List<int[]> clearBox(java.util.function.IntPredicate allowed) {
@@ -200,7 +202,7 @@ public final class Builder extends Supplies {
                     if (!clearWanted(i)) continue;
                     if (!clearCell(i)) {
                         left.add(new int[] {g.xOf(i), g.yOf(i), g.zOf(i), g.cur[i]});
-                        if (Trace.sink != null) Trace.sink.event(ticks, "clear_left", g.xOf(i) - g.ox, g.yOf(i) - g.oy, g.zOf(i) - g.oz, StateInfo.name(g.cur[i]).replaceAll("\\[.*", "") + ": " + clearWhy);
+                        if (Trace.sink != null) Trace.sink.event(ticks, "clear_left", g.xOf(i), g.yOf(i), g.zOf(i), StateInfo.name(g.cur[i]).replaceAll("\\[.*", "") + ": " + clearWhy);
                         if (verbose) log("clear: left " + rel(g.xOf(i), g.yOf(i), g.zOf(i)) + " " + StateInfo.name(g.cur[i]) + ": " + clearWhy);
                     }
                 }
@@ -315,6 +317,8 @@ public final class Builder extends Supplies {
             if (findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z)) * 2))) { settle(); return true; }
                 clearWhy = breakRefusal != null ? "break refused (" + breakRefusal + ")" : "break failed";
+                // (LEFTCLEAR) refused because the bot stands where the break would drop it: not this stand again
+                if (LEFT_CLEAR && leftClearHere && breakRefusal != null && !breakRefusal.equals("rules")) badStand.add(g.idx(cx(), cy(), cz()));
             }
             Stance st = planStance(x, y, z, null, true);
             if (st == null) { clearWhy += ", no stance"; return false; }
@@ -363,7 +367,7 @@ public final class Builder extends Supplies {
             deferredPass(false);
             undoRope();
             reconcile();
-            if (LEFT_CLEAR && clearAllowed != null) {
+            if (LEFT_CLEAR && leftClearHere && clearAllowed != null) {
                 int n0 = 0; for (int y = g.oy; y < g.oy + g.sy; y++) for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) { int i = g.idx(x, y, z); if (clearWanted(i) && clearAllowed.test(i)) n0++; }
                 if (n0 > 0) {
                     if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "left clear (" + n0 + ")");

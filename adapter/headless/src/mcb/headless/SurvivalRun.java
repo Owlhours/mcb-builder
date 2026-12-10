@@ -335,6 +335,7 @@ public final class SurvivalRun {
             // (survmid) MCB_LOGOFF=night (default on, owner 12-10): the hut night as a log-off (Env.logoff); the server ticks that pass count toward
             // the run's clock (st.ticks: no client tick runs while offline)
             if (logoff()) b.logoffHook = until -> { long n = client.logoff(until, 24000); st.ticks += n; return n; };
+            b.leftClearHere = true;   // (survmid) MCB_LEFTCLEAR acts in survival only
             b.ticks = st.ticks;
             b.maxTicks = TICK_LIMIT;
             try {
