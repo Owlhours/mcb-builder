@@ -383,8 +383,11 @@ public final class Nav {
         if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); footEpoch++; }
         footStamp = (footEpoch & 0xFFFF) << 16;
         footOn = !footMemoOff;
-        if (PFR) return search1r(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
-        try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
+        if (SB) sbEnter();
+        try {
+            if (PFR) return search1r(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+            try { return search0(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk); } finally { footOn = false; }
+        } finally { if (SB) sbLeave(); }
     }
 
     // ------------------------------------------------------------------ MCBX_PFRULE
@@ -499,7 +502,7 @@ public final class Nav {
 
     /** A question of the scaffold set (listed while a pocket is made). */
     private boolean scafHas(int i) {
-        boolean r = scaffold.contains(i);
+        boolean r = scafIn(i);
         if ((DRY && dryRec && dryVerify == null) || ((RPL || QM) && rplRec)) {
             long b = 1L << i; int w = i >>> 6;
             if ((scafMark[w] & b) == 0) {
@@ -647,6 +650,7 @@ public final class Nav {
             if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); footEpoch++; }
             footStamp = (footEpoch & 0xFFFF) << 16;
             footOn = !footMemoOff;
+            if (SB) sbEnter();
             try {
                 while (heap.size() > 0 && !dryFail) {
                     long t = heap.pop();
@@ -655,7 +659,7 @@ public final class Nav {
                     dryProbes++;
                     expand(i, g.xOf(i), g.yOf(i), g.zOf(i), 0, -1, false, false, null);
                 }
-            } finally { footOn = false; dryProbe = false; virtualStand = vs; heap.clear(); }
+            } finally { footOn = false; dryProbe = false; virtualStand = vs; heap.clear(); if (SB) sbLeave(); }
         }
         if (dryFail || g.recN > (1 << 21)) { dryGivenUp++; return; }
         DryPocket p = new DryPocket();
@@ -1187,7 +1191,7 @@ public final class Nav {
      *  BRIDGE, TOWER, WING or STILT (every other move needs a floor, a ladder, water or a block to take down) */
     private boolean openAir(int c) {
         if (c < gnxz || g.cur[c] != 0 || g.cur[c - gnxz] != 0) return false;
-        return !scaffold.contains(c) && !(c + gnxz < g.cur.length && scaffold.contains(c + gnxz));
+        return !scafIn(c) && !(c + gnxz < g.cur.length && scafIn(c + gnxz));
     }
 
     // ------------------------------------------------------------------ MCBX_PFFLOOD
@@ -1221,6 +1225,7 @@ public final class Nav {
     private boolean floodMore(CellRule scaffoldOk, int need, int start) {
         int n = g.cur.length;
         if (fMark == null) fMark = new long[(n + 63) >>> 6];
+        if (SB) { if (frMemo == null) frMemo = new int[n]; if ((++frEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(frMemo, 0); frEpoch++; } frStamp = (frEpoch & 0xFFFF) << 16; }
         if (fQ.length < 4096) fQ = new int[4096];
         final char[] cur = g.cur;
         int qt = 0, fresh = 0;
@@ -1239,7 +1244,7 @@ public final class Nav {
                 int ry = u / gnxz, r = u - ry * gnxz, rz = r / gnx, rx = r - rz * gnx;
                 int x = gx0 + rx, y = gy0 + ry, z = gz0 + rz;
                 // PILLAR up (upMoves): the cell above walk-through, head room two up (inside the grid), the rule at u
-                if (ry + 2 < gny && StateInfo.walkThrough[cur[u + gnxz]] && StateInfo.walkThrough[cur[u + 2 * gnxz]] && scaffoldOk.ok(x, y, z)) {
+                if (ry + 2 < gny && StateInfo.walkThrough[cur[u + gnxz]] && StateInfo.walkThrough[cur[u + 2 * gnxz]] && floodRule(scaffoldOk, u, x, y, z)) {
                     int v = u + gnxz;
                     if (fMarkSet(v)) {
                         if (qt == fQ.length) fQ = java.util.Arrays.copyOf(fQ, qt * 2);
@@ -1254,8 +1259,8 @@ public final class Nav {
                     if (nx < 0 || nx >= gnx || nz < 0 || nz >= gnz) continue;
                     int v = u + DI[d] + DZ[d] * gnx;
                     if (cur[v] != 0 || cur[v + gnxz] != 0 || cur[v - gnxz] != 0 || cur[v - 2 * gnxz] != 0) continue;
-                    if (scaffold.contains(v) || scaffold.contains(v + gnxz)) continue;
-                    if (!scaffoldOk.ok(gx0 + nx, y - 1, gz0 + nz)) continue;
+                    if (scafIn(v) || scafIn(v + gnxz)) continue;
+                    if (!floodRule(scaffoldOk, v - gnxz, gx0 + nx, y - 1, gz0 + nz)) continue;
                     if (fMarkSet(v)) {
                         if (qt == fQ.length) fQ = java.util.Arrays.copyOf(fQ, qt * 2);
                         fQ[qt++] = v;
@@ -1277,6 +1282,56 @@ public final class Nav {
         fldTopsChecked = true;
     }
     private boolean fMarkSet(int c) { long b = 1L << c; int w = c >>> 6; if ((fMark[w] & b) != 0) return false; fMark[w] |= b; return true; }
+
+    // ------------------------------------------------------------------ MCBX_PFSCAFBITS
+    /** MCBX_PFSCAFBITS (design /work/designs/planner4-scafbits.md): (1) while a search (or a dry-pocket probe) runs,
+     *  the scaffold set is answered from a bitset over the grid filled from the set when the search starts and cleared
+     *  when it ends (the set does not change during a search: it changes only by the bot's real placing / breaking
+     *  between searches); (2) in floodMore, the scaffold rule's answer per cell remembered for the flood (the rule is
+     *  pure during a search). =check compares every bitset answer with the set and every remembered rule answer with
+     *  the rule. */
+    static final boolean SB = PerfSw.PFSCAFBITS != PerfSw.OFF, SB_CHECK = PerfSw.PFSCAFBITS == PerfSw.CHECK;
+    private long[] sbBits; private int[] sbList = new int[0]; private int sbN; private boolean sbOn;
+    private int[] frMemo; private int frEpoch, frStamp;
+    static long sbBuilds;
+    private int sbDepth;
+    private void sbEnter() {
+        if (sbDepth++ > 0) return;   // (nested: a search inside a probe keeps the bitset of the same, unchanged set)
+        if (sbBits == null) sbBits = new long[(g.cur.length + 63) >>> 6];
+        int n = scaffold.size();
+        if (sbList.length < n) sbList = new int[Math.max(256, n * 2)];
+        sbN = 0;
+        it.unimi.dsi.fastutil.ints.IntIterator it = scaffold.iterator();
+        while (it.hasNext()) {
+            int i = it.nextInt();
+            if (i < 0 || i >= g.cur.length) { java.util.Arrays.fill(sbBits, 0); sbN = 0; return; }   // (not a grid index: answer from the set)
+            sbBits[i >>> 6] |= 1L << i; sbList[sbN++] = i;
+        }
+        sbOn = true; sbBuilds++;
+    }
+    private void sbLeave() {
+        if (--sbDepth > 0) return;
+        if (!sbOn) return;
+        for (int k = 0; k < sbN; k++) sbBits[sbList[k] >>> 6] = 0;
+        sbN = 0; sbOn = false;
+    }
+    /** scaffold.contains(i), from the bitset while a search runs */
+    private boolean scafIn(int i) {
+        if (!SB || !sbOn) return scaffold.contains(i);
+        boolean r = (sbBits[i >>> 6] & (1L << i)) != 0;
+        if (SB_CHECK && r != scaffold.contains(i)) throw new IllegalStateException("MCBX_PFSCAFBITS=check: scaffold set " + i);
+        return r;
+    }
+    /** the scaffold rule at grid cell c (= x,y,z) for the flood, remembered per flood */
+    private boolean floodRule(CellRule rule, int c, int x, int y, int z) {
+        if (!SB) return rule.ok(x, y, z);
+        int v = frMemo[c];
+        if ((v & 0xFFFF0000) != frStamp) v = frStamp;
+        if ((v & 1) == 0) { v |= 1 | (rule.ok(x, y, z) ? 2 : 0); frMemo[c] = v; }
+        boolean a = (v & 2) != 0;
+        if (SB_CHECK && a != rule.ok(x, y, z)) throw new IllegalStateException("MCBX_PFSCAFBITS=check: flood rule " + x + "," + y + "," + z);
+        return a;
+    }
 
     // ------------------------------------------------------------------ MCBX_PFUNK
     /** MCBX_PFUNK: a question whose caller takes "out of budget" like "found" (unknownOk: Moves.wayOut's second question
