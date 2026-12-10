@@ -392,6 +392,8 @@ public final class BotClient implements mcb.game.Client {
     /** (timer) Ticks the timer was on, continues held back to keep breaks at real-time length / the 320 ms gap, use
      *  clicks held back to the vanilla real-time pace (4 ticks = 200 ms). */
     public long timerOnTicks, breakHolds, useHolds;
+    /** (timer) off->on edges of the timer: what the client mod counts as timerToggles (one toggle() each way). */
+    public long timerToggles;
     /** (timer) A server tick ran at the end of the last client tick (always true without a timer). */
     public boolean serverTickRan() { return serverThisTick; }
     /** Click pacing in wall time (Driver.holdBreak, owner 12-10 for placements): while the timer is on. */
@@ -399,7 +401,9 @@ public final class BotClient implements mcb.game.Client {
 
     private void timerStart() {
         if (team != null) throw new IllegalStateException("MCB_TIMER: not with a team (multibot)");
+        boolean was = timerOnNow;
         timerOnNow = !wantCrosshair && (timerGate == null || timerGate.getAsBoolean());
+        if (timerOnNow && !was) timerToggles++;
         nowMs = timer.nowMs();
         boolean moving = !screenOpen() && (kForward || kBack || kLeft || kRight);
         serverThisTick = timer.clientTick(timerOnNow, moving, player.onGround(), player.isAlive());

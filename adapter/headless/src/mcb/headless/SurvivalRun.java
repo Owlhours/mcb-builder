@@ -548,7 +548,7 @@ public final class SurvivalRun {
         if (client.timer != null) {   // (timer) only with MCB_TIMER, so rows without it keep their columns
             c.put("timer", client.timer.spec.replace(',', ';')); c.put("timer_when", TIMER_WHEN + (TIMER_WHEN.equals("always") ? "" : ":" + TIMER_SITE));
             c.put("travel_site_ticks", "" + travelSiteTicks); c.put("travel_out_ticks", "" + travelOutTicks);
-            c.put("client_ticks", "" + client.timer.clientTicks()); c.put("timer_on_ticks", "" + client.timerOnTicks);
+            c.put("client_ticks", "" + client.timer.clientTicks()); c.put("timer_on_ticks", "" + client.timerOnTicks); c.put("timer_toggles", "" + client.timerToggles);
             c.put("break_holds", "" + client.breakHolds); c.put("use_holds", "" + client.useHolds);
         }
         c.put("water_ticks", "" + st.waterTicks); c.put("under_ticks", "" + st.underTicks); c.put("min_air", "" + st.minAir);
