@@ -52,7 +52,10 @@ public final class Sw {
         // no benefit; without it survival mid 5 -> 7)
         Map.entry("MCB_FIGHT", "1"), Map.entry("MCB_SURV_SLACK", "3%,1"),
         Map.entry("MCB_TILL", "1"), Map.entry("MCB_EAT_HP", "18"), Map.entry("MCB_HARVEST", "1"),
-        Map.entry("MCB_GRASSDIRT", "1"), Map.entry("MCB_LEVEL", "4"));
+        Map.entry("MCB_GRASSDIRT", "1"), Map.entry("MCB_LEVEL", "4"),
+        // survmid 2026-12-10 (owner: LOGOFF accepted; LOGOFF-REPORT: survival A/B NOT SHOWN, passes 38 -> 38, wall clock
+        // -36 %): the hut night as a log-off. Survival only (the survival harness sets the hook); MCB_LOGOFF=off turns it off.
+        Map.entry("MCB_LOGOFF", "night"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
@@ -60,7 +63,8 @@ public final class Sw {
      *  environment they act everywhere, as before. */
     static final java.util.Set<String> SURVIVAL_ONLY = java.util.Set.of(
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
-        "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL");
+        "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
+        "MCB_LOGOFF");
     private static volatile boolean survival;
     /** Survival-only defaults asked for before {@link #survivalWorld()}: their readers would have the wrong value. */
     private static final java.util.Set<String> readOutside = java.util.concurrent.ConcurrentHashMap.newKeySet();

@@ -75,6 +75,12 @@ public final class SurvivalRun {
      *  the world seed, so the builds that did not repeat now do). The detrand agent reads the switch at start-up, so an
      *  env-3 run refuses to start without it. */
     static final boolean DETSHUFFLE = "1".equals(System.getenv("MCBX_DETSHUFFLE"));
+    /** (survmid, owner 12-10: default on) MCB_LOGOFF=night; MCB_LOGOFF=off turns it off. Read when a run starts (Sw's
+     *  survival-only default needs Sw.survivalWorld() first). */
+    static boolean logoff() { return "night".equals(mcb.bot.Sw.env("MCB_LOGOFF")); }
+    /** The row's surv_env value: the env version, "+logoff" when the nights are log-offs (owner 12-10: those rows never
+     *  pair with older ones; abcheck refuses mixed surv_env values). */
+    static String survEnvTag() { return ENV + (logoff() ? "+logoff" : ""); }
     /** Env 2's scaffolding stock: two double chests (6,912). The most a capped run ever had standing at once was 788
      *  temporary pieces and the most it never got back 140 (645 survival rows, 12-10), so no run comes near it; the
      *  rows' scaf_min_avail says how close each run came. A fixed stock, not a restock: a refill the bot does not see
@@ -325,9 +331,9 @@ public final class SurvivalRun {
             b.keep.addAll(keep);
             care(b, hut);
             b.verbose = Boolean.getBoolean("mcb.verbose");
-            // (survmid) MCB_LOGOFF=night: the hut night as a log-off (Env.logoff); the server ticks that pass count toward
+            // (survmid) MCB_LOGOFF=night (default on, owner 12-10): the hut night as a log-off (Env.logoff); the server ticks that pass count toward
             // the run's clock (st.ticks: no client tick runs while offline)
-            if ("night".equals(System.getenv("MCB_LOGOFF"))) b.logoffHook = until -> { long n = client.logoff(until, 24000); st.ticks += n; return n; };
+            if (logoff()) b.logoffHook = until -> { long n = client.logoff(until, 24000); st.ticks += n; return n; };
             b.ticks = st.ticks;
             b.maxTicks = TICK_LIMIT;
             try {
@@ -492,7 +498,7 @@ public final class SurvivalRun {
         c.put("silk_breaks", "" + st.silkBreaks);   // (int3) silk-only blocks broken with a silk-touch kit tool
         // (owner 12-10) the survival env version and how close the scaffolding stock came to running out
         scafAvail(level, client, containers, st);
-        c.put("surv_env", "" + ENV); c.put("detshuffle", DETSHUFFLE ? "1" : "0"); c.put("bot_commit", botCommit()); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
+        c.put("surv_env", survEnvTag()); c.put("detshuffle", DETSHUFFLE ? "1" : "0"); c.put("bot_commit", botCommit()); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
         c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
         c.put("logoffs", "" + env.logoffs); c.put("logoff_ticks", "" + env.logoffTicks);   // (survmid) MCB_LOGOFF
         if (tw != null) {
