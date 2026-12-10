@@ -380,7 +380,7 @@ public final class Nav {
     private boolean search1(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         // the grid does not change while a search runs (a continued search may follow other changes: a new count)
         // (the search's stamp is 16 bits, kept in the top of each memo word: once in 65535 searches the words are cleared)
-        if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); footEpoch++; }
+        if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); footEpoch++; }
         footStamp = (footEpoch & 0xFFFF) << 16;
         footOn = !footMemoOff;
         if (PFR) return search1r(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
@@ -644,7 +644,7 @@ public final class Nav {
             dryRoom = 64 + listed / 4;
             dryProbe = true;
             boolean vs = virtualStand;
-            if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); footEpoch++; }
+            if ((++footEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(foot, 0); if (oStamp != null) java.util.Arrays.fill(oStamp, 0); footEpoch++; }
             footStamp = (footEpoch & 0xFFFF) << 16;
             footOn = !footMemoOff;
             try {
@@ -982,6 +982,7 @@ public final class Nav {
     private int gAt(boolean colIn, int idx, int x, int y, int z, int dy) { return Grid.PFC ? g.getAt(colIn, idx, x, y, z, dy) : g.get(x, y + dy, z); }
 
     private int s16m(int i, int x, int y, int z) {
+        if (OUTM && i < 0 && footOn) return s16Out(x, y, z);
         if (maxFall16 != NO_FALL_LIMIT) {
             boolean nar;
             if (i >= 0) {
@@ -999,6 +1000,31 @@ public final class Nav {
         if (FOOT_CHECK) footCheckS16(h, x, y, z);
         return h;
     }
+    // ------------------------------------------------------------------ MCBX_PFOUTMEMO
+    /** MCBX_PFOUTMEMO (design /work/designs/planner4-outmemo.md): the footing memo for cells outside the grid -
+     *  narrowExposed and stand16 answered once per cell and search from a direct-mapped table keyed by the cell and
+     *  stamped with the search's footStamp (as the in-grid words of foot[]). =check computes both afresh at every hit. */
+    static final boolean OUTM = PerfSw.PFOUTMEMO != PerfSw.OFF, OUTM_CHECK = PerfSw.PFOUTMEMO == PerfSw.CHECK;
+    private long[] oKey; private int[] oStamp, oVal;
+    private int s16Out(int x, int y, int z) {
+        if (oKey == null) { oKey = new long[1 << 16]; oStamp = new int[1 << 16]; oVal = new int[1 << 16]; }
+        long k = Grid.outKey(x, y, z);
+        int s = ((int) (k ^ (k >>> 29) ^ (k >>> 47)) * 0x9E3779B1) >>> 16;
+        int v;
+        if (oStamp[s] == footStamp && oKey[s] == k) v = oVal[s];
+        else { v = 0; oStamp[s] = footStamp; oKey[s] = k; oVal[s] = 0; }
+        if (maxFall16 != NO_FALL_LIMIT) {
+            if ((v & K_NAR) == 0) { v |= K_NAR | (narrowExposed(x, y, z) ? F_NAR : 0); oVal[s] = v; }
+            boolean nar = (v & F_NAR) != 0;
+            if (OUTM_CHECK && nar != narrowExposed(x, y, z)) throw new IllegalStateException("MCBX_PFOUTMEMO=check: narrowExposed " + x + "," + y + "," + z);
+            if (nar) { narrowRefused++; return -1; }
+        }
+        if ((v & K_S16) == 0) { v |= K_S16 | (g.stand16(x, y, z) + 1) << 1; oVal[s] = v; }
+        int h = ((v >> 1) & 31) - 1;
+        if (OUTM_CHECK && h != g.stand16(x, y, z)) throw new IllegalStateException("MCBX_PFOUTMEMO=check: stand16 " + x + "," + y + "," + z);
+        return h;
+    }
+
     // (javaspeed) s16m's memo misses (once per cell and search) in their own methods: inlined, they made s16m's machine
     // code "big" (> InlineSmallCode), and C2 then inlined s16m nowhere. At their call sites (a minority of s16m's
     // calls) C2 does not inline them (cold, > MaxInlineSize), so s16m stays small. Same writes in the same order.

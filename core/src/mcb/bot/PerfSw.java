@@ -49,6 +49,8 @@ final class PerfSw {
     static final int PFFLOOD = mode("MCBX_PFFLOOD");
     /** MCBX_PFQ2MEMO: dry answers of wayOut's second question replayed while everything they read holds (see Nav.QM). */
     static final int PFQ2MEMO = mode("MCBX_PFQ2MEMO");
+    /** MCBX_PFOUTMEMO: the footing memo for cells outside the grid (see Nav.OUTM). */
+    static final int PFOUTMEMO = mode("MCBX_PFOUTMEMO");
 
     /** MCBX_STAT=<file>: the ports' counts so far (how often each new path was taken; totals over the JVM's builds)
      *  appended to the file at the end of each build (Builder.run). */
