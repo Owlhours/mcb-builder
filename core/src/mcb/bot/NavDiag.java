@@ -100,6 +100,10 @@ final class NavDiag {
     }
     static void q2LogBuild(String build) { if (q2w != null) { q2w.println("#end " + build); q2w.flush(); } }
 
+    // --- MCBX_PFREPLAY hits (diagnostics): [in q2?][dry?] count and cells of the stored search
+    static final long[][] rplHitN = new long[2][2], rplHitExp = new long[2][2];
+    static void rplHit(int exp, boolean dry, boolean q2) { rplHitN[q2 ? 1 : 0][dry ? 1 : 0]++; rplHitExp[q2 ? 1 : 0][dry ? 1 : 0] += exp; }
+
     static String report() {
         StringBuilder sb = new StringBuilder();
         sb.append(" | q2 unwatched f/d/b=").append(java.util.Arrays.toString(q2[0])).append(" watched f/d/b=").append(java.util.Arrays.toString(q2[1]))
@@ -109,6 +113,7 @@ final class NavDiag {
           .append(" | flood n=").append(floodN).append(" skip=").append(floodSkip).append(" towers=").append(floodTowers).append(" over=").append(floodOver)
           .append(" seeds=").append(floodSeeds).append(" cells=").append(floodCells).append(" visits=").append(floodVisits).append(" ms=").append(floodNs / 1_000_000)
           .append(" outcome[notover|over][f,d,b]=").append(java.util.Arrays.deepToString(floodOutcome)).append(" overBudgetExp=").append(floodOverBudgetExp)
+          .append(" | rplHits [other|q2][budget|dry] n=").append(java.util.Arrays.deepToString(rplHitN)).append(" exp=").append(java.util.Arrays.deepToString(rplHitExp))
           .append(" | seal asks=").append(sealAsks).append(" repeats=").append(sealRepeats).append(" exp=").append(sealExp).append(" repeatExp=").append(sealRepeatExp)
           .append(" | callers n/ms/exp/found/dry/budget:");
         byCaller.entrySet().stream().sorted((x, y) -> Long.compare(y.getValue().ns, x.getValue().ns)).limit(30).forEach(e -> {

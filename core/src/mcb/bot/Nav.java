@@ -760,6 +760,7 @@ public final class Nav {
             if (!rplValid(r, scaffoldOk)) { rplStale++; continue; }
             rplHits++;
             r.used = ++rplClock;
+            if (NavDiag.ON) NavDiag.rplHit(r.expanded, r.exhausted, NavDiag.watch != null);
             if (RPL_CHECK) {
                 long t0 = totalExpanded;
                 boolean res = search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
