@@ -713,6 +713,11 @@ public final class Nav {
     private CellRule rplOrigScaf, rplOrigTower;
     private final it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap rplScafAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap(), rplTowerAns = new it.unimi.dsi.fastutil.longs.Long2BooleanOpenHashMap();
     private final Replay[] replays = new Replay[16];
+    private final int[] rplCand = new int[16];
+    /** validations tried per question (the most recently used replays of the same question first) */
+    private static final int RPL_TRIES = 4;
+    // rule answers listed per cell and recording (not through a hash map per call): bits as R_KS / R_FS / R_KT / R_FT
+    private int[] rrMemo; private int rrEpoch, rrStamp; private int[] rrList = new int[0]; private int rrN;
     private long rplClock;
     static long rplAsks, rplHits, rplStores, rplStale;
 
@@ -727,6 +732,7 @@ public final class Nav {
         long[] scafQ; boolean[] scafQAns; long[] towerQ; boolean[] towerQAns;
         // what it left
         int expanded, newExpanded, lastBudget, keptBudget; long totalStep; boolean exhausted, wentOnce, virtualStand;
+        int lastBad = -1;   // (the read that differed at the last failed validation: tried first next time)
     }
 
     private long[] blockedSorted() { long[] b = blockedEdges.toLongArray(); java.util.Arrays.sort(b); return b; }
@@ -752,7 +758,8 @@ public final class Nav {
         if (so != r.stiltOn) return false;
         if (!java.util.Arrays.equals(r.blocked, blockedEdges.isEmpty() ? EMPTY_L : blockedSorted())) return false;
         char[] cur = g.cur;
-        for (int k = 0; k < r.reads.length; k++) if (cur[r.reads[k]] != r.vals[k]) return false;
+        if (r.lastBad >= 0 && cur[r.reads[r.lastBad]] != r.vals[r.lastBad]) return false;
+        for (int k = 0; k < r.reads.length; k++) if (cur[r.reads[k]] != r.vals[k]) { r.lastBad = k; return false; }
         for (int k = 0; k < r.scaf.length; k++) if (scaffold.contains(r.scaf[k]) != r.scafIn[k]) return false;
         if (r.outKeys != null) for (int k = 0; k < r.outKeys.length; k++) if (g.outsideAt(r.outKeys[k]) != r.outVals[k]) return false;
         for (int k = 0; k < r.scafQ.length; k++) { long q = r.scafQ[k]; if (scaffoldOk.ok(kx(q), ky(q), kz(q)) != r.scafQAns[k]) return false; }
@@ -761,10 +768,40 @@ public final class Nav {
     }
     private static final long[] EMPTY_L = new long[0];
 
+    /** A rule answer while a replay is recorded: cells of the grid listed once per recording in rrMemo (the rule is
+     *  asked once per cell: it reads only state that does not change during a search, see PFRULE), other cells in the
+     *  hash maps as before. */
+    private boolean rplRule(CellRule rule, int known, int yes, int x, int y, int z) {
+        int dx = x - gx0, dy = y - gy0, dz = z - gz0;
+        if ((dx | dy | dz) < 0 || dx >= gnx || dy >= gny || dz >= gnz) {
+            boolean a = rule.ok(x, y, z);
+            (known == R_KS ? rplScafAns : rplTowerAns).put(Grid.outKey(x, y, z), a);
+            return a;
+        }
+        int i = (dy * gnz + dz) * gnx + dx;
+        int v = rrMemo[i];
+        if ((v & 0xFFFF0000) != rrStamp) {
+            v = rrStamp;
+            if (rrN == rrList.length) rrList = java.util.Arrays.copyOf(rrList, Math.max(1024, rrN * 2));
+            rrList[rrN++] = i;
+        }
+        if ((v & known) == 0) { v |= known | (rule.ok(x, y, z) ? yes : 0); rrMemo[i] = v; }
+        return (v & yes) != 0;
+    }
+
     private boolean rplSearch(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         rplAsks++;
-        for (Replay r : replays) {
-            if (r == null || !r.live || !rplSame(r, sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk)) continue;
+        // (candidates with the same question, most recently used first; at most RPL_TRIES validated per question)
+        int nc = 0;
+        for (int k = 0; k < replays.length; k++) {
+            Replay c = replays[k];
+            if (c == null || !c.live || !rplSame(c, sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk)) continue;
+            int j = nc++;
+            while (j > 0 && replays[rplCand[j - 1]].used < c.used) { rplCand[j] = rplCand[j - 1]; j--; }
+            rplCand[j] = k;
+        }
+        for (int ci = 0; ci < Math.min(nc, RPL_TRIES); ci++) {
+            Replay r = replays[rplCand[ci]];
             if (!rplValid(r, scaffoldOk)) { rplStale++; continue; }
             rplHits++;
             r.used = ++rplClock;
@@ -789,8 +826,11 @@ public final class Nav {
         if (scafMark == null) scafMark = new long[(g.cur.length + 63) >>> 6];
         scafN = 0; rplScafAns.clear(); rplTowerAns.clear();
         rplOrigScaf = scaffoldOk; rplOrigTower = towerRule;
-        CellRule rs = scaffoldOk == null ? null : (x, y, z) -> { boolean a = rplOrigScaf.ok(x, y, z); rplScafAns.put(Grid.outKey(x, y, z), a); return a; };
-        if (towerRule != null) towerRule = (x, y, z) -> { boolean a = rplOrigTower.ok(x, y, z); rplTowerAns.put(Grid.outKey(x, y, z), a); return a; };
+        if (rrMemo == null) rrMemo = new int[g.cur.length];
+        if ((++rrEpoch & 0xFFFF) == 0) { java.util.Arrays.fill(rrMemo, 0); rrEpoch++; }
+        rrStamp = (rrEpoch & 0xFFFF) << 16; rrN = 0;
+        CellRule rs = scaffoldOk == null ? null : (x, y, z) -> rplRule(rplOrigScaf, R_KS, R_FS, x, y, z);
+        if (towerRule != null) towerRule = (x, y, z) -> rplRule(rplOrigTower, R_KT, R_FT, x, y, z);
         long t0 = totalExpanded;
         boolean blockedWas = !blockedEdges.isEmpty();
         long[] blocked = blockedWas ? blockedSorted() : EMPTY_L;
@@ -815,6 +855,12 @@ public final class Nav {
         if (g.outside != null) { r.outKeys = java.util.Arrays.copyOf(g.recOutKey, g.recOutN); r.outVals = java.util.Arrays.copyOf(g.recOutVal, g.recOutN); }
         r.scaf = java.util.Arrays.copyOf(scafList, scafN); r.scafIn = new boolean[scafN];
         for (int k = 0; k < scafN; k++) r.scafIn[k] = scaffold.contains(r.scaf[k]);
+        for (int k = 0; k < rrN; k++) {   // (the rule answers listed per cell, into the same maps)
+            int i = rrList[k], v = rrMemo[i];
+            long key = Grid.outKey(g.xOf(i), g.yOf(i), g.zOf(i));
+            if ((v & R_KS) != 0) rplScafAns.put(key, (v & R_FS) != 0);
+            if ((v & R_KT) != 0) rplTowerAns.put(key, (v & R_FT) != 0);
+        }
         r.scafQ = rplScafAns.keySet().toLongArray(); r.scafQAns = new boolean[r.scafQ.length];
         for (int k = 0; k < r.scafQ.length; k++) r.scafQAns[k] = rplScafAns.get(r.scafQ[k]);
         r.towerQ = rplTowerAns.keySet().toLongArray(); r.towerQAns = new boolean[r.towerQ.length];
