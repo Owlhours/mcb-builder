@@ -56,10 +56,11 @@ public final class Sw {
         // survmid 2026-12-10 (owner: LOGOFF accepted; LOGOFF-REPORT: survival A/B NOT SHOWN, passes 38 -> 38, wall clock
         // -36 %): the hut night as a log-off. Survival only (the survival harness sets the hook); MCB_LOGOFF=off turns it off.
         Map.entry("MCB_LOGOFF", "night"),
-        // survmid's CHESTAIM, default3's env-2 A/B 2026-12-10 (owner: fix the bot, not the env): container clicks aim at
-        // the container block. Survival 38 -> 44 passes, bad cells 12/2 (p 0.013); every env (the depot and client guards
-        // test it there); MCB_CHESTAIM=off turns it off.
-        Map.entry("MCB_CHESTAIM", "1"));
+        // survmid's CHESTDIRECT replaces CHESTAIM (owner rule 2026-12-11: better-or-equal + the scenario): every container
+        // click is a direct use-on-block on the intended container (no ray, no turn). Survival seed-0 A/B vs CHESTAIM:
+        // 46 -> 46, 54 of 55 rows identical; ChestDirectCheck 35/35. Every env; MCB_CHESTDIRECT=off turns it off (then
+        // MCB_CHESTAIM=1 gives the CHESTAIM click back).
+        Map.entry("MCB_CHESTDIRECT", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
