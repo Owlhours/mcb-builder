@@ -123,6 +123,10 @@ public final class Sw {
     /** (MCB_REPLAY) The names of the switches with a baked-in default. */
     public static java.util.Set<String> defaultNames() { return DEFAULTS.keySet(); }
 
+    /** (bundle 12-11) Set in the process environment itself (not from a baked-in default): for a caller whose meaning
+     *  differs between an explicit setting and the bundle default (BotClient's gate-less timer). */
+    public static boolean given(String name) { return System.getenv(name) != null; }
+
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
         String set = System.getenv(name);

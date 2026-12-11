@@ -389,6 +389,9 @@ public final class BotClient implements mcb.game.Client {
     /** When the timer module is switched on (owner 12-10: on trips only, off while placing, breaking or fighting); set by
      *  the runner from the bot's activity; null: always on. Off during a fight in any case (the bot tracks its crosshair). */
     public java.util.function.BooleanSupplier timerGate;
+    /** (bundle 12-11) MCB_TIMER given in the environment (not only the Sw default): an env with no gate (client env,
+     *  depot) runs the timer only then. With the default alone the timer acts where an env sets a gate (survival). */
+    static final boolean TIMER_SET = mcb.bot.Sw.given("MCB_TIMER");
     private boolean serverThisTick = true, timerOnNow, keepUseClick;
     /** Virtual wall clock (ms) at the start of this client tick: the pacing below reads it as the client mod reads its clock. */
     private double nowMs;
@@ -406,7 +409,7 @@ public final class BotClient implements mcb.game.Client {
     private void timerStart() {
         if (team != null) throw new IllegalStateException("MCB_TIMER: not with a team (multibot)");
         boolean was = timerOnNow;
-        timerOnNow = !wantCrosshair && (timerGate == null || timerGate.getAsBoolean());
+        timerOnNow = !wantCrosshair && (timerGate == null ? TIMER_SET : timerGate.getAsBoolean());   // (bundle 12-11) no gate: on only if MCB_TIMER is set in the environment, not from the default (the client env has no gate; the always-on timer there held every break)
         if (timerOnNow && !was) timerToggles++;
         nowMs = timer.nowMs();
         boolean moving = !screenOpen() && (kForward || kBack || kLeft || kRight);
