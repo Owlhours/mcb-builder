@@ -103,7 +103,7 @@ public final class SurvivalRun {
     /** MCB_TIMER_WHEN: trip (default; owner 12-10 + orchestrator 12:50: the timer is on while the bot walks a route, activity
      *  "travel", outside the build site: supply runs and the walks to and from the build; off for walks inside the site between
      *  placements, and never in a fight), travel (every route walk) or always. */
-    static final String TIMER_WHEN = System.getenv("MCB_TIMER_WHEN") == null ? "trip" : System.getenv("MCB_TIMER_WHEN");
+    static final String TIMER_WHEN = mcb.bot.Sw.env("MCB_TIMER_WHEN") == null ? "trip" : mcb.bot.Sw.env("MCB_TIMER_WHEN");   // (bundle 12-11: default "travel" in Sw.DEFAULTS)
     /** MCB_TIMER_SITE: "inside the build site" = the player's block x/z within the build's footprint box grown by this many
      *  blocks (default 3; the hut stands GAP = 4 blocks off the box, so walks to the hut chests count as supply runs). Any y. */
     static final int TIMER_SITE = envInt("MCB_TIMER_SITE", 3);

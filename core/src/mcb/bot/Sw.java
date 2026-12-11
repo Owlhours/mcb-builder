@@ -83,7 +83,11 @@ public final class Sw {
         // default3's TOWERSTRIP (2026-12-11, owner rule: targeted BETTER on bad cells vs placebo 8/1 p 0.039, passes 2 -> 5;
         // no-harm seed 0 48 -> 49; depot + client guards OK): towers/pillars stay out of the columns next to a supply
         // container only, not the whole strip north of the box. Every env (the depot keeps the old rule); MCB_TOWERSTRIP=off.
-        Map.entry("MCB_TOWERSTRIP", "1"));
+        Map.entry("MCB_TOWERSTRIP", "1"),
+        // timer+ in travel mode (owner 2026-12-11 Q2 "default-on candidate"; lab A/B NOT SHOWN: both-pass ticks x0.654
+        // [0.581, 0.734], passes 46 -> 47, deaths 3 -> 0): Meteor+ Custom v2 timer while the bot walks a route, off in fights.
+        // Needs the owner's own real-server setback check before 9b9t use (Q5); lab only. MCB_TIMER=off turns it off.
+        Map.entry("MCB_TIMER", "customv2"), Map.entry("MCB_TIMER_WHEN", "travel"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,

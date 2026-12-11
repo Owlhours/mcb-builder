@@ -181,6 +181,9 @@ default in a survival world are in the table above).
 | `MCB_LEVEL_KEEP` | 64 | `MCB_LEVEL`: fills only while more loose blocks than this stay for climbing (carried and in the containers). |
 | `MCB_LEVEL_CARRY` | 32 | `MCB_LEVEL`: loose blocks the bot always keeps on itself while levelling. |
 | `MCB_TOWERSTRIP` | 1 (every env; default3 12-11: targeted BETTER vs placebo, bad cells 8/1 p 0.039; guards OK; `off` turns it off; the depot keeps the old rule) | (default3 12-11) Towers and loose pillars stay out of the columns within 1 block of a registered supply container instead of out of the whole strip north of the box (`z < oz-1`); a bot in a pit there (e.g. its own harvest shaft) can climb out again. Depot: unchanged. |
+| `MCB_TIMER` | `customv2` (bundle 12-11, owner Q2: default-on candidate; lab only) | Timer+ (Meteor+ Custom v2) modelled in the harness: sent client ticks per server tick by TimerPlan (`off`/`0` = old path; `const:<m>`; `customv2[:mult=12,air=2,delay=6,recharge=1.43x2,onlymove=1,rod=0,adapt=...]`), break and use-click pacing on the virtual clock, gate off in fights. Lab A/B (travel mode): both-pass ticks x0.654 [0.581, 0.734], passes 46 -> 47, deaths 3 -> 0, no fall difference on small43; NOT SHOWN on passes. **Needs the owner's own real-server setback check before 9b9t use (Q5); lab only.** Client-mod default only: the timer acts in the client; the headless harness models it. |
+| `MCB_TIMER_WHEN` | `travel` (bundle 12-11) | When `MCB_TIMER` is on: `trip` (route walks outside the footprint box grown by `MCB_TIMER_SITE`), `travel` (route walks), `always`. |
+| `MCB_TIMER_SITE` | 3 | See `MCB_TIMER_WHEN=trip`: blocks the footprint box is grown by. |
 
 ### The survival env (harness conditions)
 
