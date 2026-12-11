@@ -71,7 +71,11 @@ public final class Sw {
         // guards of idea-fluids test it there; survival has no buckets in its supply, so it pours nothing there).
         // MCB_FLUIDS=off turns it off. The fluid judge (MCB_FLUIDJUDGE, MCB_PASSFULL) stays off: judging fluids is an
         // owner question of its own.
-        Map.entry("MCB_FLUIDS", "1"));
+        Map.entry("MCB_FLUIDS", "1"),
+        // default3's TOWERSTRIP (2026-12-11, owner rule: targeted BETTER on bad cells vs placebo 8/1 p 0.039, passes 2 -> 5;
+        // no-harm seed 0 48 -> 49; depot + client guards OK): towers/pillars stay out of the columns next to a supply
+        // container only, not the whole strip north of the box. Every env (the depot keeps the old rule); MCB_TOWERSTRIP=off.
+        Map.entry("MCB_TOWERSTRIP", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
