@@ -178,6 +178,27 @@ public final class SurvivalRun {
     /** (runner) System.currentTimeMillis() after which the run stops ("wall limit"); 0 = none. */
     public static long wallDeadline;
 
+    /** (ckpt-resume fix 12-11) Ckpt.worldFp: the clock, the weather and every non-player entity of the level (type, block
+     *  position, item kind and count or health), sorted, so the iteration order does not matter. Read-only; only computed at
+     *  checkpoint / timeline ticks. */
+    static long worldFp(Env env) {
+        var level = env.level;
+        java.util.ArrayList<long[]> es = new java.util.ArrayList<>();
+        for (Entity e : level.getAllEntities()) {
+            if (e instanceof net.minecraft.server.level.ServerPlayer) continue;
+            long extra = e instanceof ItemEntity ie ? ((long) Item.getId(ie.getItem().getItem()) << 8 | ie.getItem().getCount())
+                : e instanceof LivingEntity le ? Float.floatToIntBits(le.getHealth()) : 0;
+            es.add(new long[] { net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getId(e.getType()), e.getBlockX(), e.getBlockY(), e.getBlockZ(), extra });
+        }
+        es.sort((x, y) -> java.util.Arrays.compare(x, y));
+        long h = 0x9e3779b97f4a7c15L;
+        var wd = level.getWeatherData();
+        long[] head = { env.clockTicks(), wd.isRaining() ? 1 : 0, wd.isThundering() ? 1 : 0, wd.getRainTime(), wd.getThunderTime(), wd.getClearWeatherTime(), es.size() };
+        for (long v : head) h = Long.rotateLeft((h ^ v) * 0x100000001b3L, 29);
+        for (long[] r : es) for (long v : r) h = Long.rotateLeft((h ^ v) * 0x100000001b3L, 29);
+        return h;
+    }
+
     static int envInt(String k, int d) { String v = System.getenv(k); return v == null || v.isBlank() ? d : Integer.parseInt(v.trim()); }
 
     public static final class Outcome {
@@ -312,6 +333,10 @@ public final class SurvivalRun {
         giveKit(env, client);
         DetRand.reset(env, client, seed ^ wseed);
         DetProbe.open(build); DetProbe.line("s", 0, env, client);
+        // (ckpt-resume fix 12-11) the checkpoint record names the run, and its fingerprint covers the world the bot does not hold
+        mcb.bot.Ckpt.reset();
+        mcb.bot.Ckpt.meta.clear(); mcb.bot.Ckpt.meta.put("build", build); mcb.bot.Ckpt.meta.put("seed", String.valueOf(seed)); mcb.bot.Ckpt.meta.put("wseed", String.valueOf(wseed)); mcb.bot.Ckpt.meta.put("site", ox + "," + oz);
+        mcb.bot.Ckpt.worldFp = () -> worldFp(env);
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
         int stone = Block.getId(Blocks.STONE.defaultBlockState());

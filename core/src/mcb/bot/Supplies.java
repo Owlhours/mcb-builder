@@ -466,7 +466,7 @@ abstract class Supplies extends Scaffolds {
     boolean bounding;
 
     void boundCheck() {
-        if (bounding || cleaning || quarrying || restocking || !Ckpt.armed(ticks) || !finiteSupply() || ticks - lastBound < BOUND_GAP) return;
+        if (bounding || cleaning || quarrying || restocking || !finiteSupply() || ticks - lastBound < BOUND_GAP) return;
         lastBound = ticks;
         long carried = looseCarried() + count(towerItem);
         for (int st : looseStates) carried += inDepot(StateInfo.item[st]);
@@ -514,7 +514,7 @@ abstract class Supplies extends Scaffolds {
     long dwRuns, dwGot, lastDw = -1000000;
     boolean dwBusy;
     void dropWatch() {
-        if (dwBusy || cleaning || restocking || !Ckpt.armed(ticks) || !finiteSupply() || ticks - lastDw < DW_GAP || !rope.isEmpty() || !c.onGround()) return;
+        if (dwBusy || cleaning || restocking || !finiteSupply() || ticks - lastDw < DW_GAP || !rope.isEmpty() || !c.onGround()) return;
         lastDw = ticks;
         int[] li = c.lyingItems(DW_R);
         int n = 0;
@@ -551,7 +551,7 @@ abstract class Supplies extends Scaffolds {
 
     /** True if it dug (the bot has moved). need: loose blocks the next climb takes. */
     boolean quarryCheck(int need) {
-        if (quarrying || cleaning || !Ckpt.armed(ticks) || !finiteSupply() || ticks - lastQuarry < QUARRY_GAP) return false;
+        if (quarrying || cleaning || !finiteSupply() || ticks - lastQuarry < QUARRY_GAP) return false;
         int qi = quarryItem();
         if (qi == ItemInfo.NONE) return false;
         long have = looseCarried() + count(towerItem);

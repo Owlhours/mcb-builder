@@ -66,6 +66,19 @@ public final class Ckpt {
         }
     }
 
+    /** (ckpt-resume fix 12-11) The server wraps System.out/err into its logger, so a println never reached the job's log:
+     *  checkpoint lines go to the process's raw stderr (job.sh's err log) and to MCB_CKPT_LOG (default: the record file +
+     *  ".verdict", i.e. MCB_CKPT_SAVE / MCB_RESUME). */
+    static final java.io.PrintStream RAW_ERR = new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true);
+    static void report(String line, String recordFile) {
+        RAW_ERR.println(line);
+        String f = System.getenv("MCB_CKPT_LOG");
+        if (f == null && recordFile != null) f = recordFile + ".verdict";
+        if (f == null) return;
+        try { Files.writeString(Paths.get(f), line + "\n", java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND); }
+        catch (IOException e) { RAW_ERR.println("CKPT log " + f + ": " + e); }
+    }
+
     static long parse(String s, long d) { return s == null || s.isBlank() ? d : Long.parseLong(s.trim()); }
 
     /** For experimental switches: true from the checkpoint tick on (always, without a checkpoint). */
@@ -156,13 +169,13 @@ public final class Ckpt {
              .append("world=").append(worldCols.get()).append('\n');
             try { Files.writeString(Paths.get(SAVE == null ? "ckpt.txt" : SAVE), s.toString()); } catch (IOException e) { throw new IllegalStateException(e); }
             verdict = "saved@" + t;
-            System.err.println("CKPT saved tick=" + t + " fp=" + Long.toHexString(fp));
+            report("CKPT saved tick=" + t + " fp=" + Long.toHexString(fp), SAVE == null ? "ckpt.txt" : SAVE);
             if (STOP) throw new Body.OutOfTime();
         }
         if (check) {
             boolean ok = fp == wantFp;
             verdict = (ok ? "ok@" : "MISMATCH@") + t;
-            System.err.println("CKPT " + (ok ? "OK" : "MISMATCH") + " tick=" + t + " fp=" + Long.toHexString(fp) + " want=" + Long.toHexString(wantFp));
+            report("CKPT " + (ok ? "OK" : "MISMATCH") + " tick=" + t + " fp=" + Long.toHexString(fp) + " want=" + Long.toHexString(wantFp), System.getenv("MCB_RESUME"));
         }
     }
 
