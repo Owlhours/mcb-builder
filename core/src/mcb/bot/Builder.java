@@ -450,7 +450,11 @@ public final class Builder extends Supplies {
      *  (a one-cell break allowance, BuildState.levelAllow) - that, not the bot's position, was d8aebac9's gap. */
     static final boolean LEVEL_GAP = Sw.env("MCB_LEVELGAP") != null;
     public static long levelRetries, levelRetryFilled, levelPlants;
-    boolean levelFillable(int s) { return s == 0 || StateInfo.air[s] || (StateInfo.replaceable[s] && !StateInfo.lava[s]) || (StateInfo.water[s] && !StateInfo.lava[s]); }
+    boolean levelFillable(int s) { return s == 0 || StateInfo.air[s] || (StateInfo.replaceable[s] && !StateInfo.lava[s]) || (StateInfo.water[s] && !StateInfo.lava[s])
+            // LEVELGAP: a plant one walks through (flower, ...) is no ground: without this the column scan stopped at it, took
+            // it for the ground, found it not sturdy and skipped the whole column as 'too deep' (d8aebac9 s1: an azure_bluet
+            // 2 under the floor left a 1x1 pit between filled neighbours). The fill clears the plant first (levelAllow).
+            || (LEVEL_GAP && StateInfo.walkThrough[s] && !StateInfo.lava[s] && !StateInfo.scaffolding[s]); }
 
     public void levelSite() {
         if (LEVEL <= 0 || c.dead()) return;
