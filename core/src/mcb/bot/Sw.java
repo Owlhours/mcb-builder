@@ -90,7 +90,12 @@ public final class Sw {
         Map.entry("MCB_TIMER", "customv2"), Map.entry("MCB_TIMER_WHEN", "travel"),
         // despawn's UNTRAP + variance's EGESCAPE (owner OK 2026-12-11, narrow path: the end-game clean-up's untrap and its
         // water step; targeted 26 -> 28 passes, 2/0, NOT SHOWN; no-harm small43 40 -> 40): survival only (tested there).
-        Map.entry("MCB_UNTRAP", "1"), Map.entry("MCB_EGESCAPE", "1"));
+        Map.entry("MCB_UNTRAP", "1"), Map.entry("MCB_EGESCAPE", "1"),
+        // survmid's TREEFELL (owner request 12-10, narrow =2) with despawn's LEVELGAP (fills the plant-bottom dip holes the
+        // felling's changed paths ran into). Re-test on next3 (own A, FALLS=1): passes 48 -> 50, bad cells 11/8, targeted
+        // vs placebo 18 -> 18; blocks broken -19 %, leftover cells 522 -> 52, leaves decay instead of being broken.
+        // Survival only; MCB_TREEFELL=off / MCB_LEVELGAP=off turn them off.
+        Map.entry("MCB_TREEFELL", "2"), Map.entry("MCB_LEVELGAP", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
@@ -100,7 +105,7 @@ public final class Sw {
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
         "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER",
-        "MCB_UNTRAP", "MCB_EGESCAPE");
+        "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP");
     /** (owner Q5 12-11) The recovery switches also take their survival-only defaults in a client world (the client env
      *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
     static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(
