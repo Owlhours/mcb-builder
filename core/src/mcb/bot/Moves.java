@@ -1922,7 +1922,10 @@ abstract class Moves extends BuildState {
      *  that come down are broken again as they land. The pillar's blocks are temporary ones (taken down by the clean-up). */
     static final boolean PIT_ESCAPE = Sw.env("MCB_PITESCAPE") != null;
     static final int PIT_ESCAPE_MAX = Sw.envInt("MCB_PITESCAPE_MAX", 40);
-    public long pitEscapes, pitEscapeFails, pitEscapeSteps, pitBorrowed;
+    public long pitEscapes, pitEscapeFails, pitEscapeSteps, pitBorrowed, pitPlants;
+    /** True while a pit escape climbs (any caller): BuildState.addScaffold then skips pieces outside the grid. */
+    boolean pitClimbing;
+    @Override boolean pitClimbingNow() { return pitClimbing; }
     long lastPitEscape = -100000;
     boolean pitEscape(int gx, int gy, int gz) {
         if (!PIT_ESCAPE) return false;
@@ -1932,6 +1935,10 @@ abstract class Moves extends BuildState {
      *  clean-up). Same rules: below the floor only, at most once per 400 ticks. */
     boolean pitEscapeAny(int gx, int gy, int gz) {
         if (cy() >= g.oy || ticks - lastPitEscape < 400) return false;
+        boolean wasClimbing = pitClimbing; pitClimbing = true;
+        try { return pitEscape0(gx, gy, gz); } finally { pitClimbing = wasClimbing; }
+    }
+    private boolean pitEscape0(int gx, int gy, int gz) {
         lastPitEscape = ticks;
         int y00 = cy();
         if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape", cx(), cy(), cz(), "below the floor at " + rel(cx(), cy(), cz()) + ", goal " + rel(gx, gy, gz));
@@ -1984,9 +1991,22 @@ abstract class Moves extends BuildState {
                     for (int q = 0; q < 12; q++) tick();   // (sand or gravel above comes down now)
                 }
                 if (!clear) { if (why.isEmpty()) why = "head not cleared"; break; }
+                // a plant (or other walk-through, not water) in the feet cell: pillar() would count it as the placed block
+                // and never rise (despawn's d8aebac9 s1: an azure bluet at the pit bottom, "0 up"): broken first
+                int fw = g.get(x, y, z);
+                if (fw != 0 && StateInfo.walkThrough[fw] && !StateInfo.water[fw] && !StateInfo.hazard[fw]) {
+                    settle();
+                    var e2 = c.eye();
+                    boolean fb2 = findBreak(x, y, z, e2.x, e2.y, e2.z, click);
+                    pitAllow = new int[] {x, y, z};
+                    try { if (!fb2 || !breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(40, breakTicks(fw) * 2 + 20))) { why = "plant in the feet cell not broken: " + StateInfo.name(fw); break; } }
+                    finally { pitAllow = null; }
+                    pitPlants++;
+                }
                 // (only scaffolding left: the bot's own scaffolding column climb, one level at a time)
                 boolean up = useTower ? tower(x, y, z, y + 1) && cy() > y : pillar(x, y, z);
                 if (!up) { why = "pillar failed" + (useTower ? " (scaffolding)" : ""); break; }
+                if (cy() <= y) { why = "pillar did not lift (feet cell " + StateInfo.name(g.get(x, y, z)) + ")"; break; }
                 pitEscapeSteps++;
             }
         } finally { activity = old; }

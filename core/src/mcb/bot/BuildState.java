@@ -228,7 +228,7 @@ abstract class BuildState extends Body {
         if (isSupplyChest(x, y, z)) return false;
         if (g.inBox(x, y, z)) return true;
         if (quarryAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == quarryAllow) return true;   // (hugefix: QUARRY)
-        if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && naturalGround(g.get(x, y, z))) return true;   // (survmid: PITESCAPE)
+        if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && (naturalGround(g.get(x, y, z)) || StateInfo.walkThrough[g.get(x, y, z)] && !StateInfo.water[g.get(x, y, z)] && !StateInfo.hazard[g.get(x, y, z)])) return true;   // (a plant in the feet cell too)   // (survmid: PITESCAPE)
         // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)
         if (Nav.SNOW_DIG && StateInfo.powder[g.get(x, y, z)]) return true;
         return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z));
@@ -352,7 +352,7 @@ abstract class BuildState extends Body {
     void addScaffold(int x, int y, int z) {
         // (survmid) PITESCAPE/STRANDHOLD climb out from below the grid: a block placed outside it is not tracked (its
         // index would be negative or another cell's; crashes 5716d071 in cleanupImpl and reclaimLoose)
-        if ((Moves.PIT_ESCAPE || Builder.STRAND_HOLD) && !g.in(x, y, z)) return;
+        if ((Moves.PIT_ESCAPE || Builder.STRAND_HOLD || pitClimbingNow()) && !g.in(x, y, z)) return;
         if (scaffold.add(g.idx(x, y, z))) { if (Trace.sink != null) Trace.sink.temp(ticks, x, y, z, true); scaffoldInColumn[col(x, z)]++; scaffoldPlaced++; scafLog.add(g.idx(x, y, z)); if (scaffold.size() > scaffoldPeak) scaffoldPeak = scaffold.size(); churnNote(g.idx(x, y, z)); }
     }
 
@@ -1108,6 +1108,8 @@ abstract class BuildState extends Body {
     abstract boolean removeTower(int i);
     abstract boolean breakTowerBlock(int x, int y, int z);
     abstract void cleanup();
+    /** (survmid) a pit escape is climbing now (Moves.pitClimbing): pieces outside the grid are not tracked. */
+    boolean pitClimbingNow() { return false; }
     abstract void cleanupImpl();
     abstract void sweepScaffold();
     // Supplies
