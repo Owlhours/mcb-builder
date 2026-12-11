@@ -205,9 +205,15 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         : new Stream[] {sInitial, sTargets, sBlocks, sPlayer, sActions, sSupplies, sEvents, sPlan, sPlanCells, sQueue, sSamples, sCells, sJudge, sVitals, sDamage, sBoxes, sItems};
 
     // ---------------------------------------------------------------- set-up
+    /** (survmid, MCB_LOGOFF) one clock for every stream: the trace clock (t, the ticks the client was online). The run's
+     *  clock (Builder.ticks, SurvivalRun's st.ticks) also counts the ticks offline (Env.logoff); a tick from it is mapped
+     *  back by the offline ticks so far. The row keeps logoff_ticks. Without a log-off this is the identity. */
+    private long offline0 = -1;
+    long tt(long runTick) { if (offline0 < 0) offline0 = env.logoffTicks; return runTick - (env.logoffTicks - offline0); }
     public TraceWriter(Env env, BotClient client, Site site, Target target, Grid grid) {
         long n0 = System.nanoTime();
         this.env = env; this.level = env.level; this.client = client; this.site = site; this.target = target;
+        offline0 = env.logoffTicks;   // (survmid, MCB_LOGOFF) see tt
         x0 = grid.x0; y0 = grid.y0; z0 = grid.z0; nx = grid.nx; ny = grid.ny; nz = grid.nz;
         ox = grid.ox; oy = grid.oy; oz = grid.oz;
         stateIdx = new int[Block.BLOCK_STATE_REGISTRY.size()];
@@ -667,9 +673,9 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         c[5].add(a); c[6].add(b); c[7].add(cc); c[8].add(f); c[9].add(list); c[10].add(n);
     }
 
-    @Override public void activity(long tick, String name) { long n0 = System.nanoTime(); plan(tick, P_ACTIVITY, Trace.NO, 0, 0, text(name), 0, 0, 0, 0, 0); nanos += System.nanoTime() - n0; }
+    @Override public void activity(long tick, String name) { tick = tt(tick); long n0 = System.nanoTime(); plan(tick, P_ACTIVITY, Trace.NO, 0, 0, text(name), 0, 0, 0, 0, 0); nanos += System.nanoTime() - n0; }
 
-    @Override public void event(long tick, String kind, int x, int y, int z, String detail) {
+    @Override public void event(long tick, String kind, int x, int y, int z, String detail) { tick = tt(tick);
         long n0 = System.nanoTime();
         Col[] c = sEvents.cols;
         boolean cell = x != Trace.NO;
@@ -687,14 +693,14 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         return a;
     }
 
-    @Override public void target(long tick, int x, int y, int z) {
+    @Override public void target(long tick, int x, int y, int z) { tick = tt(tick);
         long n0 = System.nanoTime();
         plan(tick, P_TARGET, x, y, z, 0, 0, 0, 0, 0, 0);
         if (in(x, y, z)) { curCell = idx(x, y, z); Agg a = agg(x, y, z, tick); a.attempts++; a.last = tick; }
         nanos += System.nanoTime() - n0;
     }
 
-    @Override public void cellResult(long tick, int x, int y, int z, int result, String why) {
+    @Override public void cellResult(long tick, int x, int y, int z, int result, String why) { tick = tt(tick);
         long n0 = System.nanoTime();
         int w = text(why);
         plan(tick, P_RESULT, x, y, z, result, w, 0, 0, 0, 0);
@@ -708,7 +714,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         nanos += System.nanoTime() - n0;
     }
 
-    @Override public void stand(long tick, int x, int y, int z, int sx, int sy, int sz, int lean, int column, boolean cap, int cost) {
+    @Override public void stand(long tick, int x, int y, int z, int sx, int sy, int sz, int lean, int column, boolean cap, int cost) { tick = tt(tick);
         long n0 = System.nanoTime();
         plan(tick, P_STAND, sx, sy, sz, lean, column, cost, cap ? 1 : 0, 0, 0);
         if (in(x, y, z)) { Agg a = agg(x, y, z, tick); a.last = tick; a.stands.add(in(sx, sy, sz) ? idx(sx, sy, sz) : (sx * 31 + sy) * 31 + sz); }
@@ -720,7 +726,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     }
     int samplesDropped;
 
-    @Override public void path(long tick, int[] xyz, byte[] moves, int n) {
+    @Override public void path(long tick, int[] xyz, byte[] moves, int n) { tick = tt(tick);
         long n0 = System.nanoTime();
         Col[] c = sPlanCells.cols;
         int start;
@@ -744,9 +750,9 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         }
         return true;
     }
-    @Override public void pathEnd(long tick, boolean ok) { long n0 = System.nanoTime(); plan(tick, P_PATH_END, Trace.NO, 0, 0, ok ? 1 : 0, 0, 0, 0, 0, 0); nanos += System.nanoTime() - n0; }
+    @Override public void pathEnd(long tick, boolean ok) { tick = tt(tick); long n0 = System.nanoTime(); plan(tick, P_PATH_END, Trace.NO, 0, 0, ok ? 1 : 0, 0, 0, 0, 0, 0); nanos += System.nanoTime() - n0; }
 
-    @Override public void temp(long tick, int x, int y, int z, boolean up) {
+    @Override public void temp(long tick, int x, int y, int z, boolean up) { tick = tt(tick);
         long n0 = System.nanoTime();
         plan(tick, up ? P_TEMP_UP : P_TEMP_DOWN, x, y, z, 0, 0, 0, 0, 0, 0);
         // flag the world change that put up / took down this temporary block
@@ -762,7 +768,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         nanos += System.nanoTime() - n0;
     }
 
-    @Override public void colHead(long tick, int x, int z, int y) {
+    @Override public void colHead(long tick, int x, int z, int y) { tick = tt(tick);
         long n0 = System.nanoTime();
         Col[] c = sQueue.cols;
         c[0].add((int) tick); c[1].add(rx(x)); c[2].add(rz(z)); c[3].add(y == Integer.MAX_VALUE ? Short.MAX_VALUE : ry(y));
@@ -776,7 +782,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     Map<String, Object> outcome = new TreeMap<>();
 
     /** (survival env) Mobs within r blocks of the player (sMobs). */
-    public void mobs(long tick, Env env, net.minecraft.world.entity.player.Player p, double r) {
+    public void mobs(long tick, Env env, net.minecraft.world.entity.player.Player p, double r) { tick = tt(tick);
         long n0 = System.nanoTime();
         Col[] c = sMobs.cols;
         for (net.minecraft.world.entity.Entity e : env.level.getEntities((net.minecraft.world.entity.Entity) null, p.getBoundingBox().inflate(r), x -> x instanceof net.minecraft.world.entity.Mob)) {
@@ -791,7 +797,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     }
 
     /** (survival env) A world row (time of day, weather). */
-    public void world(long tick, long daytime, float rain, float thunder) {
+    public void world(long tick, long daytime, float rain, float thunder) { tick = tt(tick);
         Col[] c = sWorld.cols;
         c[0].add((int) tick); c[1].add((int) Math.floorMod(daytime, 24000L)); c[2].add(rain); c[3].add(thunder);
     }
@@ -799,6 +805,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     /** (survival env) The planner is through; ticks = the run's clock over every segment (deaths, resets). */
     public void botDoneTicks(long ticks, Builder b) {
         botDone(b, null);
+        ticks = tt(ticks);
         botTicks = ticks;
         outcome.put("tick_check", t == ticks ? "ok" : "trace " + t + " vs run " + ticks);
     }
