@@ -65,6 +65,14 @@ public final class Sw {
         // the box is cleared once more after the late kinds, and a stand where a clear break was refused (fall/footing) is
         // not used again. Survival only (SurvivalRun sets Builder.leftClearHere); MCB_LEFTCLEAR=off turns it off.
         Map.entry("MCB_LEFTCLEAR", "1"),
+        // survmid's recovery bundle (owner Q1 2026-12-11, Q3 on q0e3: FASTER x0.892, passes 46 -> 49, bad cells 14/8; big8
+        // shaft traps escaped 21 of 28): MCB_SUPPLYFIX (the way to a chest fails: other stands, rescan, wait-and-repair
+        // rounds), MCB_PITESCAPE (below the floor and cut off: climb out on its own column), MCB_STRANDHOLD (stranded is
+        // not a reason to give cells up: unstrand / pit escape / wait / retry first), MCB_ATTACKREL (one tick with the
+        // attack key up after a screen, before a break), MCB_CREEPER=7 (creeper handling radius). Survival only (as
+        // judged); MCB_<X>=off turns each off.
+        Map.entry("MCB_SUPPLYFIX", "1"), Map.entry("MCB_PITESCAPE", "1"), Map.entry("MCB_STRANDHOLD", "1"),
+        Map.entry("MCB_ATTACKREL", "1"), Map.entry("MCB_CREEPER", "7"),
         // idea-fluids, recheck on q0e3 by loops 2026-12-11 (owner rule: BETTER or equal on the fluid builds, no harm in
         // survival): the bot pours the schematic's water and lava source cells from a bucket, last. fluid37 (depot) bad
         // cells 13/1 (p 0.002), passes 21 -> 26; survival small43 + mid12 no harm shown. Every env (the depot and client
@@ -84,7 +92,7 @@ public final class Sw {
     static final java.util.Set<String> SURVIVAL_ONLY = java.util.Set.of(
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
-        "MCB_LOGOFF", "MCB_LEFTCLEAR");
+        "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER");
     private static volatile boolean survival;
     /** Survival-only defaults asked for before {@link #survivalWorld()}: their readers would have the wrong value. */
     private static final java.util.Set<String> readOutside = java.util.concurrent.ConcurrentHashMap.newKeySet();
