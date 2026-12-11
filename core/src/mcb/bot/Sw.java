@@ -87,7 +87,10 @@ public final class Sw {
         // timer+ in travel mode (owner 2026-12-11 Q2 "default-on candidate"; lab A/B NOT SHOWN: both-pass ticks x0.654
         // [0.581, 0.734], passes 46 -> 47, deaths 3 -> 0): Meteor+ Custom v2 timer while the bot walks a route, off in fights.
         // Needs the owner's own real-server setback check before 9b9t use (Q5); lab only. MCB_TIMER=off turns it off.
-        Map.entry("MCB_TIMER", "customv2"), Map.entry("MCB_TIMER_WHEN", "travel"));
+        Map.entry("MCB_TIMER", "customv2"), Map.entry("MCB_TIMER_WHEN", "travel"),
+        // despawn's UNTRAP + variance's EGESCAPE (owner OK 2026-12-11, narrow path: the end-game clean-up's untrap and its
+        // water step; targeted 26 -> 28 passes, 2/0, NOT SHOWN; no-harm small43 40 -> 40): survival only (tested there).
+        Map.entry("MCB_UNTRAP", "1"), Map.entry("MCB_EGESCAPE", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
@@ -96,7 +99,8 @@ public final class Sw {
     static final java.util.Set<String> SURVIVAL_ONLY = java.util.Set.of(
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
-        "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER");
+        "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER",
+        "MCB_UNTRAP", "MCB_EGESCAPE");
     /** (owner Q5 12-11) The recovery switches also take their survival-only defaults in a client world (the client env
      *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
     static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(
