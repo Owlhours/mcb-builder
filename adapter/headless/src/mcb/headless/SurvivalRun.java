@@ -83,7 +83,14 @@ public final class SurvivalRun {
     /** (owner R069 12-11) MCB_HARNESS_FALLS (BotPlayer: on whenever the variable is set) is part of the env: rows and traces
      *  say "+falls", so a falls-on null never pairs with falls-off rows (abcheck refuses mixed surv_env values). */
     static final boolean FALLS = System.getenv("MCB_HARNESS_FALLS") != null;
-    static String survEnvTag() { return ENV + (logoff() ? "+logoff" : "") + (FALLS ? "+falls" : ""); }
+    static String survEnvTag() { return ENV + (logoff() ? "+logoff" : "") + (FALLS ? "+falls" : "") + (SPARE > 0 ? "+spare" + SPARE : ""); }
+    /** (owner 12-11, "it can just make more chests or we start with empty chests at the beginning") MCB_SURV_SPARE=<n>: the
+     *  hut gets n EMPTY double chests (registered containers, before the spare-kit chest) for put-backs: the kit filled
+     *  ~374 of 378 slots and a put-back had nowhere to go (a2247ce0 salt 4: full-inventory deadlock). n = 4 (216 stacks)
+     *  from data: debris TAKEN IN over a run in the q0e3 null + big8 traces (338 runs) is at most 191 stacks
+     *  (a2247ce0 mid12; p99 99, p95 37, median 9; held at once at most 27 = a full inventory). Env change: the surv_env
+     *  marker says "+spare<n>". 0 = the old hut. */
+    static final int SPARE = envInt("MCB_SURV_SPARE", 4);
     /** Env 2's scaffolding stock: two double chests (6,912). The most a capped run ever had standing at once was 788
      *  temporary pieces and the most it never got back 140 (645 survival rows, 12-10), so no run comes near it; the
      *  rows' scaf_min_avail says how close each run came. A fixed stock, not a restock: a refill the bot does not see
@@ -542,7 +549,7 @@ public final class SurvivalRun {
         c.put("wseed", "" + wseed); c.put("site_x", "" + ox); c.put("site_z", "" + oz); c.put("floor_y", "" + oy); c.put("biome", biome);
         c.put("site_tries", "" + pick[2]); c.put("relief", "" + (gmax - gmin)); c.put("holes", "" + holes);
         c.put("terrain_in_box", "" + terrainInBox); c.put("tree_in_box", "" + treeCells); c.put("water_in_box", "" + waterCells);
-        c.put("hut_chests", "" + hut.chests); c.put("hut_side", hut.side);
+        c.put("hut_chests", "" + hut.chests); c.put("hut_side", hut.side); c.put("hut_spare", "" + SPARE);
         c.put("deaths", "" + st.deaths); c.put("resets", "" + st.resets); c.put("recovered", "" + st.recovered);
         c.put("death_causes", String.join(",", st.causes));
         c.put("damage", String.format("%.1f", st.damage));
@@ -954,7 +961,7 @@ public final class SurvivalRun {
         boolean contains(int x, int y, int z) { return x >= minX && x <= maxX && z >= minZ && z <= maxZ && y >= floorY - 1 && y <= floorY + 3; }
 
         static Hut plan(Env env, Target t, int ox, int oy, int oz, List<ItemStack> stacks) {
-            int doubles = (stacks.size() + 53) / 54 + 1;   // + the spare kit (and bottles) chest
+            int doubles = (stacks.size() + 53) / 54 + SPARE + 1;   // + SPARE empty doubles for put-backs + the spare kit (and bottles) chest
             int rows = (doubles + 3) / 4;
             int len = 2 + 2 * rows + 3;
             var level = env.level;
