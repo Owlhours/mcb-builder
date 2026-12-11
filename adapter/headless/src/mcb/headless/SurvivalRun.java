@@ -167,6 +167,7 @@ public final class SurvivalRun {
         int recEaten;   // food items eaten during the current recovery (MCB_RECOVER: not a loss)
         final DropTracker drops = new DropTracker();
         long meals, sleeps, bedTicks, toolSwaps, hutNights, torches, flees, fleeTicks, silkBreaks;
+        long chestDirects0 = mcb.bot.Builder.chestDirects;   // (survmid) MCB_CHESTDIRECT: the count at this run's start
         int lastTools = -1;
         float lastHp = -1, lastAbs; int lastFood = -1;
         double lx = Double.NaN, lz;
@@ -498,7 +499,7 @@ public final class SurvivalRun {
         c.put("silk_breaks", "" + st.silkBreaks);   // (int3) silk-only blocks broken with a silk-touch kit tool
         // (owner 12-10) the survival env version and how close the scaffolding stock came to running out
         scafAvail(level, client, containers, st);
-        c.put("chest_directs", "" + mcb.bot.Builder.chestDirects);   // (survmid) MCB_CHESTDIRECT
+        c.put("chest_directs", "" + (mcb.bot.Builder.chestDirects - st.chestDirects0));   // (survmid) MCB_CHESTDIRECT (this run)
         c.put("surv_env", survEnvTag()); c.put("detshuffle", DETSHUFFLE ? "1" : "0"); c.put("bot_commit", botCommit()); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
         c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
         c.put("logoffs", "" + env.logoffs); c.put("logoff_ticks", "" + env.logoffTicks);   // (survmid) MCB_LOGOFF
