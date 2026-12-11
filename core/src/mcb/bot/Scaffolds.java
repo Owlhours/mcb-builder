@@ -320,7 +320,7 @@ abstract class Scaffolds extends Stances {
      *  are broken (pitEscape goes straight up only), and the clean-up tries the given-up pieces once more. */
     static final boolean UNTRAP = Sw.env("MCB_UNTRAP") != null;
     static final int UNTRAP_MAX = Sw.envInt("MCB_UNTRAP_MAX", 3);
-    public long untrapTries, untrapPits, untrapBroken;
+    public long untrapTries, untrapPits, untrapBroken, untrapSteps;
     boolean untrap(int goal) {
         untrapTries++;
         int x0 = cx(), y0 = cy(), z0 = cz();
@@ -329,6 +329,31 @@ abstract class Scaffolds extends Stances {
         // (a pillar from below the grid's bottom can leave out-of-grid indices in the record: q0e3 5716d071 s1 crashed in
         // the clean-up loop on g.cur[-339]; such pieces cannot be taken down by the clean-up anyway)
         scaffold.removeIf((int i) -> i < 0 || i >= g.cur.length);
+        // STEP-DOWN: up on natural leaves outside the footprint (q0e3 98b3ec71 s4: tree-top leaves at y 9, z -3; route
+        // searches expand 3 nodes): break the leaf / plant under the feet and drop, level by level, until natural ground is
+        // under it; only short drops (a support within 3 cells), never into water/lava/a hazard, never ground or a chest
+        if (!moved && cy() >= g.oy && !g.inBox(cx(), cy(), cz())) {
+            for (int k = 0; k < 16 && !c.dead(); k++) {
+                int x = cx(), y = cy() - 1, z = cz();
+                if (!g.in(x, y, z) || g.inBox(x, y, z)) break;
+                int sb = g.get(x, y, z);
+                boolean leaf = sb != 0 && StateInfo.blockName[sb] != null && StateInfo.blockName[sb].endsWith("leaves") && StateInfo.name[sb].contains("persistent=false");
+                boolean plant = sb != 0 && StateInfo.walkThrough[sb] && !StateInfo.water[sb] && !StateInfo.lava[sb] && !StateInfo.scaffolding[sb];
+                if (!leaf && !plant) break;   // ground (or anything else) under the feet: done
+                int d = 1;
+                while (d <= 3 && g.in(x, y - d, z) && (g.get(x, y - d, z) == 0 || StateInfo.air[g.get(x, y - d, z)])) d++;
+                if (d > 3 || !g.in(x, y - d, z)) break;
+                int land = g.get(x, y - d, z);
+                if (StateInfo.water[land] || StateInfo.lava[land] || StateInfo.hazard[land]) break;
+                untrapAllow = g.idx(x, y, z);
+                boolean ok;
+                try { var e = c.eye(); ok = findBreak(x, y, z, e.x, e.y, e.z, click) && breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(40, breakTicks(sb) * 2)); }
+                finally { untrapAllow = -1; }
+                if (!ok) break;
+                settle();
+                untrapSteps++; moved = true;
+            }
+        }
         // own temporary blocks beside the feet and head cells (4 sides), the head-level ones first
         int broken = 0;
         for (int dy = 1; dy >= 0; dy--) for (int d = 0; d < 4; d++) {
@@ -341,7 +366,7 @@ abstract class Scaffolds extends Stances {
         }
         untrapBroken += broken;
         if (!c.onGround()) settle();
-        if (Trace.sink != null) Trace.sink.event(ticks, "untrap", cx(), cy(), cz(), "from " + rel(x0, y0, z0) + (moved ? ", pit escape" : "") + ", " + broken + " own blocks broken");
+        if (Trace.sink != null) Trace.sink.event(ticks, "untrap", cx(), cy(), cz(), "from " + rel(x0, y0, z0) + (moved ? ", moved (pit escape / step-down " + untrapSteps + ")" : "") + ", " + broken + " own blocks broken");
         if (verbose) log("UNTRAP from " + rel(x0, y0, z0) + " to " + rel(cx(), cy(), cz()) + (moved ? " (pit escape)" : "") + ", broke " + broken);
         return moved || broken > 0 || cx() != x0 || cy() != y0 || cz() != z0;
     }

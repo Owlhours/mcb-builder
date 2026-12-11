@@ -229,12 +229,15 @@ abstract class BuildState extends Body {
         if (g.inBox(x, y, z)) return true;
         if (quarryAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == quarryAllow) return true;   // (hugefix: QUARRY)
         if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && (naturalGround(g.get(x, y, z)) || StateInfo.walkThrough[g.get(x, y, z)] && !StateInfo.water[g.get(x, y, z)] && !StateInfo.hazard[g.get(x, y, z)])) return true;   // (a plant in the feet cell too)   // (survmid: PITESCAPE)
+        if (untrapAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == untrapAllow) return true;   // (despawn: UNTRAP step-down, one natural leaf/plant cell)
         // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)
         if (Nav.SNOW_DIG && StateInfo.powder[g.get(x, y, z)]) return true;
         return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z));
     }
     /** (hugefix: QUARRY) the one ground cell outside the box that may be broken now. */
     int quarryAllow = -1;
+    /** (despawn: MCB_UNTRAP) the one natural leaf / plant cell under the bot's feet that its step-down may break now. */
+    int untrapAllow = -1;
     /** (survmid) MCB_PITESCAPE: the one cell over the bot's head it may break while climbing out of a pit below the floor. */
     int[] pitAllow;
     /** (survmid) Natural ground a pit can be made of (as the quarry digs): never something a player could have built. */
