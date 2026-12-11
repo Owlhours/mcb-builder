@@ -167,6 +167,14 @@ public final class Site {
     }
 
     /** The world's current content of the target box (for judging), as the given view sees it. */
+    /** (owner 2026-12-11) The world's layer just above the box (sx*sz states, x fastest), for the judge's top-layer grass rule. */
+    public char[] aboveLayer(BlockView world) {
+        char[] out = new char[target.sx * target.sz];
+        int i = 0;
+        for (int z = 0; z < target.sz; z++) for (int x = 0; x < target.sx; x++, i++) out[i] = (char) world.stateAt(ox + x, oy + target.sy, oz + z);
+        return out;
+    }
+
     public char[] snapshot(BlockView world) {
         char[] out = new char[target.ids.length];
         int i = 0;

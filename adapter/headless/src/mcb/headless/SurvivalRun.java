@@ -527,7 +527,7 @@ public final class SurvivalRun {
         Site jsite = new Site(target, ox, oy, oz, new HashMap<>());
         char[] snap = jsite.snapshot(mcb.mc.Convert.view(level));
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(level);
-        out.judge = Judge.judge(target, snap, surv);
+        out.judge = Judge.judge(target, snap, surv, jsite.aboveLayer(mcb.mc.Convert.view(level)));   // (owner 12-11: grass under terrain above the box)
         // terrain cleared: natural non-air cells in the grid that are no longer what they were
         long cleared = 0, outsideBroken = 0;
         for (int y = gy0; y <= gy1; y++) for (int z = gz0; z <= gz1; z++) for (int x = gx0; x <= gx1; x++) {

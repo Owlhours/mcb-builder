@@ -59,6 +59,26 @@ class JudgeTest {
         assertEquals(1, r.failedSections);
     }
 
+    /** (owner 2026-12-11, 95ff4e4f) a one-layer grass floor under terrain: dirt counts as right when the WORLD block above
+     *  the box kills grass; with air above (or no layer given) dirt stays wrong. */
+    @Test void topLayerGrassUnderTerrainAcceptsDirt() {
+        boolean[] kg = StateInfo.killsGrass;
+        StateInfo.killsGrass = new boolean[StateInfo.air.length];
+        StateInfo.killsGrass[SimplePalette.STONE] = true;
+        try {
+            Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS}));
+            char[] w = {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT};
+            Judge.Result r = Judge.judge(t, w, null, new char[] {(char) SimplePalette.STONE, (char) SimplePalette.STONE});
+            assertTrue(r.pass);
+            assertEquals(0, r.wrong);
+            assertEquals(2, r.grassDirt);
+            r = Judge.judge(t, w, null, new char[] {(char) SimplePalette.STONE, 0});   // the second cell has air above
+            assertEquals(1, r.wrong);
+            r = Judge.judge(t, w);                                                     // no layer given: as before
+            assertEquals(2, r.wrong);
+        } finally { StateInfo.killsGrass = kg; }
+    }
+
     @Test void decorationIsExempt() {
         Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.TORCH}));
         Judge.Result r = Judge.judge(t, new char[] {(char) SimplePalette.PLANKS, 0});

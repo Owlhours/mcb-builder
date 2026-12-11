@@ -80,9 +80,19 @@ public final class Judge {
     public static boolean grassAsDirt(Target t, int i, int y, int a, int w) {
         if (GRASS < 0) { GRASS = StateInfo.block[StateInfo.defaultState("grass_block")]; DIRT = StateInfo.block[StateInfo.defaultState("dirt")]; }
         if (StateInfo.block[a] != GRASS || (StateInfo.block[w] != GRASS && StateInfo.block[w] != DIRT)) return false;
-        if (y + 1 >= t.sy || StateInfo.killsGrass == null) return false;
+        if (StateInfo.killsGrass == null) return false;
+        if (y + 1 >= t.sy) {
+            // (owner 2026-12-11, 95ff4e4f "accept dirt there") the top layer: the WORLD block above the box (terrain outside
+            // the build box) kills grass - vanilla turns the grass under a cover to dirt - when the caller gave that layer
+            char[] above = ABOVE.get();
+            if (above == null) return false;
+            int c = above[i % (t.sx * t.sz)];
+            return c != 0 && StateInfo.killsGrass[c];
+        }
         return StateInfo.killsGrass[t.ids[i + t.sx * t.sz]];
     }
+    /** (owner 2026-12-11) The world's layer just above the box (sx*sz, x fastest), for {@link #grassAsDirt} on the top layer. */
+    static final ThreadLocal<char[]> ABOVE = new ThreadLocal<>();
     static int GRASS = -1, DIRT = -1;
 
     /**
@@ -255,6 +265,13 @@ public final class Judge {
 
     /** @param world the built region's states, same layout as target.ids */
     public static Result judge(Target t, char[] world) { StateInfo.init(); return judge(t, world, defaultSurvival); }
+
+    /** (owner 2026-12-11, 95ff4e4f) As below, with the world's layer just above the box (Site.aboveLayer): a grass_block target
+     *  cell on the top layer that holds dirt counts as right when that world block kills grass (terrain over the box). */
+    public static Result judge(Target t, char[] world, Survival survival, char[] above) {
+        ABOVE.set(above);
+        try { return judge(t, world, survival); } finally { ABOVE.remove(); }
+    }
 
     /** @param survival the game's survival rule for the impossible-cell rule (see {@link #impossibleCells}) */
     public static Result judge(Target t, char[] world, Survival survival) {
