@@ -275,7 +275,11 @@ public final class Builder extends Supplies {
      *  existing pick-up logic. Counted (every arm, for the A/B): leavesHand (leaves broken in a clear), clearTicks;
      *  TREEFELL only: treesFelled, treeLogs (chopped), treeLogsLeft, leavesDecayed, leavesTimedOut. Off by default. */
     static final boolean TREE_FELL = Sw.env("MCB_TREEFELL") != null;
-    static final int TREE_WAIT = Sw.envInt("MCB_TREEFELL_WAIT", 2400);
+    /** MCB_TREEFELL=2 (narrow, 12-11 after the A/B): only logs in the box or at/above the floor are chopped (no holes
+     *  dug in the ground outside the box), the leaves wait at most MCB_TREEFELL_WAIT = 600 ticks, and the felling's
+     *  temporary pieces are taken down before the build (cleanup). */
+    static final boolean TREE_NARROW = "2".equals(Sw.env("MCB_TREEFELL"));
+    static final int TREE_WAIT = Sw.envInt("MCB_TREEFELL_WAIT", TREE_NARROW ? 600 : 2400);
     public long treesFelled, treeLogs, treeLogsLeft, leavesHand, leavesDecayed, leavesTimedOut, clearTicks;
     /** SurvivalRun: the first clear leaves its tree leaves for {@link #treeLeavesNow} (after the levelling). */
     public boolean treeLeavesLater;
@@ -304,6 +308,7 @@ public final class Builder extends Supplies {
      *  first. True if a tree was found (its logs tried now or before). */
     boolean fellTree(int i0) {
         it.unimi.dsi.fastutil.ints.IntArrayList seeds = naturalLog(g.cur[i0]) ? it.unimi.dsi.fastutil.ints.IntArrayList.of(i0) : logsNear(i0);
+        if (TREE_NARROW) seeds.removeIf((int j) -> !g.inBox(g.xOf(j), g.yOf(j), g.zOf(j)) && g.yOf(j) < g.oy);
         if (seeds.isEmpty()) return false;
         // the logs: 26-neighbour connected natural logs
         it.unimi.dsi.fastutil.ints.IntOpenHashSet logs = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
@@ -316,7 +321,7 @@ public final class Builder extends Supplies {
                 int nx = x + dx, ny = y + dy, nz = z + dz;
                 if (!g.in(nx, ny, nz)) continue;
                 int j = g.idx(nx, ny, nz);
-                if (naturalLog(g.cur[j]) && logs.add(j)) q.add(j);
+                if (naturalLog(g.cur[j]) && (!TREE_NARROW || g.inBox(nx, ny, nz) || ny >= g.oy) && logs.add(j)) q.add(j);
             }
         }
         boolean fresh = false;
@@ -376,7 +381,7 @@ public final class Builder extends Supplies {
     public java.util.List<int[]> treeLeavesNow(java.util.function.IntPredicate allowed) {
         java.util.List<int[]> left = new java.util.ArrayList<>();
         treeLeavesLater = false;   // later clears (LEFTCLEAR, after a death) finish their own leaves
-        if (!TREE_FELL || leafWait.isEmpty()) return left;
+        if (!TREE_FELL || (leafWait.isEmpty() && !(TREE_NARROW && treesFelled > 0 && !scaffold.isEmpty()))) return left;
         String old = enter("clear");
         long t0 = ticks;
         try {
@@ -412,10 +417,13 @@ public final class Builder extends Supplies {
                 if (clearWanted(i)) left.add(new int[] {g.xOf(i), g.yOf(i), g.zOf(i), g.cur[i]});
                 if (c.dead()) break;
             }
+            // (TREEFELL=2) the felling's temporary pieces (towers, pillars to high logs) down before the build
+            if (TREE_NARROW && !scaffold.isEmpty() && !c.dead()) { treeCleanPieces += scaffold.size(); cleanup(); }
         } finally { clearTicks += ticks - t0; enter(old); }
         undoRope();
         return left;
     }
+    public long treeCleanPieces;
 
     // ------------------------------------------------------------------ (survival3, owner 12-07 "Let the bot level it")
     /** MCB_LEVEL=<depth>: after clearing the box (the cut) and before building, the bot fills the dips under the
