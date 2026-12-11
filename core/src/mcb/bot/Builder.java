@@ -238,7 +238,11 @@ public final class Builder extends Supplies {
                     // leave its leaves to decay: they are broken only at the end, if still there
                     if (TREE_FELL && (treeLeaf(g.cur[i]) || naturalLog(g.cur[i]))) {
                         if (naturalLog(g.cur[i])) fellTree(i);
-                        else if (leafWait.containsKey(i) || (fellTree(i) && logsNear(i).isEmpty())) { if (clearWanted(i) && treeLeaf(g.cur[i])) { leafWait.putIfAbsent(i, ticks); continue; } }
+                        else {
+                            // a leaf: its tree felled first (if it has one); with no log near now it decays on its own: wait
+                            if (!leafWait.containsKey(i)) fellTree(i);
+                            if (clearWanted(i) && treeLeaf(g.cur[i]) && (leafWait.containsKey(i) || logsNear(i).isEmpty())) { leafWait.putIfAbsent(i, ticks); continue; }
+                        }
                         if (!clearWanted(i)) continue;
                     }
                     int was = g.cur[i];
