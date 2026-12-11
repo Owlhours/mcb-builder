@@ -64,7 +64,14 @@ public final class Sw {
         // survmid's LEFTCLEAR (owner 2026-12-11: "keep vine clearing on, 1 extra death doesn't mean it's the fixes fault"):
         // the box is cleared once more after the late kinds, and a stand where a clear break was refused (fall/footing) is
         // not used again. Survival only (SurvivalRun sets Builder.leftClearHere); MCB_LEFTCLEAR=off turns it off.
-        Map.entry("MCB_LEFTCLEAR", "1"));
+        Map.entry("MCB_LEFTCLEAR", "1"),
+        // idea-fluids, recheck on q0e3 by loops 2026-12-11 (owner rule: BETTER or equal on the fluid builds, no harm in
+        // survival): the bot pours the schematic's water and lava source cells from a bucket, last. fluid37 (depot) bad
+        // cells 13/1 (p 0.002), passes 21 -> 26; survival small43 + mid12 no harm shown. Every env (the depot and client
+        // guards of idea-fluids test it there; survival has no buckets in its supply, so it pours nothing there).
+        // MCB_FLUIDS=off turns it off. The fluid judge (MCB_FLUIDJUDGE, MCB_PASSFULL) stays off: judging fluids is an
+        // owner question of its own.
+        Map.entry("MCB_FLUIDS", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,

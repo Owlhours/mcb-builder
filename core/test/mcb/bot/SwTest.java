@@ -82,6 +82,13 @@ class SwTest {
         assertNull(Sw.resolve("MCB_LEVEL", null, true));
         // reach (2026-12-08): free look on (the owner's answer of 12-07: allowed on 9b9t), pistons only after the end game
         assertEquals("5", Sw.resolve("MCB_FREELOOK", null, false));
+        // loops (owner 12-11): MCB_FLUIDS on by default in every env; its judge switches and experiments stay off
+        assertEquals("1", Sw.resolve("MCB_FLUIDS", null, false, false));
+        assertEquals("1", Sw.resolve("MCB_FLUIDS", null, false, true));
+        assertNull(Sw.resolve("MCB_FLUIDS", "off", false));
+        assertNull(Sw.resolve("MCB_FLUIDS", null, true));
+        for (String off : new String[] {"MCB_FLUIDJUDGE", "MCB_PASSFULL", "MCB_FLUIDS_EARLY", "MCB_FLUIDS_STRICT"})
+            assertNull(Sw.resolve(off, null, false), off + " should be off by default");
     }
 
     @Test void defaultsAreWellFormed() {

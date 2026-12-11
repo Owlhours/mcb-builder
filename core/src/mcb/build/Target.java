@@ -12,7 +12,7 @@ public final class Target {
     public final char[] ids;          // normalised target state per cell (0 = nothing to build)
     public long fluidCells, floatingGravityCells, technicalCells, blocks;
     /** (idea-fluids) MCB_FLUIDS: the bot pours water and lava source cells (and waterlogs blocks) from a bucket, last. */
-    public static final boolean FLUIDS = on("MCB_FLUIDS");
+    public static final boolean FLUIDS = mcb.bot.Sw.env("MCB_FLUIDS") != null;   // (12-11: a baked-in default, see Sw)
     /** (idea-fluids) MCB_FLUIDJUDGE: the judge counts those cells too (a source cell must hold that source, a waterlogged
      *  block must be waterlogged). Off: the judge of GOAL.md (fluids not part of the target, waterlogging dropped). */
     public static final boolean FLUID_JUDGE = on("MCB_FLUIDJUDGE");
