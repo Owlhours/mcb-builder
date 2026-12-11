@@ -441,6 +441,13 @@ public final class Builder extends Supplies {
     static final String[] LEVEL_FILLERS = {"dirt", "coarse_dirt", "rooted_dirt", "cobblestone", "cobbled_deepslate", "stone", "andesite", "diorite",
         "granite", "tuff", "deepslate", "netherrack", "blackstone", "calcite", "mud", "packed_mud", "moss_block"};
     public static long levelCells, levelFilled, levelFails, levelDeep, levelLoose, levelOwn, levelStrands;
+    /** MCB_LEVELGAP (despawn, off by default): a dip cell whose fill attempt fails (the bot stood in its column: selfPlace
+     *  failed, or no click) is tried once more after the rest of its layer, when the bot has moved on; before, it was
+     *  never retried and every cell above it was skipped ("the cell under it could not be filled"), leaving a 1x1 hole
+     *  down to the ground beside filled neighbours - q0e3 d8aebac9 s1: a 2-deep pit with the fill's moss at head level,
+     *  which the bot fell into in the end-game clean-up and could not leave (every route failed: 339 pieces left). */
+    static final boolean LEVEL_GAP = Sw.env("MCB_LEVELGAP") != null;
+    public static long levelRetries, levelRetryFilled;
     boolean levelFillable(int s) { return s == 0 || StateInfo.air[s] || (StateInfo.replaceable[s] && !StateInfo.lava[s]) || (StateInfo.water[s] && !StateInfo.lava[s]); }
 
     public void levelSite() {
@@ -473,7 +480,11 @@ public final class Builder extends Supplies {
             for (int y = g.y0; y < g.oy && done < LEVEL_MAX && !c.dead(); y++) {
                 it.unimi.dsi.fastutil.ints.IntArrayList layer = new it.unimi.dsi.fastutil.ints.IntArrayList();
                 for (int k = 0; k < cells.size(); k++) if (g.yOf(cells.getInt(k)) == y) layer.add(cells.getInt(k));
-                while (!layer.isEmpty() && done < LEVEL_MAX && !c.dead()) {
+                it.unimi.dsi.fastutil.ints.IntArrayList again = new it.unimi.dsi.fastutil.ints.IntArrayList();
+                it.unimi.dsi.fastutil.ints.IntOpenHashSet retried = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+                while ((!layer.isEmpty() || (LEVEL_GAP && !again.isEmpty())) && done < LEVEL_MAX && !c.dead()) {
+                    // LEVELGAP: the layer's failed cells once more, after the rest of it
+                    if (layer.isEmpty()) { layer.addAll(again); again.clear(); }
                     int best = -1; double bd = Double.MAX_VALUE;
                     for (int k = 0; k < layer.size(); k++) {
                         int i = layer.getInt(k);
@@ -499,8 +510,9 @@ public final class Builder extends Supplies {
                     if (state < 0 && looseOk && count(scaffoldItem) > LEVEL_CARRY) { state = scaffoldState; loose = true; }
                     if (state < 0) { if (Trace.sink != null) Trace.sink.event(ticks, "level_end", x, y, z, "no filler"); return; }
                     int r = attempt(x, y, z, state, spec(state), false);
-                    if (r == PLACED) { done++; levelFilled++; if (loose) levelLoose++; else levelOwn++; }
-                    else levelFails++;
+                    boolean retry = retried.contains(i);
+                    if (r == PLACED) { done++; levelFilled++; if (loose) levelLoose++; else levelOwn++; if (retry) levelRetryFilled++; }
+                    else { levelFails++; if (LEVEL_GAP && !retry) { retried.add(i); again.add(i); levelRetries++; } }
                 }
             }
         } finally {
