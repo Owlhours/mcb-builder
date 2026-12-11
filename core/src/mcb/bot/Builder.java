@@ -2170,12 +2170,21 @@ public final class Builder extends Supplies {
         return clearTo(e, e.x + v[0] * t, e.y + v[1] * t, e.z + v[2] * t);
     }
 
+    /** (survmid) MCB_FIGHTSTALE: the no-attack time of back-to-back fights against the same mob adds up, so the give-up
+     *  (idle > 60 ticks -> the mob is ignored for a while) is reached. Without it a fight that ends after a few ticks
+     *  (the target drops out of sight) restarts with idle 0 and a mob out of reach (005a5c50 s1: a creeper 4 blocks above
+     *  the bot, 1,563 fights of ~10 ticks from t44,300) holds the bot in fights until it starves. */
+    static final boolean FIGHT_STALE = Sw.env("MCB_FIGHTSTALE") != null;
+    int staleMob = -1, staleIdle; long staleEnd = -100000; public long staleGiveUps;
     void fight() {
         inFight = true;
         c.trackCrosshair(true);
         fights++;
         long t0 = ticks;
         int idle = 0;
+        long attacks0 = attacksMade;
+        int lastTarget = -1;
+        boolean carry = FIGHT_STALE && staleMob >= 0 && ticks - staleEnd < 200;
         boolean sneakWas = c.sneaking();
         if (Trace.sink != null) Trace.sink.event(ticks, "fight", cx(), cy(), cz(), "health " + c.health());
         try {
@@ -2194,6 +2203,9 @@ public final class Builder extends Supplies {
                     if (d < bd) { bd = d; best = k; }
                 }
                 if (best < 0) break;
+                // (MCB_FIGHTSTALE) back to the same mob soon after a fight with no hit: its no-attack time goes on
+                if (carry && lastTarget < 0) { if ((int) hs[best] == staleMob) idle = staleIdle; }
+                lastTarget = (int) hs[best];
                 if ((int) hs[best] != aimId) {   // a new target: a new point to aim at, somewhere on its upper body
                     aimId = (int) hs[best];
                     aimDx = (fightRng.nextDouble() - 0.5) * 0.3; aimDz = (fightRng.nextDouble() - 0.5) * 0.3;
@@ -2222,11 +2234,17 @@ public final class Builder extends Supplies {
                     long[] v = fightIgnore.computeIfAbsent((int) hs[best], q -> new long[] {0, FIGHT_IGNORE / 2});
                     v[1] = Math.min(v[1] * 2, 48000); v[0] = ticks + v[1];
                     fightGiveUps++;
+                    if (carry && (int) hs[best] == staleMob) staleGiveUps++;
+                    staleMob = -2;   // (given up: the finally block clears the carry)
                     break;
                 }
                 tick();
             }
         } finally {
+            if (FIGHT_STALE) {   // a fight with no attack against one mob: its idle time is carried to the next fight
+                if (attacksMade == attacks0 && lastTarget >= 0 && staleMob != -2) { staleIdle = idle; staleMob = lastTarget; staleEnd = ticks; }
+                else { staleMob = -1; staleIdle = 0; }
+            }
             c.releaseKeys();
             c.trackCrosshair(false);
             aimId = -1; attackWait = -1;
