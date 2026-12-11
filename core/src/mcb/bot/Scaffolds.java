@@ -321,11 +321,55 @@ abstract class Scaffolds extends Stances {
     static final boolean UNTRAP = Sw.env("MCB_UNTRAP") != null;
     static final int UNTRAP_MAX = Sw.envInt("MCB_UNTRAP_MAX", 3);
     public long untrapTries, untrapPits, untrapBroken, untrapSteps;
+    /** (variance 12-11) MCB_EGESCAPE (with MCB_UNTRAP): the untrap's water step. With MCB_FLUIDS a cell with the feet in
+     *  water is no stand (Grid.stand16, NO_WADE), so a bot left in shallow water at the end game (q0e3/next3 e04823a5:
+     *  in a pond two below the floor, outside the box, dry land one step up) has no start for any route, and the pit
+     *  escape cannot pillar there ("pillar did not lift (feet cell water)"). First: FLOOD_SEAL's unstrand (seal the water
+     *  round it with loose blocks, the feet cell drains), then the pit escape / step-down / own blocks as before. */
+    static final boolean EG_ESCAPE = Sw.env("MCB_EGESCAPE") != null;
+    public long egEscapeWater, egEscapeWaterOk;
+    /** Builder: FLOOD_SEAL's unstrand (Supplies/Builder hold it); here a no-op. */
+    boolean untrapUnstrand() { return false; }
+    /** MCB_EGESCAPE: out of water onto a dry stand within 2 cells (feet level or one up), the nearest first: face it,
+     *  hold forward + jump (swimming climbs a one-block bank), at most 80 ticks per target. True once the bot stands
+     *  on a cell that is a stand (Grid.stand16 >= 0) with dry feet. */
+    boolean wadeOut() {
+        int x0 = cx(), y0 = cy(), z0 = cz();
+        java.util.ArrayList<int[]> tg = new java.util.ArrayList<>();
+        for (int dy = 0; dy <= 1; dy++) for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
+            if (dx == 0 && dz == 0) continue;
+            int x = x0 + dx, y = y0 + dy, z = z0 + dz;
+            if (!g.in(x, y, z) || !g.in(x, y + 1, z) || StateInfo.water[g.get(x, y, z)] || g.stand16(x, y, z) < 0) continue;
+            tg.add(new int[] {x, y, z, dx * dx + dz * dz + dy});
+        }
+        tg.sort((a, b) -> a[3] - b[3]);
+        try {
+            for (int k = 0; k < tg.size() && k < 4 && !c.dead(); k++) {
+                int[] t = tg.get(k);
+                for (int i = 0; i < 80 && !c.dead(); i++) {
+                    if (c.onGround() && !StateInfo.water[g.get(cx(), cy(), cz())] && g.stand16(cx(), cy(), cz()) >= 0) { c.releaseKeys(); settle(); if (verbose) log("EGESCAPE waded out to " + rel(cx(), cy(), cz())); return true; }
+                    double dx = t[0] + 0.5 - c.x(), dz = t[2] + 0.5 - c.z();
+                    c.look(yawTo(dx, dz), 0f);
+                    c.keys(true, false, false, false, true, false, false);
+                    tick();
+                }
+                c.releaseKeys();
+            }
+        } finally { c.releaseKeys(); }
+        return false;
+    }
     boolean untrap(int goal) {
         untrapTries++;
         int x0 = cx(), y0 = cy(), z0 = cz();
         boolean moved = false;
-        if (cy() < g.oy && pitEscapeAny(g.xOf(goal), g.yOf(goal), g.zOf(goal))) { untrapPits++; moved = true; }
+        if (EG_ESCAPE && StateInfo.water[g.get(cx(), cy(), cz())]) {
+            egEscapeWater++;
+            boolean dry = untrapUnstrand() || wadeOut();
+            if (dry) { egEscapeWaterOk++; moved = true; }
+            if (Trace.sink != null) Trace.sink.event(ticks, "egescape", cx(), cy(), cz(), "in water at " + rel(cx(), cy(), cz()) + (dry ? ": drained" : ": still in water"));
+            if (verbose) log("EGESCAPE water at " + rel(x0, y0, z0) + (dry ? " drained" : " still wet"));
+        }
+        if (!moved && cy() < g.oy && pitEscapeAny(g.xOf(goal), g.yOf(goal), g.zOf(goal))) { untrapPits++; moved = true; }
         // (a pillar from below the grid's bottom can leave out-of-grid indices in the record: q0e3 5716d071 s1 crashed in
         // the clean-up loop on g.cur[-339]; such pieces cannot be taken down by the clean-up anyway)
         scaffold.removeIf((int i) -> i < 0 || i >= g.cur.length);

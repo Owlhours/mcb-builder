@@ -50,6 +50,7 @@ The 19 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only o
 | `MCB_STRANDHOLD_ROUNDS` | 3 | See `MCB_STRANDHOLD`: rounds per hold. |
 | `MCB_UNTRAP` | off | (despawn; tested by variance 12-11) End-game clean-up: before every piece left is given up because no route works from where the bot stands, get it out first (below the floor: the pit escape `Moves.pitEscapeAny`; then its own temporary blocks next to its feet/head cell are broken; step-down from natural leaves outside the footprint) and try the clean-up once more. Trace event `untrap`. |
 | `MCB_UNTRAP_MAX` | 3 | See `MCB_UNTRAP`: untrap attempts per run. |
+| `MCB_EGESCAPE` | off | (variance 12-11; needs `MCB_UNTRAP`) The untrap's water step: with the feet in water (no stand under MCB_FLUIDS, so no route starts there and the pit escape cannot pillar), FLOOD_SEAL's unstrand first (seal the water round the bot, the feet cell drains), then the untrap as before. Trace event `egescape`. |
 | `MCB_STRANDHOLD_WAIT` | 600 | See `MCB_STRANDHOLD`: ticks waited in a round (the first round does not wait below the floor). |
 | `MCB_STRANDHOLD_MAX` | 12 | See `MCB_STRANDHOLD`: most holds in one run. |
 | `MCB_CREEPER` | 7 (survival, client env and client mod; owner Q1 + Q5 12-11, recovery bundle; was off) | (survmid) With MCB_FIGHT: a creeper within this many blocks (e.g. 7) starts the fight, not only one within 4, so the sword is in hand, its meter full and the view on the creeper when it walks into reach (at 4 a blast usually came before the second hit). |

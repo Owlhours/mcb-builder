@@ -141,6 +141,7 @@ public final class Builder extends Supplies {
         if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold_end", cx() - g.ox, cy() - g.oy, cz() - g.oz, stranded ? "still stranded" : "back: carried temp " + count(scaffoldItem) + "/" + count(towerItem));
         return !stranded;
     }
+    @Override boolean untrapUnstrand() { lastUnstrand = ticks; return unstrand(); }
     @Override boolean unstrand() {
         int x = cx(), y = cy(), z = cz();
         if (!StateInfo.water[g.get(x, y, z)] || count(scaffoldItem) == 0) return false;
