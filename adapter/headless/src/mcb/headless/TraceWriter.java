@@ -209,7 +209,17 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
      *  clock (Builder.ticks, SurvivalRun's st.ticks) also counts the ticks offline (Env.logoff); a tick from it is mapped
      *  back by the offline ticks so far. The row keeps logoff_ticks. Without a log-off this is the identity. */
     private long offline0 = -1;
-    long tt(long runTick) { if (offline0 < 0) offline0 = env.logoffTicks; return runTick - (env.logoffTicks - offline0); }
+    long tt(long runTick) {
+        if (extraClientTicks > 0) return t + 1;   // (timer) see tickEnd: the planner's clock counts client ticks; stamped "now" on the server-tick clock
+        if (offline0 < 0) offline0 = env.logoffTicks;
+        return runTick - (env.logoffTicks - offline0);
+    }
+    /** (survmid 12-11, trace gap with MCB_TIMER) client ticks that had no server tick (a timer client sends several ticks
+     *  per server tick). The trace clock counts SERVER ticks online (game time, as the rows' ticks): such a tick does not
+     *  advance it, and once one happened every planner/harness stamp is taken as "now" (the sinks always report the
+     *  current moment, but the planner counts client ticks and the harness server ticks). 0 = no timer effect: the clock
+     *  and the stamps are exactly as before. */
+    long extraClientTicks;
     public TraceWriter(Env env, BotClient client, Site site, Target target, Grid grid) {
         long n0 = System.nanoTime();
         this.env = env; this.level = env.level; this.client = client; this.site = site; this.target = target;
@@ -629,7 +639,8 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
 
     @Override public void tickEnd() {
         long n0 = System.nanoTime();
-        t++;
+        if (client != null && !client.serverTickRan()) extraClientTicks++;   // (timer) see extraClientTicks: no server tick, the clock stays
+        else t++;
         player(t, false);
         vitals(t, false);
         var inv = client.player.getInventory();
@@ -805,7 +816,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     /** (survival env) The planner is through; ticks = the run's clock over every segment (deaths, resets). */
     public void botDoneTicks(long ticks, Builder b) {
         botDone(b, null);
-        ticks = tt(ticks);
+        ticks = extraClientTicks > 0 ? t : tt(ticks);   // (timer) the run's end on the trace clock
         botTicks = ticks;
         outcome.put("tick_check", t == ticks ? "ok" : "trace " + t + " vs run " + ticks);
     }
@@ -940,7 +951,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         jm.put("first_bad", judge.firstBad);
         h.put("judge", jm);
         Map<String, Object> fm = new java.util.LinkedHashMap<>();
-        fm.put("bot_ticks", botTicks); fm.put("end_tick", endTick); fm.put("world_sha1", worldSha1); fm.put("reconciled", reconciled);
+        fm.put("bot_ticks", botTicks); fm.put("end_tick", endTick); fm.put("extra_client_ticks", extraClientTicks); fm.put("world_sha1", worldSha1); fm.put("reconciled", reconciled);
         fm.put("outside_changes", outsideChanges); fm.put("unloaded_chunks_at_start", unloadedAtStart); fm.put("attempt_samples_dropped", samplesDropped); fm.put("path_cells_dropped", pathCellsDropped);
         { Map<String, Object> im = new java.util.LinkedHashMap<>(); for (int k = 0; k < ITEM_EV.length; k++) if (k != I_MOVE) im.put(ITEM_EV[k], itemCounts[k]); im.put("lying_at_end", tracked.size()); fm.put("items", im); }
         h.put("final", fm);
