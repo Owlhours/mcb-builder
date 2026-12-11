@@ -639,7 +639,8 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
 
     @Override public void tickEnd() {
         long n0 = System.nanoTime();
-        if (client != null && !client.serverTickRan()) extraClientTicks++;   // (timer) see extraClientTicks: no server tick, the clock stays
+        boolean advanced = client == null || client.serverTickRan();
+        if (!advanced) extraClientTicks++;   // (timer) see extraClientTicks: no server tick, the clock stays
         else t++;
         player(t, false);
         vitals(t, false);
@@ -647,8 +648,10 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         int slot = inv.getSelectedSlot(), held = Item.getId(client.player.getMainHandItem().getItem());
         Map<Integer, Integer> now = inventory();
         items(t, now);
-        // (the action rows of this tick are labelled t + 1 by action(): step back one for this tick's own rows)
-        t--;
+        // (the action rows of this tick are labelled t + 1 by action(): step back one for this tick's own rows - only when
+        // the clock advanced: on a timer client's extra tick t did not move, and this tick's rows belong to t + 1 like the
+        // actions sent during it; stepping back made the actions stream go back one tick: slot/swing at t + 1, then held/jump at t)
+        if (advanced) t--;
         {   // jumps and landings (sounds): the game's own fall distance, the block landed on
             var p = client.player;
             boolean og = p.onGround();
@@ -665,7 +668,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         if (!now.equals(prevInv)) { diffSupplies(t + 1, prevInv, now, 0, !screenOpen && !client.screenOpen()); prevInv = now; }
         boxes(t + 1);
         if (depotDirty) { depotDirty = false; Map<Integer, Integer> d = depot(); if (!d.equals(prevDepot)) { diffSupplies(t + 1, prevDepot, d, 1, false); prevDepot = d; } }
-        t++;
+        if (advanced) t++;
         nanos += System.nanoTime() - n0;
     }
 
@@ -816,9 +819,12 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     /** (survival env) The planner is through; ticks = the run's clock over every segment (deaths, resets). */
     public void botDoneTicks(long ticks, Builder b) {
         botDone(b, null);
-        ticks = extraClientTicks > 0 ? t : tt(ticks);   // (timer) the run's end on the trace clock
-        botTicks = ticks;
-        outcome.put("tick_check", t == ticks ? "ok" : "trace " + t + " vs run " + ticks);
+        // the run's clock on the trace clock: the run's ticks minus the ticks offline since the writer started. That is server
+        // ticks online, which t counts also with a timer client (whose extra client ticks advance neither); tick_check compares
+        // those two independent counts (before: with a timer, t was compared with itself)
+        long expect = ticks - (env.logoffTicks - offline0);
+        botTicks = extraClientTicks > 0 ? t : tt(ticks);
+        outcome.put("tick_check", t == expect ? "ok" : "trace " + t + " vs run " + expect + (extraClientTicks > 0 ? " (server ticks online; " + extraClientTicks + " extra client ticks)" : ""));
     }
 
     /** The planner is through (b.run() returned). */
