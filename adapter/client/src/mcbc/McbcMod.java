@@ -48,6 +48,7 @@ public final class McbcMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        mcb.bot.Sw.clientWorld();   // (owner Q5 12-11) the recovery switches' defaults apply in the client mod too
         mcb.mc.BlockFacts.install();   // (the planner's block tables come from this game, filled at the first build)
         Path gameDir = FabricLoader.getInstance().getGameDir();
         Config.load(FabricLoader.getInstance().getConfigDir());

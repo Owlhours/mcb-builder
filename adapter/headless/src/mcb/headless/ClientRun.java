@@ -96,6 +96,7 @@ public final class ClientRun {
     static final class Container { BlockPos pos, other; int ax, ay, az; double px, py, pz; boolean reachable; }
 
     public static Outcome run(Env env, Schem schem) {
+        mcb.bot.Sw.clientWorld();   // (owner Q5 12-11) the recovery switches' defaults apply in the client env too
         StateInfo.init();
         Outcome out = new Outcome();
         Target target = new Target(schem);

@@ -97,6 +97,17 @@ public final class Sw {
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
         "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER");
+    /** (owner Q5 12-11) The recovery switches also take their survival-only defaults in a client world (the client env
+     *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
+    static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(
+        "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER");
+    private static volatile boolean client;
+    /** (owner Q5) This process runs a client world (ClientRun, the client mod): the CLIENT_TOO switches take their
+     *  defaults from here on. Fails if one of them was already read (its reader would keep the off value). */
+    public static void clientWorld() {
+        for (String n : CLIENT_TOO) if (readOutside.contains(n)) throw new IllegalStateException("client-world switch defaults read before the client world: " + n);
+        client = true;
+    }
     private static volatile boolean survival;
     /** Survival-only defaults asked for before {@link #survivalWorld()}: their readers would have the wrong value. */
     private static final java.util.Set<String> readOutside = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -115,8 +126,9 @@ public final class Sw {
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
         String set = System.getenv(name);
-        if (set == null && !STOCK && !survival && SURVIVAL_ONLY.contains(name)) readOutside.add(name);
-        return resolve(name, set, STOCK, survival);
+        boolean world = survival || (client && CLIENT_TOO.contains(name));
+        if (set == null && !STOCK && !world && SURVIVAL_ONLY.contains(name)) readOutside.add(name);
+        return resolve(name, set, STOCK, world);
     }
 
     /** {@link #env}'s rule, without the process environment: `set` = the variable's value (null = not set), `stock` =
