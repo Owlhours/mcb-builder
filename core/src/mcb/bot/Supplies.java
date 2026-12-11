@@ -1344,7 +1344,32 @@ abstract class Supplies extends Scaffolds {
      *  came out (5022b206: sand out of stock after 770 of 3,002). Falls back to the fixed point if no aim is found. */
     static final boolean CHEST_AIM = Sw.env("MCB_CHESTAIM") != null;
     public static long chestAims, chestAimFallbacks;
-    void aimContainer(Site.Stock first) {
+    /** (survmid, owner 12-10: "don't cast a ray for the chests ... just send a packet to open the chest") MCB_CHESTDIRECT:
+     *  the use-click on a container is made on the intended container's own block position, as a forced hit (ANYFACE's
+     *  mechanism): the face toward the player's eye and a point on that face. No look ray, no visibility check, no turn
+     *  (the view stays where it is; 9b9t allows a click without looking at the block, owner 12-07). The server's reach is
+     *  the only rule. Stands were already chosen by reach alone (no sight), so they are unchanged. Wins over CHESTAIM. */
+    static final boolean CHEST_DIRECT = Sw.env("MCB_CHESTDIRECT") != null;
+    public static long chestDirects;
+    /** The direct hit on block (x,y,z) seen from eye (ex,ey,ez): the face whose normal points most toward the eye
+     *  (3D data value: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east) and the eye's nearest point on that face. */
+    public static mcb.game.Hit directHit(int x, int y, int z, double ex, double ey, double ez) {
+        double dx = ex - (x + 0.5), dy = ey - (y + 0.5), dz = ez - (z + 0.5);
+        double ax = Math.abs(dx), ay = Math.abs(dy), az = Math.abs(dz);
+        double px = Math.max(x + 0.05, Math.min(x + 0.95, ex)), py = Math.max(y + 0.05, Math.min(y + 0.95, ey)), pz = Math.max(z + 0.05, Math.min(z + 0.95, ez));
+        int face;
+        if (ay >= ax && ay >= az) { face = dy < 0 ? 0 : 1; py = dy < 0 ? y : y + 1; }
+        else if (az >= ax) { face = dz < 0 ? 2 : 3; pz = dz < 0 ? z : z + 1; }
+        else { face = dx < 0 ? 4 : 5; px = dx < 0 ? x : x + 1; }
+        return new mcb.game.Hit(px, py, pz, face, x, y, z, false);
+    }
+    public void aimContainer(Site.Stock first) {
+        if (CHEST_DIRECT && g.get(first.chestX, first.chestY, first.chestZ) != 0) {
+            var e = c.eye();
+            c.forceHit(directHit(first.chestX, first.chestY, first.chestZ, e.x, e.y, e.z));
+            chestDirects++;
+            return;
+        }
         if (CHEST_AIM && g.get(first.chestX, first.chestY, first.chestZ) != 0 && aimAtBlock(first.chestX, first.chestY, first.chestZ)) { chestAims++; return; }
         if (CHEST_AIM) chestAimFallbacks++;
         lookAt(lookX(first), lookY(first), lookZ(first));
