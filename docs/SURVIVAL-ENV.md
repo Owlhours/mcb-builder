@@ -24,3 +24,5 @@ A run reaching 0 would show the stock is not effectively unlimited for that buil
 env 2.
 
 `hut_loose` records the loose-block stock. `MCB_SURV_ENV=1` gives version 1 (for re-taking old baselines).
+
+- 12-11 (owner R069): `MCB_HARNESS_FALLS=1` (fall damage per client tick) joins the survival env with the next3 null; the `surv_env` marker then ends in `+falls` (e.g. `3+logoff+falls`), and abcheck refuses to pair it with rows without it.

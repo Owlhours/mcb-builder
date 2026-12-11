@@ -80,7 +80,10 @@ public final class SurvivalRun {
     static boolean logoff() { return "night".equals(mcb.bot.Sw.env("MCB_LOGOFF")); }
     /** The row's surv_env value: the env version, "+logoff" when the nights are log-offs (owner 12-10: those rows never
      *  pair with older ones; abcheck refuses mixed surv_env values). */
-    static String survEnvTag() { return ENV + (logoff() ? "+logoff" : ""); }
+    /** (owner R069 12-11) MCB_HARNESS_FALLS (BotPlayer: on whenever the variable is set) is part of the env: rows and traces
+     *  say "+falls", so a falls-on null never pairs with falls-off rows (abcheck refuses mixed surv_env values). */
+    static final boolean FALLS = System.getenv("MCB_HARNESS_FALLS") != null;
+    static String survEnvTag() { return ENV + (logoff() ? "+logoff" : "") + (FALLS ? "+falls" : ""); }
     /** Env 2's scaffolding stock: two double chests (6,912). The most a capped run ever had standing at once was 788
      *  temporary pieces and the most it never got back 140 (645 survival rows, 12-10), so no run comes near it; the
      *  rows' scaf_min_avail says how close each run came. A fixed stock, not a restock: a refill the bot does not see
