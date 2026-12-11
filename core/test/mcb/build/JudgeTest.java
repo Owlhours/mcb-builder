@@ -79,6 +79,25 @@ class JudgeTest {
         } finally { StateInfo.killsGrass = kg; }
     }
 
+    /** (owner 2026-12-11 Q9) the reverse: a dirt target holding grass counts right with AIR directly above in the world
+     *  (inside the box: the world cell one up; on the top layer: the given layer above); with a solid block above it stays
+     *  wrong; on the top layer with no layer given, as before. */
+    @Test void dirtTargetHoldingGrassUnderAirIsRight() {
+        // two layers: y0 = dirt targets, y1 = target air; world: grass at y0, at y1 air over cell 0 and stone over cell 1
+        Target t = new Target(new Schem(2, 2, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT, 0, 0}));
+        char[] w = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS, 0, (char) SimplePalette.STONE};
+        Judge.Result r = Judge.judge(t, w);
+        assertEquals(1, r.dirtGrass);        // cell 0: air above -> right
+        assertEquals(1, r.wrong);            // cell 1: stone above -> wrong as before
+        // top layer: the layer above the box decides
+        Target t1 = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT}));
+        char[] w1 = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS};
+        r = Judge.judge(t1, w1, null, new char[] {0, (char) SimplePalette.STONE});
+        assertEquals(1, r.dirtGrass);
+        assertEquals(1, r.wrong);
+        assertEquals(2, Judge.judge(t1, w1).wrong);   // no layer given: as before
+    }
+
     @Test void decorationIsExempt() {
         Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.TORCH}));
         Judge.Result r = Judge.judge(t, new char[] {(char) SimplePalette.PLANKS, 0});

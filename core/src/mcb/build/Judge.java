@@ -15,6 +15,8 @@ public final class Judge {
         public long targetCells, wrong, missing, leftover, exemptCells;
         /** (owner 2026-12-06) grass cells under a block that kills grass, standing as dirt (counted right). */
         public long grassDirt;
+        /** (owner 2026-12-11 Q9) dirt cells the grass spread onto (air above in the world), counted right. */
+        public long dirtGrass;
         public long strictMismatch;            // judged cells whose exact state (ignoring waterlogging) differs
         public long fluidBad;                  // (MCB_FLUIDJUDGE) source cells without their source, waterlogged blocks dry
         public double worstRatio;              // worst bad/target over sections
@@ -91,6 +93,18 @@ public final class Judge {
         }
         return StateInfo.killsGrass[t.ids[i + t.sx * t.sz]];
     }
+    /** (owner 2026-12-11 Q9, "yes, symmetric") Target cell i (layer y) is dirt and the world has a grass block there with AIR
+     *  directly above it in the world (vanilla grass spreads onto lit dirt): counted right. Above = the world cell one up
+     *  in the box, or on the top layer the layer above the box when the caller gave it (else no). */
+    public static boolean dirtAsGrass(Target t, char[] world, int i, int y, int a, int w) {
+        if (GRASS < 0) { GRASS = StateInfo.block[StateInfo.defaultState("grass_block")]; DIRT = StateInfo.block[StateInfo.defaultState("dirt")]; }
+        if (StateInfo.block[a] != DIRT || StateInfo.block[w] != GRASS) return false;
+        int c;
+        if (y + 1 < t.sy) c = world[i + t.sx * t.sz];
+        else { char[] above = ABOVE.get(); if (above == null) return false; c = above[i % (t.sx * t.sz)]; }
+        return c == 0 || StateInfo.air[c];
+    }
+
     /** (owner 2026-12-11) The world's layer just above the box (sx*sz, x fastest), for {@link #grassAsDirt} on the top layer. */
     static final ThreadLocal<char[]> ABOVE = new ThreadLocal<>();
     static int GRASS = -1, DIRT = -1;
@@ -302,7 +316,7 @@ public final class Judge {
                     else if (!StateInfo.gameMaster(a)) {
                         // ("3 % of all blocks in a section": exempt decoration cannot be bad, but it is among the blocks)
                         tgtW++;
-                        if (!StateInfo.decorativeWide(a) && (w == 0 || !(rightCell(a, w) || grassAsDirt(t, i, y, a, w)))) badW++;
+                        if (!StateInfo.decorativeWide(a) && (w == 0 || !(rightCell(a, w) || grassAsDirt(t, i, y, a, w) || dirtAsGrass(t, world, i, y, a, w)))) badW++;
                     }
                     // (exempt: decoration, and - from 2026-11-14, the owner's decision - the blocks only an operator in
                     // creative mode can place: command blocks, structure block, jigsaw, test blocks. Their cells are
@@ -327,6 +341,8 @@ public final class Judge {
                     // (the owner's decision of 2026-12-06, "accept dirt": a grass block whose block above in the target
                     // keeps it from staying alive - it turns to dirt on a random tick - is satisfied by dirt as by grass)
                     if (w != 0 && grassAsDirt(t, i, y, a, w)) { if (StateInfo.block[w] != StateInfo.block[a]) r.grassDirt++; continue; }
+                    // (owner 2026-12-11 Q9, symmetric) a dirt cell the grass has spread onto (air above) is right as well
+                    if (w != 0 && dirtAsGrass(t, world, i, y, a, w)) { r.dirtGrass++; continue; }
                     if (w == 0) { bad++; r.missing++; note(r, "missing " + StateInfo.name(a), x, y, z); }
                     else if (!rightCell(a, w)) { bad++; r.wrong++; note(r, "wrong " + StateInfo.name(a) + " <- " + StateInfo.name(w), x, y, z); }
                     else if (fj != null && fj[i] != 0 && StateInfo.dewater[w] == w) { bad++; r.wrong++; r.fluidBad++; note(r, "dry " + StateInfo.name(fj[i]), x, y, z); }
