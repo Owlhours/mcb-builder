@@ -233,6 +233,7 @@ abstract class BuildState extends Body {
         if (treeAllow != null && g.in(x, y, z) && treeAllow.contains(g.idx(x, y, z))) return true;   // (survmid: TREEFELL, the felled tree's logs)
         if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && (naturalGround(g.get(x, y, z)) || StateInfo.walkThrough[g.get(x, y, z)] && !StateInfo.water[g.get(x, y, z)] && !StateInfo.hazard[g.get(x, y, z)])) return true;   // (a plant in the feet cell too)   // (survmid: PITESCAPE)
         if (untrapAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == untrapAllow) return true;   // (despawn: UNTRAP step-down, one natural leaf/plant cell)
+        if (levelAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == levelAllow) return true;   // (despawn: LEVELGAP, a plant in a dip cell)
         // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)
         if (Nav.SNOW_DIG && StateInfo.powder[g.get(x, y, z)]) return true;
         return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z));
@@ -255,6 +256,8 @@ abstract class BuildState extends Body {
             || n.equals("terracotta") || n.endsWith("_terracotta") && !n.contains("glazed") || n.equals("moss_block") || n.equals("snow_block") || n.equals("snow")
             || n.endsWith("_leaves") || n.endsWith("_ore") || n.equals("leaf_litter") || n.equals("moss_carpet") || n.equals("dripstone_block") || n.equals("pointed_dripstone");
     }
+    /** (despawn: MCB_LEVELGAP) the one dip cell under the floor whose plant may be broken now (it is to be filled). */
+    int levelAllow = -1;
 
     int col(int x, int z) { return (z - g.z0) * g.nx + (x - g.x0); }
 

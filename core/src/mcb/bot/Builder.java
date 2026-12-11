@@ -445,9 +445,11 @@ public final class Builder extends Supplies {
      *  failed, or no click) is tried once more after the rest of its layer, when the bot has moved on; before, it was
      *  never retried and every cell above it was skipped ("the cell under it could not be filled"), leaving a 1x1 hole
      *  down to the ground beside filled neighbours - q0e3 d8aebac9 s1: a 2-deep pit with the fill's moss at head level,
-     *  which the bot fell into in the end-game clean-up and could not leave (every route failed: 339 pieces left). */
+     *  which the bot fell into in the end-game clean-up and could not leave (every route failed: 339 pieces left).
+     *  Also: a dip cell holding a plant (levelFillable counts it, but no block goes into a flower's cell) is cleared first
+     *  (a one-cell break allowance, BuildState.levelAllow) - that, not the bot's position, was d8aebac9's gap. */
     static final boolean LEVEL_GAP = Sw.env("MCB_LEVELGAP") != null;
-    public static long levelRetries, levelRetryFilled;
+    public static long levelRetries, levelRetryFilled, levelPlants;
     boolean levelFillable(int s) { return s == 0 || StateInfo.air[s] || (StateInfo.replaceable[s] && !StateInfo.lava[s]) || (StateInfo.water[s] && !StateInfo.lava[s]); }
 
     public void levelSite() {
@@ -509,6 +511,13 @@ public final class Builder extends Supplies {
                     if (state < 0 && looseOk && count(scaffoldItem) <= LEVEL_CARRY && trips < 3 && !stranded) { trips++; restock(g.oy); }
                     if (state < 0 && looseOk && count(scaffoldItem) > LEVEL_CARRY) { state = scaffoldState; loose = true; }
                     if (state < 0) { if (Trace.sink != null) Trace.sink.event(ticks, "level_end", x, y, z, "no filler"); return; }
+                    // LEVELGAP: a plant (flower, grass ...) in the dip cell takes no block: break it first (d8aebac9 s1: an
+                    // azure_bluet at the bottom of a dip column left the whole column open, a 2-deep 1x1 pit)
+                    int here = g.get(x, y, z);
+                    if (LEVEL_GAP && here != 0 && !StateInfo.air[here] && !StateInfo.water[here]) {
+                        levelAllow = i;
+                        try { if (clearCell(i)) levelPlants++; } finally { levelAllow = -1; }
+                    }
                     int r = attempt(x, y, z, state, spec(state), false);
                     boolean retry = retried.contains(i);
                     if (r == PLACED) { done++; levelFilled++; if (loose) levelLoose++; else levelOwn++; if (retry) levelRetryFilled++; }
