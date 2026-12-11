@@ -312,6 +312,37 @@ abstract class Scaffolds extends Stances {
         return false;
     }
 
+    /** MCB_UNTRAP (despawn, off by default): the end-game clean-up gave every piece up because no route works from where
+     *  the bot stands (q0e3 diagnostics: d8aebac9 in a 1x1 pit two below the floor with its own loose blocks at head
+     *  level, 98b3ec71 on tree-top leaves outside the box, 5716d071 ten below the floor; chests full, not 'stranded',
+     *  99 % of the time left). Before giving up, at most UNTRAP_MAX times a run: below the floor, survmid's pit escape
+     *  (Moves.pitEscapeAny: break over the head, pillar up); then its own temporary blocks next to its feet and head cell
+     *  are broken (pitEscape goes straight up only), and the clean-up tries the given-up pieces once more. */
+    static final boolean UNTRAP = Sw.env("MCB_UNTRAP") != null;
+    static final int UNTRAP_MAX = Sw.envInt("MCB_UNTRAP_MAX", 3);
+    public long untrapTries, untrapPits, untrapBroken;
+    boolean untrap(int goal) {
+        untrapTries++;
+        int x0 = cx(), y0 = cy(), z0 = cz();
+        boolean moved = false;
+        if (cy() < g.oy && pitEscapeAny(g.xOf(goal), g.yOf(goal), g.zOf(goal))) { untrapPits++; moved = true; }
+        // own temporary blocks beside the feet and head cells (4 sides), the head-level ones first
+        int broken = 0;
+        for (int dy = 1; dy >= 0; dy--) for (int d = 0; d < 4; d++) {
+            int x = cx() + DXH[d], y = cy() + dy, z = cz() + DZH[d];
+            if (!g.in(x, y, z)) continue;
+            int i = g.idx(x, y, z);
+            if (!scaffold.contains(i) || g.tgt[i] != 0 && matches(g.cur[i], g.tgt[i])) continue;
+            var e = c.eye();
+            if (findBreak(x, y, z, e.x, e.y, e.z, click) && breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(40, breakTicks(g.get(x, y, z)) * 2))) broken++;
+        }
+        untrapBroken += broken;
+        if (!c.onGround()) settle();
+        if (Trace.sink != null) Trace.sink.event(ticks, "untrap", cx(), cy(), cz(), "from " + rel(x0, y0, z0) + (moved ? ", pit escape" : "") + ", " + broken + " own blocks broken");
+        if (verbose) log("UNTRAP from " + rel(x0, y0, z0) + " to " + rel(cx(), cy(), cz()) + (moved ? " (pit escape)" : "") + ", broke " + broken);
+        return moved || broken > 0 || cx() != x0 || cy() != y0 || cz() != z0;
+    }
+
     boolean removeScaffold(int i) {
         String old = enter("unscaffold");
         boolean ok;
@@ -638,6 +669,8 @@ abstract class Scaffolds extends Stances {
             if (best < 0) {
                 // everything else has had its turn: what could not be done before may be possible now that the rest is gone
                 if (progress && !hopeless.isEmpty()) { hopeless.clear(); progress = false; continue; }
+                // UNTRAP (despawn): every piece left failed from where the bot stands: get it out first, then once more
+                if (UNTRAP && !hopeless.isEmpty() && untrapTries < UNTRAP_MAX && untrap(hopeless.iterator().nextInt())) { hopeless.clear(); progress = false; continue; }
                 if (verbose) log("cleanup: nothing more to try with " + scaffold.size() + " left, " + hopeless.size() + " given up (force=" + forceMine + ")");
                 break;
             }
