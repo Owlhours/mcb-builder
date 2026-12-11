@@ -326,6 +326,9 @@ abstract class Scaffolds extends Stances {
         int x0 = cx(), y0 = cy(), z0 = cz();
         boolean moved = false;
         if (cy() < g.oy && pitEscapeAny(g.xOf(goal), g.yOf(goal), g.zOf(goal))) { untrapPits++; moved = true; }
+        // (a pillar from below the grid's bottom can leave out-of-grid indices in the record: q0e3 5716d071 s1 crashed in
+        // the clean-up loop on g.cur[-339]; such pieces cannot be taken down by the clean-up anyway)
+        scaffold.removeIf((int i) -> i < 0 || i >= g.cur.length);
         // own temporary blocks beside the feet and head cells (4 sides), the head-level ones first
         int broken = 0;
         for (int dy = 1; dy >= 0; dy--) for (int d = 0; d < 4; d++) {
