@@ -1925,7 +1925,13 @@ abstract class Moves extends BuildState {
     public long pitEscapes, pitEscapeFails, pitEscapeSteps, pitBorrowed;
     long lastPitEscape = -100000;
     boolean pitEscape(int gx, int gy, int gz) {
-        if (!PIT_ESCAPE || cy() >= g.oy || ticks - lastPitEscape < 400) return false;
+        if (!PIT_ESCAPE) return false;
+        return pitEscapeAny(gx, gy, gz);
+    }
+    /** The pit escape without the MCB_PITESCAPE gate: for another switch's caller (despawn's MCB_UNTRAP in the
+     *  clean-up). Same rules: below the floor only, at most once per 400 ticks. */
+    boolean pitEscapeAny(int gx, int gy, int gz) {
+        if (cy() >= g.oy || ticks - lastPitEscape < 400) return false;
         lastPitEscape = ticks;
         int y00 = cy();
         if (Trace.sink != null) Trace.sink.event(ticks, "pit_escape", cx(), cy(), cz(), "below the floor at " + rel(cx(), cy(), cz()) + ", goal " + rel(gx, gy, gz));
