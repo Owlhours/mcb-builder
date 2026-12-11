@@ -214,6 +214,7 @@ public final class Builder extends Supplies {
             if (any) { colNext = new int[g.nx * g.nz]; java.util.Arrays.fill(colNext, NONE); restock(g.oy); }
         }
         String old = enter("clear");
+        long clear0 = ticks;
         try {
             for (int y = g.oy + g.sy - 1; y >= g.oy; y--) {
                 it.unimi.dsi.fastutil.ints.IntArrayList layer = new it.unimi.dsi.fastutil.ints.IntArrayList();
@@ -233,14 +234,181 @@ public final class Builder extends Supplies {
                     }
                     int i = layer.removeInt(best);
                     if (!clearWanted(i)) continue;
-                    if (!clearCell(i)) {
+                    // (survmid) MCB_TREEFELL: a tree's log or leaves -> fell the tree (its logs, also outside the box), and
+                    // leave its leaves to decay: they are broken only at the end, if still there
+                    if (TREE_FELL && (treeLeaf(g.cur[i]) || naturalLog(g.cur[i]))) {
+                        if (naturalLog(g.cur[i])) fellTree(i);
+                        else if (leafWait.containsKey(i) || (fellTree(i) && logsNear(i).isEmpty())) { if (clearWanted(i) && treeLeaf(g.cur[i])) { leafWait.putIfAbsent(i, ticks); continue; } }
+                        if (!clearWanted(i)) continue;
+                    }
+                    int was = g.cur[i];
+                    clearBroke = false;
+                    boolean cleared = clearCell(i);
+                    if (cleared && clearBroke && StateInfo.leaves[was]) leavesHand++;
+                    if (!cleared) {
                         left.add(new int[] {g.xOf(i), g.yOf(i), g.zOf(i), g.cur[i]});
                         if (Trace.sink != null) Trace.sink.event(ticks, "clear_left", g.xOf(i), g.yOf(i), g.zOf(i), StateInfo.name(g.cur[i]).replaceAll("\\[.*", "") + ": " + clearWhy);
                         if (verbose) log("clear: left " + rel(g.xOf(i), g.yOf(i), g.zOf(i)) + " " + StateInfo.name(g.cur[i]) + ": " + clearWhy);
                     }
                 }
             }
-        } finally { enter(old); }
+            if (TREE_FELL && !treeLeavesLater) left.addAll(treeLeavesNow(allowed));
+        } finally { clearTicks += ticks - clear0; enter(old); }
+        undoRope();
+        return left;
+    }
+
+    // ------------------------------------------------------------------ (survmid, owner 12-10) MCB_TREEFELL
+    /** MCB_TREEFELL (owner: "teach the bot what a tree is, and that chopping a tree's logs causes its leaves to disappear.
+     *  this only needs to happen during the levelling phase"). In the clear (clearBox): a tree is a connected group of
+     *  natural logs (any wood; 2x2, big oak and jungle shapes: 26-neighbour connected) and the non-persistent leaves within
+     *  leaf distance (6) of them; player-placed (persistent) leaves are not part of one. When the clear comes to a log or
+     *  such a leaf, the bot chops every log of that tree it can reach, also logs outside the box (a tree rooted outside
+     *  whose leaves hang in: those logs may be broken, see BuildState.mayBreak's treeAllow), and does not break the leaves
+     *  one by one: they decay on random ticks once no log is near. The clear goes on with its other cells; the leaves
+     *  still standing are broken at the end: after the levelling (SurvivalRun calls {@link #treeLeavesNow} after
+     *  levelSite), waiting at most MCB_TREEFELL_WAIT ticks (2,400 = 2 min) from the felling. Drops are left to the
+     *  existing pick-up logic. Counted (every arm, for the A/B): leavesHand (leaves broken in a clear), clearTicks;
+     *  TREEFELL only: treesFelled, treeLogs (chopped), treeLogsLeft, leavesDecayed, leavesTimedOut. Off by default. */
+    static final boolean TREE_FELL = Sw.env("MCB_TREEFELL") != null;
+    static final int TREE_WAIT = Sw.envInt("MCB_TREEFELL_WAIT", 2400);
+    public long treesFelled, treeLogs, treeLogsLeft, leavesHand, leavesDecayed, leavesTimedOut, clearTicks;
+    /** SurvivalRun: the first clear leaves its tree leaves for {@link #treeLeavesNow} (after the levelling). */
+    public boolean treeLeavesLater;
+    boolean clearBroke;
+    /** leaf cell -> tick it started waiting */
+    final it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap leafWait = new it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap();
+    final it.unimi.dsi.fastutil.ints.IntOpenHashSet logsTried = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+    private static byte[] treeKind;   // per state: 0 none, 1 natural log, 2 non-persistent leaves
+    private static byte kind(int w) {
+        if (treeKind == null || treeKind.length != StateInfo.leaves.length) {
+            byte[] k = new byte[StateInfo.leaves.length];
+            for (int s = 1; s < k.length; s++) {
+                String n = StateInfo.name(s);
+                if (n == null) continue;
+                if (StateInfo.leaves[s] && n.contains("persistent=false")) k[s] = 2;
+                else if (!n.contains("stripped") && (n.matches("^(minecraft:)?[a-z_]+_log(\\[.*)?$") || n.matches("^(minecraft:)?[a-z_]+_wood(\\[.*)?$") && !n.contains("stripped"))) k[s] = 1;
+            }
+            treeKind = k;
+        }
+        return w > 0 && w < treeKind.length ? treeKind[w] : 0;
+    }
+    static boolean naturalLog(int w) { return kind(w) == 1; }
+    static boolean treeLeaf(int w) { return kind(w) == 2; }
+
+    /** The tree of cell i (a log, or a non-persistent leaf: the logs within 6 steps through leaves): chop its logs, nearest
+     *  first. True if a tree was found (its logs tried now or before). */
+    boolean fellTree(int i0) {
+        it.unimi.dsi.fastutil.ints.IntArrayList seeds = naturalLog(g.cur[i0]) ? it.unimi.dsi.fastutil.ints.IntArrayList.of(i0) : logsNear(i0);
+        if (seeds.isEmpty()) return false;
+        // the logs: 26-neighbour connected natural logs
+        it.unimi.dsi.fastutil.ints.IntOpenHashSet logs = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        for (int s0 : seeds) if (logs.add(s0)) q.add(s0);
+        while (!q.isEmpty() && logs.size() < 400) {
+            int i = q.poll();
+            int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+            for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
+                int nx = x + dx, ny = y + dy, nz = z + dz;
+                if (!g.in(nx, ny, nz)) continue;
+                int j = g.idx(nx, ny, nz);
+                if (naturalLog(g.cur[j]) && logs.add(j)) q.add(j);
+            }
+        }
+        boolean fresh = false;
+        for (int j : logs) if (logsTried.add(j)) fresh = true;
+        if (!fresh) return true;
+        treesFelled++;
+        if (Trace.sink != null) Trace.sink.event(ticks, "tree_fell", g.xOf(i0), g.yOf(i0), g.zOf(i0), logs.size() + " logs");
+        if (treeAllow == null) treeAllow = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+        treeAllow.addAll(logs);
+        try {
+            it.unimi.dsi.fastutil.ints.IntArrayList todo = new it.unimi.dsi.fastutil.ints.IntArrayList(logs);
+            while (!todo.isEmpty()) {
+                int best = -1; double bd = Double.MAX_VALUE;
+                for (int k = 0; k < todo.size(); k++) {
+                    int j = todo.getInt(k);
+                    double dx = g.xOf(j) + 0.5 - c.x(), dy = g.yOf(j) - c.y(), dz = g.zOf(j) + 0.5 - c.z();
+                    double dd = dx * dx + dy * dy * 2 + dz * dz;
+                    if (dd < bd) { bd = dd; best = k; }
+                }
+                int j = todo.removeInt(best);
+                if (!naturalLog(g.cur[j])) continue;
+                if (clearCell(j) && g.cur[j] == 0) treeLogs++;
+                else {
+                    treeLogsLeft++;
+                    if (Trace.sink != null) Trace.sink.event(ticks, "tree_log_left", g.xOf(j), g.yOf(j), g.zOf(j), clearWhy);
+                }
+                if (c.dead()) break;
+            }
+        } finally { treeAllow.removeAll(logs); }
+        return true;
+    }
+    /** The natural logs within 6 steps of leaf cell i0 through non-persistent leaves (vanilla's leaf distance). */
+    it.unimi.dsi.fastutil.ints.IntArrayList logsNear(int i0) {
+        it.unimi.dsi.fastutil.ints.IntArrayList seeds = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap d = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        d.put(i0, 0); q.add(i0);
+        while (!q.isEmpty()) {
+            int i = q.poll(), di = d.get(i);
+            int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+            for (int[] o : N6) {
+                int nx = x + o[0], ny = y + o[1], nz = z + o[2];
+                if (!g.in(nx, ny, nz)) continue;
+                int j = g.idx(nx, ny, nz);
+                if (d.containsKey(j)) continue;
+                int w = g.cur[j];
+                if (naturalLog(w)) { d.put(j, di + 1); seeds.add(j); }
+                else if (treeLeaf(w) && di + 1 < 6) { d.put(j, di + 1); q.add(j); }
+            }
+        }
+        return seeds;
+    }
+    static final int[][] N6 = { {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1} };
+
+    /** (MCB_TREEFELL) the leaves left to decay: those gone are counted, the rest waited for (until MCB_TREEFELL_WAIT ticks
+     *  after they began waiting) and then broken as the clear breaks a cell. Returns the cells still left. */
+    public java.util.List<int[]> treeLeavesNow(java.util.function.IntPredicate allowed) {
+        java.util.List<int[]> left = new java.util.ArrayList<>();
+        treeLeavesLater = false;   // later clears (LEFTCLEAR, after a death) finish their own leaves
+        if (!TREE_FELL || leafWait.isEmpty()) return left;
+        String old = enter("clear");
+        long t0 = ticks;
+        try {
+            long first = Long.MAX_VALUE;
+            for (long v : leafWait.values()) first = Math.min(first, v);
+            if (Trace.sink != null) Trace.sink.event(ticks, "tree_leaves", Trace.NO, 0, 0, leafWait.size() + " leaves waited for");
+            // wait while any is still there and the time is not up
+            while (!c.dead() && ticks - first < TREE_WAIT) {
+                boolean any = false;
+                for (int i : leafWait.keySet()) if (clearWanted(i)) { any = true; break; }
+                if (!any) break;
+                idle(20);
+            }
+            it.unimi.dsi.fastutil.ints.IntArrayList rest = new it.unimi.dsi.fastutil.ints.IntArrayList();
+            for (int i : leafWait.keySet()) { if (clearWanted(i)) rest.add(i); else leavesDecayed++; }
+            leafWait.clear();
+            if (Trace.sink != null) Trace.sink.event(ticks, "tree_leaves_end", Trace.NO, 0, 0, rest.size() + " still there after " + (ticks - first) + " ticks");
+            while (!rest.isEmpty()) {
+                int best = -1; double bd = Double.MAX_VALUE;
+                for (int k = 0; k < rest.size(); k++) {
+                    int j = rest.getInt(k);
+                    double dx = g.xOf(j) + 0.5 - c.x(), dy = g.yOf(j) - c.y(), dz = g.zOf(j) + 0.5 - c.z();
+                    double dd = dx * dx + dy * dy * 2 + dz * dz;
+                    if (dd < bd) { bd = dd; best = k; }
+                }
+                int i = rest.removeInt(best);
+                if (!clearWanted(i)) { leavesDecayed++; continue; }
+                if (allowed != null && !allowed.test(i)) continue;
+                leavesTimedOut++;
+                int was = g.cur[i];
+                clearBroke = false;
+                if (clearCell(i) && clearBroke && StateInfo.leaves[was]) leavesHand++;
+                if (clearWanted(i)) left.add(new int[] {g.xOf(i), g.yOf(i), g.zOf(i), g.cur[i]});
+                if (c.dead()) break;
+            }
+        } finally { clearTicks += ticks - t0; enter(old); }
         undoRope();
         return left;
     }
@@ -348,7 +516,7 @@ public final class Builder extends Supplies {
             var e = c.eye();
             clearWhy = "no face in reach";
             if (findBreak(x, y, z, e.x, e.y, e.z, click)) {
-                if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z)) * 2))) { settle(); return true; }
+                if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z)) * 2))) { clearBroke = true; settle(); return true; }
                 clearWhy = breakRefusal != null ? "break refused (" + breakRefusal + ")" : "break failed";
                 // (LEFTCLEAR) refused because the bot stands where the break would drop it: not this stand again
                 if (LEFT_CLEAR && leftClearHere && breakRefusal != null && !breakRefusal.equals("rules")) badStand.add(g.idx(cx(), cy(), cz()));

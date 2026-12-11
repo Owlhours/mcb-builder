@@ -223,11 +223,14 @@ abstract class BuildState extends Body {
 
     /** ({@link Rules#ownBlocksOnly}) Inside the build box (never a supply container), or one of the bot's own
      *  temporary blocks. */
+    /** (survmid, MCB_TREEFELL) the natural logs of the tree being felled: may be broken outside the box too. */
+    protected it.unimi.dsi.fastutil.ints.IntOpenHashSet treeAllow;
     @Override protected boolean mayBreak(int x, int y, int z) {
         if (!rules.ownBlocksOnly) return true;
         if (isSupplyChest(x, y, z)) return false;
         if (g.inBox(x, y, z)) return true;
         if (quarryAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == quarryAllow) return true;   // (hugefix: QUARRY)
+        if (treeAllow != null && g.in(x, y, z) && treeAllow.contains(g.idx(x, y, z))) return true;   // (survmid: TREEFELL, the felled tree's logs)
         if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && (naturalGround(g.get(x, y, z)) || StateInfo.walkThrough[g.get(x, y, z)] && !StateInfo.water[g.get(x, y, z)] && !StateInfo.hazard[g.get(x, y, z)])) return true;   // (a plant in the feet cell too)   // (survmid: PITESCAPE)
         if (untrapAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == untrapAllow) return true;   // (despawn: UNTRAP step-down, one natural leaf/plant cell)
         // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)

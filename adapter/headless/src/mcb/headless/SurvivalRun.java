@@ -205,6 +205,7 @@ public final class SurvivalRun {
         final DropTracker drops = new DropTracker();
         long meals, sleeps, bedTicks, toolSwaps, hutNights, torches, flees, fleeTicks, silkBreaks;
         long chestDirects0 = mcb.bot.Builder.chestDirects;   // (survmid) MCB_CHESTDIRECT: the count at this run's start
+        long treesFelled, treeLogs, treeLogsLeft, leavesHand, leavesDecayed, leavesTimedOut, clearTicks;   // (survmid) TREEFELL
         int lastTools = -1;
         float lastHp = -1, lastAbs; int lastFood = -1;
         double lx = Double.NaN, lz;
@@ -408,13 +409,16 @@ public final class SurvivalRun {
             b.maxTicks = TICK_LIMIT;
             if (client.timer != null) timerBody = b;
             try {
+                b.treeLeavesLater = true;   // (survmid) MCB_TREEFELL: the felled trees' leaves are finished after the levelling
                 b.clearBox(i -> clearable(grid, site, i));
                 b.levelSite();   // (survival3) MCB_LEVEL: fill the dips under the footprint
+                b.treeLeavesNow(i -> clearable(grid, site, i));   // (survmid) MCB_TREEFELL
                 b.run();
             } catch (RuntimeException e) {
                 b.status = String.valueOf(e.getMessage()).equals("wall limit") ? "wall limit" : "crash: " + e;
             }
             placed += b.placed; broken += b.broken; trips += b.trips;
+            st.treesFelled += b.treesFelled; st.treeLogs += b.treeLogs; st.treeLogsLeft += b.treeLogsLeft; st.leavesHand += b.leavesHand; st.leavesDecayed += b.leavesDecayed; st.leavesTimedOut += b.leavesTimedOut; st.clearTicks += b.clearTicks;   // (survmid)
             st.meals += b.meals; st.sleeps += b.sleeps; st.bedTicks += b.nightTicks + b.hutTicks; st.toolSwaps += b.toolSwaps; st.silkBreaks += b.silkBreaks; st.hutNights += b.hutNights; st.torches += b.torchesPlaced; st.flees += b.flees; st.fleeTicks += b.fleeTicks;
             status = b.status;
             if (!b.died) break;
@@ -577,6 +581,12 @@ public final class SurvivalRun {
         // (owner 12-10) the survival env version and how close the scaffolding stock came to running out
         scafAvail(level, client, containers, st);
         c.put("chest_directs", "" + (mcb.bot.Builder.chestDirects - st.chestDirects0));   // (survmid) MCB_CHESTDIRECT (this run)
+        // (survmid) MCB_TREEFELL measures (every arm): leaves broken in a clear, clear ticks; leftover leaf cells in the box
+        int leftLeaves = 0;
+        for (int y = grid.oy; y < grid.oy + grid.sy; y++) for (int z = grid.oz; z < grid.oz + grid.sz; z++) for (int x = grid.ox; x < grid.ox + grid.sx; x++) { int i = grid.idx(x, y, z); if (grid.tgt[i] == 0 && StateInfo.leaves[grid.cur[i]]) leftLeaves++; }
+        c.put("tree_felled", "" + st.treesFelled); c.put("tree_logs", "" + st.treeLogs); c.put("tree_logs_left", "" + st.treeLogsLeft);
+        c.put("leaves_hand", "" + st.leavesHand); c.put("leaves_decayed", "" + st.leavesDecayed); c.put("leaves_timeout", "" + st.leavesTimedOut);
+        c.put("clear_ticks", "" + st.clearTicks); c.put("leftover_leaves", "" + leftLeaves);
         c.put("surv_env", survEnvTag()); c.put("detshuffle", DETSHUFFLE ? "1" : "0"); c.put("bot_commit", botCommit()); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
         c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
         c.put("logoffs", "" + env.logoffs); c.put("logoff_ticks", "" + env.logoffTicks);   // (survmid) MCB_LOGOFF
