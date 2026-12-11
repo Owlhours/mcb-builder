@@ -164,6 +164,7 @@ default in a survival world are in the table above).
 | `MCB_LEVEL_MAX` | 512 | `MCB_LEVEL`: at most this many blocks filled per run. |
 | `MCB_LEVEL_KEEP` | 64 | `MCB_LEVEL`: fills only while more loose blocks than this stay for climbing (carried and in the containers). |
 | `MCB_LEVEL_CARRY` | 32 | `MCB_LEVEL`: loose blocks the bot always keeps on itself while levelling. |
+| `MCB_TOWERSTRIP` | off | (default3 12-11) Towers and loose pillars stay out of the columns within 1 block of a registered supply container instead of out of the whole strip north of the box (`z < oz-1`); a bot in a pit there (e.g. its own harvest shaft) can climb out again. Depot: unchanged. |
 
 ### The survival env (harness conditions)
 

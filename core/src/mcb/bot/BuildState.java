@@ -659,7 +659,7 @@ abstract class BuildState extends Body {
     final boolean scaffoldOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveScaffold || noScaffoldNav) return false;
         if (tempBan != null && tempBan.test(g.idx(x, y, z))) return false;
-        if (z < g.oz - 1 || pistonFaces(x, y, z)) return false;
+        if (stripClosed(x, z) || pistonFaces(x, y, z)) return false;
         if (g.tgt[g.idx(x, y, z)] == 0 || (brokenOut.contains(g.idx(x, y, z)) && g.cur[g.idx(x, y, z)] == 0)) return true;
         if (!g.inBox(x, y, z) || colNext == null) return false;
         // (relaxNext: also in the column's next cell itself. Only for ways out and for routes that cannot be had
@@ -856,10 +856,27 @@ abstract class BuildState extends Body {
     boolean towersOff;
 
     /** Where a scaffolding column may stand: wherever the target has nothing. (It may be built over: it comes down from its foot.) */
+    /** (default3 12-11, "no way to place" C6) MCB_TOWERSTRIP: towers and loose pillars are kept out of the columns next to
+     *  a registered supply container (within 1 block, any height) instead of the whole strip north of the box
+     *  (z < oz-1). That strip closed every pillar move, so a bot in a pit there (its own harvest shaft, big8 c914dd17 at
+     *  z -8) could not climb out with 191 blocks: every route from the pit ended after 3 nodes. Depot: as before (its
+     *  chests are north of the build and not registered). Off by default. */
+    static final boolean TOWER_STRIP = Sw.env("MCB_TOWERSTRIP") != null;
+    private it.unimi.dsi.fastutil.longs.LongOpenHashSet stripCols; private int stripColsN = -1;
+    final boolean stripClosed(int x, int z) {
+        if (!TOWER_STRIP || depot) return z < g.oz - 1;
+        if (stripColsN != supplyBlocks.size()) {   // (containers registered or moved: the closed columns again)
+            stripColsN = supplyBlocks.size();
+            stripCols = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+            for (long p : supplyBlocks) { int cx = mcb.game.Pos.x(p), cz = mcb.game.Pos.z(p); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) stripCols.add(((long) (cx + dx) << 32) ^ ((cz + dz) & 0xffffffffL)); }
+        }
+        return stripCols.contains(((long) x << 32) ^ (z & 0xffffffffL));
+    }
+
     final boolean towerOk(int x, int y, int z) {
         if (!g.in(x, y, z) || !haveTower || noScaffoldNav || towersOff) return false;
         if (tempBan != null && tempBan.test(g.idx(x, y, z))) return false;
-        if (z < g.oz - 1) return false;   // (not among the supply chests: a column there gets in the way of opening them)
+        if (stripClosed(x, z)) return false;   // (not among the supply chests: a column there gets in the way of opening them)
         if (pistonFaces(x, y, z)) return false;
         int i = g.idx(x, y, z);
         return g.tgt[i] == 0 || (brokenOut.contains(i) && g.cur[i] == 0);   // (a cell the bot broke its way out through may be borrowed until it is mended)
