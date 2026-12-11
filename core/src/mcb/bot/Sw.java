@@ -60,7 +60,11 @@ public final class Sw {
         // click is a direct use-on-block on the intended container (no ray, no turn). Survival seed-0 A/B vs CHESTAIM:
         // 46 -> 46, 54 of 55 rows identical; ChestDirectCheck 35/35. Every env; MCB_CHESTDIRECT=off turns it off (then
         // MCB_CHESTAIM=1 gives the CHESTAIM click back).
-        Map.entry("MCB_CHESTDIRECT", "1"));
+        Map.entry("MCB_CHESTDIRECT", "1"),
+        // survmid's LEFTCLEAR (owner 2026-12-11: "keep vine clearing on, 1 extra death doesn't mean it's the fixes fault"):
+        // the box is cleared once more after the late kinds, and a stand where a clear break was refused (fall/footing) is
+        // not used again. Survival only (SurvivalRun sets Builder.leftClearHere); MCB_LEFTCLEAR=off turns it off.
+        Map.entry("MCB_LEFTCLEAR", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
@@ -69,7 +73,7 @@ public final class Sw {
     static final java.util.Set<String> SURVIVAL_ONLY = java.util.Set.of(
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
-        "MCB_LOGOFF");
+        "MCB_LOGOFF", "MCB_LEFTCLEAR");
     private static volatile boolean survival;
     /** Survival-only defaults asked for before {@link #survivalWorld()}: their readers would have the wrong value. */
     private static final java.util.Set<String> readOutside = java.util.concurrent.ConcurrentHashMap.newKeySet();
