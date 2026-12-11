@@ -999,7 +999,82 @@ abstract class Supplies extends Scaffolds {
         try { restock0Impl(fromLayer); } finally { activity = old; }
     }
 
+    /** (default3 12-11, owner: hut spare chests) MCB_PUTSPARE: at the start of a restock trip with at most one free inventory
+     *  slot, the stacks of kinds that no chest entry holds and the bot does not keep (clearing debris: leaves, logs,
+     *  litter ...) go first into the nearest registered containers that still have room (fewer than 50 used slots by the
+     *  bot's own record), at most 3 containers per trip; each container is re-read after the deposit. The put-back of
+     *  the trip itself only deposits into the chest the bot takes from: with the kit chests packed it moved nothing, and
+     *  the take then had no free slot (a2247ce0 salt 4: 108k ticks deadlocked; the hut's empty spare chests never opened).
+     *  Off by default. */
+    static final boolean PUT_SPARE = Sw.env("MCB_PUTSPARE") != null;
+    public static long putSpareTrips, putSpareStacks, putSpareFails;
+    void putSpare() {
+        if (!PUT_SPARE || depot || freeSlots() > 1) return;
+        java.util.Set<Integer> held = new java.util.HashSet<>();
+        for (Site.Stock s : stock) if (s.count > 0) held.add(s.item);
+        java.util.function.IntPredicate debris = it -> it != ItemInfo.NONE && it != ItemInfo.AIR && !held.contains(it) && it != scaffoldItem && it != towerItem && !keepItem(it);
+        int n = 0;
+        for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && debris.test(st.getItem())) n++; }
+        if (n == 0) return;
+        // the containers by the bot's record: used slots per container, nearest stand first
+        java.util.Map<Long, Site.Stock> firstOf = new java.util.LinkedHashMap<>();
+        java.util.Map<Long, Integer> used = new java.util.HashMap<>();
+        for (Site.Stock s : stock) {
+            long key = mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ);
+            firstOf.putIfAbsent(key, s);
+            if (s.count > 0) used.merge(key, 1, Integer::sum);
+        }
+        java.util.List<Site.Stock> cands = new java.util.ArrayList<>();
+        for (var e : firstOf.entrySet()) if (used.getOrDefault(e.getKey(), 0) < 50) cands.add(e.getValue());
+        cands.sort(java.util.Comparator.comparingDouble(f -> { double dx = standX(f) - cx(), dy = standY(f) - cy(), dz = standZ(f) - cz(); return dx * dx + dy * dy + dz * dz; }));
+        putSpareTrips++;
+        int visits = 0;
+        for (Site.Stock first : cands) {
+            if (visits >= 3 || c.dead()) break;
+            boolean ok = (cx() == standX(first) && cy() == standY(first) && cz() == standZ(first)) || (search(standX(first), standY(first), standZ(first), 200000) && travel());
+            if (!ok) { putSpareFails++; continue; }
+            visits++;
+            settle();
+            aimContainer(first);
+            c.clickUse();
+            tick();
+            for (int w = 0; w < 40 && !c.containerOpen() && c.waitingForServer(w); w++) tick();
+            if (!c.containerOpen()) { putSpareFails++; continue; }
+            for (int w = 0; w < 5; w++) tick();
+            int moved = 0;
+            for (int inv = 0; inv < 36; inv++) {
+                Stack st = c.inventorySlot(inv);
+                if (st.isEmpty() || !debris.test(st.getItem())) continue;
+                int menuSlot = invSlot(inv);
+                if (menuSlot >= c.menuSize()) break;
+                int before = st.getCount();
+                c.clickSlot(menuSlot, 0, SlotClick.QUICK_MOVE);
+                tick();
+                if (c.inventorySlot(inv).isEmpty() || c.inventorySlot(inv).getCount() != before) moved++;
+            }
+            putSpareStacks += moved;
+            if (Trace.sink != null) Trace.sink.event(ticks, "put_spare", first.chestX, first.chestY, first.chestZ, moved + " stacks of debris put into a container with room");
+            // the container as it is now (the bot's record stays true)
+            int nSlots = c.menuSize() - 36;
+            stock.removeIf(s -> s.chestX == first.chestX && s.chestY == first.chestY && s.chestZ == first.chestZ);
+            boolean any = false;
+            for (int slot = 0; slot < nSlots; slot++) {
+                Stack st = c.menuSlot(slot);
+                if (st.isEmpty()) continue;
+                Site.Stock ns = new Site.Stock(st.getItem(), st.getCount(), first.chestX, first.chestY, first.chestZ, slot);
+                ns.setAccess(first); stock.add(ns); any = true;
+            }
+            if (!any) { Site.Stock ns = new Site.Stock(ItemInfo.AIR, 0, first.chestX, first.chestY, first.chestZ, 0); ns.setAccess(first); stock.add(ns); }
+            c.closeScreen();
+            tick();
+            boolean left = false;
+            for (int inv = 0; inv < 36 && !left; inv++) { Stack st = c.inventorySlot(inv); left = !st.isEmpty() && debris.test(st.getItem()); }
+            if (!left || freeSlots() >= 6) break;
+        }
+    }
+
     void restock0Impl(int fromLayer) {
+        putSpare();
         looseFails.clear();
         looseBlocked.clear();
         nav.blockedEdges.clear();   // (steps that failed once: the build has moved on since, let them be tried again)
