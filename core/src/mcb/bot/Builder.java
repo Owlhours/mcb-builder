@@ -1930,13 +1930,13 @@ public final class Builder extends Supplies {
     /** (MCB_RECOVER) Stands still for n ticks (eats if due). */
     public void idle(int n) {
         c.releaseKeys();
-        for (int i = 0; i < n && !c.dead(); i++) { if (FIGHT && c.onGround() && fightHook()) c.releaseKeys(); tick(); }
+        for (int i = 0; i < n && !c.dead(); i++) { if (FIGHT && fightFooting() && fightHook()) c.releaseKeys(); tick(); }
         if (EAT && !foods.isEmpty() && c.food() <= 14) eat();
     }
     /** (SLEEP) From every route search (BuildState.careHook): at nightfall, once a night, when standing on the ground
      *  and not on a rope of temporary blocks, the trip to the bed. */
     @Override void careHook() {
-        if (FIGHT && c.onGround()) fightHook();
+        if (FIGHT && fightFooting()) fightHook();
         if (FLEE && !inCare && bed != null && bed.length >= 12 && fleeDue()) { inCare = true; try { hideInHut(false); } finally { inCare = false; } return; }
         if (!(SLEEP || HUTNIGHT) || inCare || bed == null) return;
         if (!night()) { nightDone = false; return; }
@@ -2020,6 +2020,13 @@ public final class Builder extends Supplies {
 
     /** HUTNIGHT: bed[6..8] = the hut's cell just inside the door, bed[9..11] = the cell behind it to stand in. */
     boolean fleeDue() { return c.health() < 12 && !c.dead() && c.hostilesNear(6) > 0; }
+
+    /** (variance 12-11) MCB_FIGHTWATER (on by default in survival, owner 12-12): the fight checks of the place / break /
+     *  care paths ran only on the ground, so a bot in water was hit to death without fighting back (q0e3 5022b206 s3
+     *  t279,222: drowned, the bot in water 1,773 of its last 2,501 rows; scenario water-fight-5022b206-s3 A FAIL / B PASS).
+     *  With the switch they also run with the feet or eyes in a water cell. MCB_FIGHTWATER=off turns it off. */
+    static final boolean FIGHT_WATER = Sw.env("MCB_FIGHTWATER") != null;
+    @Override protected boolean fightFooting() { return c.onGround() || (FIGHT_WATER && (StateInfo.water[g.get(cx(), cy(), cz())] || StateInfo.water[g.get(cx(), (int) Math.floor(c.eye().y), cz())])); }
 
     void hutNight() { hideInHut(true); }
 
@@ -2449,7 +2456,7 @@ public final class Builder extends Supplies {
     }
 
     @Override void guardHealth() {
-        if (FIGHT && c.onGround()) fightHook();
+        if (FIGHT && fightFooting()) fightHook();
         if (EAT || SLEEP || HUTNIGHT || TORCHES || TOOL_REPAIR) survivalCare();
         if (Nav.SNOW_DIG && !c.dead()) snowEscape();
         if (c.health() >= 10 || c.dead()) return;

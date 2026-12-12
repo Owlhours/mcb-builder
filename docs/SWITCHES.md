@@ -169,6 +169,7 @@ default in a survival world are in the table above).
 | `MCB_SNOWDIG_COST` | 6 | `MCB_SNOWDIG`: route cost per powder-snow cell broken. |
 | `MCB_SNOWDIG_PIT` | 30 | `MCB_SNOWDIG`: extra cost for going down into a pit. |
 | `MCB_FLEE` | off | Hurt below 12 with a hostile mob within 6 blocks: into the hut, doorway walled, wait until healed (18) with no hostile within 16. |
+| `MCB_FIGHTWATER` | 1 (survival only; owner 12-12) | (variance 12-11) The fight checks of the place / break / care paths also run with the feet or eyes in a water cell (they ran on the ground only; a bot in water was hit to death without fighting back: q0e3 5022b206 s3). Scenario water-fight-5022b206-s3. `MCB_FIGHTWATER=off` turns it off. |
 | `MCB_TORCHES` | off | Standing outside the box where block light is under 8, the bot puts a torch from the kit at its feet. |
 | `MCB_SLEEP` | off | At night go to the bed and sleep; if it cannot be used, wait beside it until day. |
 | `MCB_RECOVER_JUDGE` | off | With `MCB_RECOVER`: `kit` = kit items replaced from the spare-kit chest count as recovered; default (strict): every item must come back by pickup. |

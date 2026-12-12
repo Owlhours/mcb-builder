@@ -626,6 +626,8 @@ public class Body {
      *  walk, before a block is broken, before each cell, at route searches) and returns true if it did (lastFightTicks). */
     public static final boolean FIGHT_HOOK = Sw.env("MCB_FIGHT") != null;
     protected boolean fightHook() { return false; }
+    /** Where the fight checks of the place / break paths may run: on the ground (Builder: MCB_FIGHTWATER adds water). */
+    protected boolean fightFooting() { return c.onGround(); }
     static final boolean HOT_WALK = Sw.env("MCB_HOTFLOOR") != null;
     public long hotSneaks;
     protected long lastFightTicks;
@@ -1081,7 +1083,7 @@ public class Body {
         if (noFootingUnder(x, y, z)) { breakRefusal = "footing"; return false; }
         // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
-        if (FIGHT_HOOK && c.onGround() && fightHook()) { var e = c.eye(); Click cl = new Click(); if (findBreak(x, y, z, e.x, e.y, e.z, cl)) { ax = cl.ax; ay = cl.ay; az = cl.az; } else return false; }
+        if (FIGHT_HOOK && fightFooting() && fightHook()) { var e = c.eye(); Click cl = new Click(); if (findBreak(x, y, z, e.x, e.y, e.z, cl)) { ax = cl.ax; ay = cl.ay; az = cl.az; } else return false; }
         if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
