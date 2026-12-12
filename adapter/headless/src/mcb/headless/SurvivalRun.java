@@ -232,7 +232,7 @@ public final class SurvivalRun {
         int recEaten;   // food items eaten during the current recovery (MCB_RECOVER: not a loss)
         final DropTracker drops = new DropTracker();
         long meals, sleeps, bedTicks, toolSwaps, hutNights, torches, flees, fleeTicks, silkBreaks;
-        long staleGiveUps;   // (survmid) MCB_FIGHTSTALE
+        long staleGiveUps, oosMemoSkips;   // (survmid) MCB_FIGHTSTALE, MCB_OOSMEMO
         long chestDirects0 = mcb.bot.Builder.chestDirects;   // (survmid) MCB_CHESTDIRECT: the count at this run's start
         long treeCleanPieces, treesFelled, treeLogs, treeLogsLeft, leavesHand, leavesDecayed, leavesTimedOut, clearTicks;   // (survmid) TREEFELL
         int lastTools = -1;
@@ -452,7 +452,7 @@ public final class SurvivalRun {
             }
             placed += b.placed; broken += b.broken; trips += b.trips;
             st.treeCleanPieces += b.treeCleanPieces; st.treesFelled += b.treesFelled; st.treeLogs += b.treeLogs; st.treeLogsLeft += b.treeLogsLeft; st.leavesHand += b.leavesHand; st.leavesDecayed += b.leavesDecayed; st.leavesTimedOut += b.leavesTimedOut; st.clearTicks += b.clearTicks;   // (survmid)
-            st.staleGiveUps += b.staleGiveUps; st.meals += b.meals; st.sleeps += b.sleeps; st.bedTicks += b.nightTicks + b.hutTicks; st.toolSwaps += b.toolSwaps; st.silkBreaks += b.silkBreaks; st.hutNights += b.hutNights; st.torches += b.torchesPlaced; st.flees += b.flees; st.fleeTicks += b.fleeTicks;
+            st.staleGiveUps += b.staleGiveUps; st.oosMemoSkips += b.oosMemoSkips; st.meals += b.meals; st.sleeps += b.sleeps; st.bedTicks += b.nightTicks + b.hutTicks; st.toolSwaps += b.toolSwaps; st.silkBreaks += b.silkBreaks; st.hutNights += b.hutNights; st.torches += b.torchesPlaced; st.flees += b.flees; st.fleeTicks += b.fleeTicks;
             status = b.status;
             if (!b.died) break;
             // ---- a death
@@ -595,7 +595,7 @@ public final class SurvivalRun {
         c.put("swim_dist", String.format("%.1f", st.swim));
         c.put("terrain_cleared", "" + cleared); c.put("outside_broken", "" + outsideBroken);
         c.put("items_lost", "" + st.itemsLost); c.put("tool_breaks", "" + st.toolBreaks);
-        c.put("meals", "" + st.meals); c.put("stale_give_ups", "" + st.staleGiveUps); c.put("sleeps", "" + st.sleeps); c.put("bed_ticks", "" + st.bedTicks); c.put("tool_swaps", "" + st.toolSwaps);
+        c.put("meals", "" + st.meals); c.put("stale_give_ups", "" + st.staleGiveUps); c.put("oos_memo_skips", "" + st.oosMemoSkips); c.put("sleeps", "" + st.sleeps); c.put("bed_ticks", "" + st.bedTicks); c.put("tool_swaps", "" + st.toolSwaps);
         c.put("final_food", "" + client.player.getFoodData().getFoodLevel()); c.put("final_hp", String.format("%.1f", client.player.getHealth()));
         c.put("breakable", BREAKABLE ? "1" : "0");
         c.put("terrain", terrainNote);

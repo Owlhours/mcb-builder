@@ -1968,6 +1968,10 @@ public final class Builder extends Supplies {
 
     boolean night() { long t = c.dayTime(); return (t >= 12542 && t < 23460) || c.thunder(); }
 
+    /** (survmid) MCB_OOSMEMO: items a restock trip came back without (cleared per segment: a new Builder). See doCell. */
+    static final boolean OOS_MEMO = Sw.env("MCB_OOSMEMO") != null;
+    final it.unimi.dsi.fastutil.ints.IntOpenHashSet oosTried = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+    public long oosMemoSkips;
     void eat() {
         int food = -1;
         for (int i = 0; i < 36 && food < 0; i++) { Stack s = c.inventorySlot(i); if (!s.isEmpty() && foods.contains(s.getItem())) food = s.getItem(); }
@@ -2675,7 +2679,12 @@ public final class Builder extends Supplies {
             if (stranded && count(sp.item) == 0 && ticks - strandedTick < 1200) { deferWhy = "stranded"; return DEFER; }
             mustFetch = sp.item;
             if (verbose) log("restock wanted: " + (shulkerOn() ? boxSummary() + " " : "") + (count(sp.item) == 0 ? "no " + sp.item : "loose blocks low (" + count(scaffoldItem) + "/" + looseNow + ")") + " placed=" + placed + " for " + rel(x, y, z) + " free=" + freeSlots() + (shulkerOn() && freeSlots() == 0 ? " inv " + inventorySummary() : ""));
-            restock(y);
+            // (survmid) MCB_OOSMEMO: a trip for this item already came back empty, and the bot's own picture of the chests
+            // still shows none: no trip again (the null's runaways: one wasted trip per remaining cell of a used-up kind)
+            boolean oosKnown = OOS_MEMO && count(sp.item) == 0 && oosTried.contains(sp.item) && inDepot(sp.item) == 0;
+            if (oosKnown) { oosMemoSkips++; if (Trace.sink != null && oosMemoSkips <= 50) Trace.sink.event(ticks, "oos_memo", x, y, z, ItemInfo.name(sp.item) + ": known out, no trip"); }
+            else restock(y);
+            if (OOS_MEMO && count(sp.item) == 0 && !stranded && !oosKnown) oosTried.add(sp.item);
             mustFetch = ItemInfo.NONE;
             // (logistics) the chests had none left because the boxes hold it all: unpack it here at the chests
             if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0) { unpack(sp.item); boxAtDepot++; }
