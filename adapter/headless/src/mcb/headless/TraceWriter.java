@@ -1138,6 +1138,12 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         if (w == null) return null;
         // a hung run was never judged: an empty result (pass false, "hung") so the header can be written
         if (w.judge == null) { w.judge = new mcb.build.Judge.Result(); w.judge.firstBad = "hung (not judged: the run did not end)"; }
+        // the file name and seed come from meta (Ladder fills them on a normal end): take them from the row
+        String[] rv = row.split("\t", -1);
+        Map<String, Object> m = new java.util.HashMap<>(meta);
+        if (rv.length > 0) m.putIfAbsent("build", rv[0]);
+        if (rv.length > 1) m.putIfAbsent("seed", rv[1]);
+        meta = m;
         try { return w.write(header.split("\t", -1), row.split("\t", -1), meta); }
         catch (Throwable e) { failed("hang trace not written", e); return null; }
     }
