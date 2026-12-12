@@ -100,6 +100,9 @@ public final class Sw {
         // first part stands correct; scenario leftpair-abd9b6a5-s0-salt3 A FAIL / B PASS; seed-0 A/B FASTER (49 -> 49, bad
         // cells 1/0, ticks x0.992). MCB_LEFTPAIR=off turns it off.
         Map.entry("MCB_LEFTPAIR", "1"),
+        // default3's PUTSPARE (owner 12-12: "Yes, on in survival"; with the food fix 8206ed1: 6 seeds vs the next3 null
+        // 297 -> 297, bad cells 42/26 p 0.068, a2247ce0 deadlock scenario PASS). Survival only; MCB_PUTSPARE=off turns it off.
+        Map.entry("MCB_PUTSPARE", "1"),
         // survmid's TREEFELL (owner request 12-10, narrow =2) with despawn's LEVELGAP (fills the plant-bottom dip holes the
         // felling's changed paths ran into). Re-test on next3 (own A, FALLS=1): passes 48 -> 50, bad cells 11/8, targeted
         // vs placebo 18 -> 18; blocks broken -19 %, leftover cells 522 -> 52, leaves decay instead of being broken.
@@ -119,7 +122,7 @@ public final class Sw {
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
         "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_SUPPLYWAITCAP", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER",
-        "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP", "MCB_OOSMEMO", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_LEFTPAIR");
+        "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP", "MCB_OOSMEMO", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_LEFTPAIR", "MCB_PUTSPARE");
     /** (owner Q5 12-11) The recovery switches also take their survival-only defaults in a client world (the client env
      *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
     static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(

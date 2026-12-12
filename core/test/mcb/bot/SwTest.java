@@ -69,6 +69,10 @@ class SwTest {
         assertEquals("3%,1", Sw.resolve("MCB_SURV_SLACK", null, false));
         assertEquals("18", Sw.resolve("MCB_EAT_HP", null, false));
         assertEquals("4", Sw.resolve("MCB_LEVEL", null, false));
+        // owner 12-12 ("Yes, on in survival"): PUTSPARE on in a survival world, off in depot/client, =off turns it off
+        assertEquals("1", Sw.resolve("MCB_PUTSPARE", null, false, true));
+        assertNull(Sw.resolve("MCB_PUTSPARE", null, false, false));
+        assertNull(Sw.resolve("MCB_PUTSPARE", "off", false, true));
         // ... in a survival world only: elsewhere (depot, client) they stay off unless set, and set they act everywhere
         for (String k : Sw.SURVIVAL_ONLY) {
             assertNotNull(Sw.DEFAULTS.get(k), k);
