@@ -79,7 +79,8 @@ public final class Sw {
         // guards of idea-fluids test it there; survival has no buckets in its supply, so it pours nothing there).
         // MCB_FLUIDS=off turns it off. The fluid judge (MCB_FLUIDJUDGE, MCB_PASSFULL) stays off: judging fluids is an
         // owner question of its own.
-        Map.entry("MCB_FLUIDS", "1"),
+        // (owner Q14 2026-12-12: "FLUIDS off until it's fixed": no default; a759de13 drowned in the water it poured in the
+        // depot and client guards, and survival stocked buckets for fluid builds) MCB_FLUIDS=1 turns it on.
         // default3's TOWERSTRIP (2026-12-11, owner rule: targeted BETTER on bad cells vs placebo 8/1 p 0.039, passes 2 -> 5;
         // no-harm seed 0 48 -> 49; depot + client guards OK): towers/pillars stay out of the columns next to a supply
         // container only, not the whole strip north of the box. Every env (the depot keeps the old rule); MCB_TOWERSTRIP=off.

@@ -82,9 +82,10 @@ class SwTest {
         assertNull(Sw.resolve("MCB_LEVEL", null, true));
         // reach (2026-12-08): free look on (the owner's answer of 12-07: allowed on 9b9t), pistons only after the end game
         assertEquals("5", Sw.resolve("MCB_FREELOOK", null, false));
-        // loops (owner 12-11): MCB_FLUIDS on by default in every env; its judge switches and experiments stay off
-        assertEquals("1", Sw.resolve("MCB_FLUIDS", null, false, false));
-        assertEquals("1", Sw.resolve("MCB_FLUIDS", null, false, true));
+        // owner Q14 12-12: MCB_FLUIDS off until it is fixed (was on in every env from 12-11); set, it acts
+        assertNull(Sw.resolve("MCB_FLUIDS", null, false, false));
+        assertNull(Sw.resolve("MCB_FLUIDS", null, false, true));
+        assertEquals("1", Sw.resolve("MCB_FLUIDS", "1", false, true));
         assertNull(Sw.resolve("MCB_FLUIDS", "off", false));
         assertNull(Sw.resolve("MCB_FLUIDS", null, true));
         for (String off : new String[] {"MCB_FLUIDJUDGE", "MCB_PASSFULL", "MCB_FLUIDS_EARLY", "MCB_FLUIDS_STRICT"})
