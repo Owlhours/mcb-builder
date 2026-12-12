@@ -23,7 +23,7 @@ import java.util.Map;
  *
  * Variables (all optional):
  *   MCB_TIMELINE=file   a TSV row every MCB_TL_EVERY (=2000) ticks: progress, supply, phase, fingerprint
- *   MCB_CKPT_AT=T       write the checkpoint record at tick T to MCB_CKPT_SAVE (=file); with MCB_CKPT_STOP the run
+ *   MCB_CKPT_AT=T       write the checkpoint record at RUN tick T (runClock: survival = server ticks + offline; else the bot's ticks) to MCB_CKPT_SAVE (=file); with MCB_CKPT_STOP the run
  *                       stops there ("ckpt stop")
  *   MCB_RESUME=file     read a record: arm from its tick, check the fingerprint there (CKPT OK / CKPT MISMATCH on
  *                       stderr and in {@link #verdict})
@@ -49,6 +49,11 @@ public final class Ckpt {
     public static java.util.function.Supplier<String> worldCols = () -> "";
     /** Set by the runner: called once at {@link #fromTick} (branch actions: supply, cheats ...). */
     public static Runnable onArm;
+    /** (12-12, survmid's timer finding) Set by a runner whose run clock is not the bot's tick counter: SurvivalRun's st.ticks
+     *  (server ticks + offline). With MCB_TIMER the client runs ~1.6 ticks per server tick, so Builder.ticks ran ahead and
+     *  MCB_CKPT_AT / MCB_FROM_TICK / a resume check fired early on the run clock (a 120k stop at run tick 96.5k). null = the bot's
+     *  ticks (depot / client envs: unchanged). The record keeps both: tick= (this clock) and bot_tick=. */
+    public static java.util.function.LongSupplier runClock;
     /** Run metadata for the record (set by the runner). */
     public static final Map<String, String> meta = new LinkedHashMap<>();
 
@@ -82,7 +87,7 @@ public final class Ckpt {
     static long parse(String s, long d) { return s == null || s.isBlank() ? d : Long.parseLong(s.trim()); }
 
     /** For experimental switches: true from the checkpoint tick on (always, without a checkpoint). */
-    public static boolean armed(long ticks) { return ticks >= fromTick; }
+    public static boolean armed(long ticks) { return (runClock != null ? runClock.getAsLong() : ticks) >= fromTick; }   // (12-12) the run clock when the runner set one
     /** A candidate switch: set (Sw.env, so baked-in defaults count) AND armed. */
     public static boolean cand(String name, long ticks) { return armed(ticks) && Sw.env(name) != null; }
 
@@ -130,16 +135,16 @@ public final class Ckpt {
     static String lastRow = "";
 
     /** A new run starts (the static state of the previous one, in a multi-build process, is reset). */
-    public static void reset() { if (tl != null) tl.close(); tl = null; if (sd != null) sd.close(); sd = null; armedDone = false; saved = false; checked = false; verdict = ""; }
+    public static void reset() { runClock = null; if (tl != null) tl.close(); tl = null; if (sd != null) sd.close(); sd = null; armedDone = false; saved = false; checked = false; verdict = ""; }
 
     /** Called from BuildState.tick() after the tick counter moved. */
     static void tick(Builder b) {
-        long t = b.ticks;
+        long bt = b.ticks, t = runClock != null ? runClock.getAsLong() : bt;   // t: the run clock (arm / save / check); bt: the bot's
         if (!armedDone && t >= fromTick && fromTick > 0) { armedDone = true; if (onArm != null) onArm.run(); }
-        if (VERB_FROM >= 0) { boolean v = t >= VERB_FROM && t < VERB_TO; if (b.verbose != v) b.verbose = v; }
-        if (SCAFDUMP != null && t % SCAFDUMP_EVERY == 0) scafDump(b);
-        if (CURDUMP_AT >= 0 && t >= CURDUMP_AT && !curDumped) { curDumped = true; curDump(b); }
-        boolean tlNow = TIMELINE != null && t % EVERY == 0;
+        if (VERB_FROM >= 0) { boolean v = bt >= VERB_FROM && bt < VERB_TO; if (b.verbose != v) b.verbose = v; }
+        if (SCAFDUMP != null && bt % SCAFDUMP_EVERY == 0) scafDump(b);
+        if (CURDUMP_AT >= 0 && bt >= CURDUMP_AT && !curDumped) { curDumped = true; curDump(b); }
+        boolean tlNow = TIMELINE != null && bt % EVERY == 0;
         boolean save = saveAt >= 0 && t >= saveAt && !saved, check = checkAt >= 0 && t >= checkAt && !checked;
         if (save) saved = true;
         if (check) checked = true;
@@ -153,23 +158,23 @@ public final class Ckpt {
                     tl.println("# " + meta + " target=" + done[1]);
                     tl.println("tick\tphase\tact\tplaced\tdone\tskipped\tputOff\tputOffNeed\tscaffold\tscafPlaced\tscafRemoved\ttrips\tlooseC\ttowerC\tlooseD\ttowerD\tropeUndone\tbroken\tx\ty\tz\tworld\tfp\tuse");
                 }
-                tl.println(t + "\t" + (b.mainDone ? 'D' : 'M') + "\t" + b.activity + "\t" + b.placed + "\t" + done[0] + "\t" + b.skippedCells + "\t" + b.deferred.size() + "\t" + done[2]
+                tl.println(bt + "\t" + (b.mainDone ? 'D' : 'M') + "\t" + b.activity + "\t" + b.placed + "\t" + done[0] + "\t" + b.skippedCells + "\t" + b.deferred.size() + "\t" + done[2]
                     + "\t" + b.scaffold.size() + "\t" + b.scaffoldPlaced + "\t" + b.scaffoldRemoved + "\t" + b.trips + "\t" + b.looseCarried() + "\t" + b.count(b.towerItem)
                     + "\t" + b.inDepot(b.scaffoldItem) + "\t" + b.inDepot(b.towerItem) + "\t" + b.ropeUndone + "\t" + b.broken
                     + "\t" + (b.cx() - b.g.ox) + "\t" + (b.cy() - b.g.oy) + "\t" + (b.cz() - b.g.oz) + "\t" + worldCols.get() + "\t" + Long.toHexString(fp) + "\t" + use(b));
-                if (t % (EVERY * 50) == 0) tl.flush();
+                if (bt % (EVERY * 50) == 0) tl.flush();
             } catch (IOException e) { throw new IllegalStateException(e); }
         }
         if (save) {
             StringBuilder s = new StringBuilder();
             for (var e : meta.entrySet()) s.append(e.getKey()).append('=').append(e.getValue()).append('\n');
-            s.append("tick=").append(t).append('\n').append("fp=").append(Long.toHexString(fp)).append('\n')
+            s.append("tick=").append(t).append('\n').append("bot_tick=").append(bt).append('\n').append("fp=").append(Long.toHexString(fp)).append('\n')
              .append("placed=").append(b.placed).append('\n').append("done=").append(done[0]).append('\n')
              .append("scaffold=").append(b.scaffold.size()).append('\n').append("pos=").append(b.c.x()).append(',').append(b.c.y()).append(',').append(b.c.z()).append('\n')
              .append("world=").append(worldCols.get()).append('\n');
             try { Files.writeString(Paths.get(SAVE == null ? "ckpt.txt" : SAVE), s.toString()); } catch (IOException e) { throw new IllegalStateException(e); }
             verdict = "saved@" + t;
-            report("CKPT saved tick=" + t + " fp=" + Long.toHexString(fp), SAVE == null ? "ckpt.txt" : SAVE);
+            report("CKPT saved tick=" + t + " bot_tick=" + bt + " fp=" + Long.toHexString(fp), SAVE == null ? "ckpt.txt" : SAVE);
             if (STOP) throw new Body.OutOfTime();
         }
         if (check) {

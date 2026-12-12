@@ -338,6 +338,7 @@ public final class SurvivalRun {
         mcb.bot.Ckpt.reset();
         mcb.bot.Ckpt.meta.clear(); mcb.bot.Ckpt.meta.put("build", build); mcb.bot.Ckpt.meta.put("seed", String.valueOf(seed)); mcb.bot.Ckpt.meta.put("wseed", String.valueOf(wseed)); mcb.bot.Ckpt.meta.put("site", ox + "," + oz);
         mcb.bot.Ckpt.worldFp = () -> worldFp(env);
+        mcb.bot.Ckpt.runClock = () -> st.ticks;   // (12-12) MCB_CKPT_AT / FROM_TICK / resume on the RUN clock (ticks_real), not Builder.ticks (MCB_TIMER: ~1.6 client ticks per server tick)
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
         int stone = Block.getId(Blocks.STONE.defaultBlockState());
