@@ -1129,6 +1129,17 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
 
+    /** (default3 12-12, the harness hang watchdog) The trace of the run still in progress - the run is hung - with the
+     *  given row: the pending writer if a run just ended, else the live one (Trace.sink). Called from the watchdog's
+     *  thread while the run's thread is stuck; a failure is logged to trace-errors.log and null returned. */
+    public static Path writeActive(String header, String row, Map<String, Object> meta) {
+        TraceWriter w = pending != null ? pending : (mcb.bot.Trace.sink instanceof TraceWriter t ? t : null);
+        pending = null;
+        if (w == null) return null;
+        try { return w.write(header.split("\t", -1), row.split("\t", -1), meta); }
+        catch (Throwable e) { failed("hang trace not written", e); return null; }
+    }
+
     /** Ladder: the row of the run that just ended is known: write its trace. */
     public static Path finishPending(String header, String row, Map<String, Object> meta) {
         TraceWriter w = pending;
