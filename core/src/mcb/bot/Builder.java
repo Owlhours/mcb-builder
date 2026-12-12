@@ -1944,6 +1944,7 @@ public final class Builder extends Supplies {
     public long flees, fleeTicks;
     /** (survival) Items that are food (set by the runner). */
     public final java.util.Set<Integer> foods = new java.util.HashSet<>();
+    @Override boolean isFood(int it) { return foods.contains(it); }
     /** (survival) The bed: head cell x,y,z and the cell to stand in beside it; null = none. */
     public int[] bed;
     public long meals, sleeps, nightWaits, nightTicks;

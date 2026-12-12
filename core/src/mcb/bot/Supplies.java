@@ -1007,12 +1007,17 @@ abstract class Supplies extends Scaffolds {
      *  the take then had no free slot (a2247ce0 salt 4: 108k ticks deadlocked; the hut's empty spare chests never opened).
      *  Off by default. */
     static final boolean PUT_SPARE = Sw.env("MCB_PUTSPARE") != null;
+    /** the bot eats this item (Builder.foods) */
+    abstract boolean isFood(int it);
     public static long putSpareTrips, putSpareStacks, putSpareFails;
     void putSpare() {
         if (!PUT_SPARE || depot || freeSlots() > 1) return;
         java.util.Set<Integer> held = new java.util.HashSet<>();
         for (Site.Stock s : stock) if (s.count > 0) held.add(s.item);
-        java.util.function.IntPredicate debris = it -> it != ItemInfo.NONE && it != ItemInfo.AIR && !held.contains(it) && it != scaffoldItem && it != towerItem && !keepItem(it);
+        // (12-12 fix: a2247ce0 on the null starved, 9 of 15 deaths: the carried food went into the spare chest as debris) never
+        // the bot's food, nor anything that stacks to 16 or less (tools, armour, buckets, totems, pearls): only bulk debris
+        java.util.function.IntPredicate debris = it -> it != ItemInfo.NONE && it != ItemInfo.AIR && !held.contains(it) && it != scaffoldItem && it != towerItem && !keepItem(it)
+            && !isFood(it) && ItemInfo.maxStack(it) > 16;
         int n = 0;
         for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && debris.test(st.getItem())) n++; }
         if (n == 0) return;
