@@ -1448,6 +1448,16 @@ abstract class Supplies extends Scaffolds {
     public static long supplyNewStands, supplyGone, supplyWaits, supplyFails, supplyRounds;
     /** MCB_SUPPLYFIX_ROUNDS (4): after the repair, rounds of wait + repair again while the build fails (see Builder.run). */
     static final int SUPPLY_ROUNDS = Sw.envInt("MCB_SUPPLYFIX_ROUNDS", 4);
+    /** (survmid) MCB_SUPPLYWAITCAP (off; with MCB_SUPPLYFIX): the wait-and-retry of recoverAccess only while waiting can help
+     *  (a hostile mob within 16 blocks, or night/thunder), and no waits at all for a container whose recovery already
+     *  failed twice (then it is as before SUPPLYFIX: no stand, stranded at once). */
+    static final boolean WAIT_CAP = SUPPLY_FIX && Sw.env("MCB_SUPPLYWAITCAP") != null;
+    public static long supplyWaitsSkipped;
+    final java.util.HashMap<Integer, Integer> supplyFullFails = new java.util.HashMap<>();
+    private boolean waitHelps() {
+        long t = c.dayTime();
+        return c.hostiles(16).length > 0 || (t >= 12542 && t < 23460) || c.thunder();
+    }
     /** Ticks of the last full failure (all waits used): another full round only after SUPPLY_WAIT * SUPPLY_WAITS more. */
     long supplyFailTick = -1_000_000;
 
@@ -1461,8 +1471,13 @@ abstract class Supplies extends Scaffolds {
             return 0;
         }
         if (ticks - supplyFailTick < (long) SUPPLY_WAIT * SUPPLY_WAITS) return -1;
-        for (int round = 0; round <= SUPPLY_WAITS && !c.dead(); round++) {
+        int ckey = (x * 31 + y) * 31 + z;
+        int rounds = WAIT_CAP && supplyFullFails.getOrDefault(ckey, 0) >= 2 ? 0 : SUPPLY_WAITS;
+        for (int round = 0; round <= rounds && !c.dead(); round++) {
             if (round > 0) {
+                // (survmid) MCB_SUPPLYWAITCAP: waiting only helps against what passes (mobs at the way, the night); when the
+                // way is blocked by the build itself it never does (3aa40858 client: 336 waits, FAIL; SUPPLYFIX off: PASS)
+                if (WAIT_CAP && !waitHelps()) { supplyWaitsSkipped++; break; }
                 supplyWaits++;
                 if (Trace.sink != null) Trace.sink.event(ticks, "supply_wait", x, y, z, "no stand in reach of the container could be reached; waiting " + SUPPLY_WAIT);
                 for (int w = 0; w < SUPPLY_WAIT && !c.dead(); w++) { if (w % 20 == 0) careHook(); tick(); }
@@ -1477,6 +1492,7 @@ abstract class Supplies extends Scaffolds {
             }
         }
         supplyFails++; supplyFailTick = ticks;
+        if (WAIT_CAP) supplyFullFails.merge((first.chestX * 31 + first.chestY) * 31 + first.chestZ, 1, Integer::sum);
         if (mayRescan && supplyRescan(x, y, z) > 0) return 2;
         return -1;
     }
