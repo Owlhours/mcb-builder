@@ -1136,6 +1136,8 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         TraceWriter w = pending != null ? pending : (mcb.bot.Trace.sink instanceof TraceWriter t ? t : null);
         pending = null;
         if (w == null) return null;
+        // a hung run was never judged: an empty result (pass false, "hung") so the header can be written
+        if (w.judge == null) { w.judge = new mcb.build.Judge.Result(); w.judge.firstBad = "hung (not judged: the run did not end)"; }
         try { return w.write(header.split("\t", -1), row.split("\t", -1), meta); }
         catch (Throwable e) { failed("hang trace not written", e); return null; }
     }

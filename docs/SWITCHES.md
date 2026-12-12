@@ -271,6 +271,7 @@ Read by the harness or by measurement code; none of them changes a bot decision.
 | `MCB_CKPT_AT` | off | Write a checkpoint at this tick. |
 | `MCB_CKPT_SAVE` | ckpt.txt | The checkpoint file. |
 | `MCB_CKPT_STOP` | off | Stop at the checkpoint. |
+| `MCB_CKPT_LOG` | the record file + `.verdict` | (scenarios, ckpt-resume fix 12-11) Where the checkpoint lines are appended (besides the process's raw stderr); default `MCB_CKPT_SAVE` / `MCB_RESUME` + `.verdict`. |
 | `MCB_RESUME` | off | Resume from a checkpoint record. |
 | `MCB_FROM_TICK` | 0 | Checkpoint-armed knobs act from this tick on. |
 | `MCB_SCAFDUMP` | off | File: every `MCB_SCAFDUMP_EVERY` ticks one line per standing temporary block. |
