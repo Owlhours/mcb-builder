@@ -542,7 +542,40 @@ public final class Builder extends Supplies {
         if (w == 0 || scaffold.contains(i)) return false;
         int t = g.tgt[i];
         if (t != 0 && (matches(w, t) || StateInfo.loose[w] == StateInfo.loose[t])) return false;
+        if (LEFT_PAIR && partOfCorrect(i, w)) { leftPairKept++; return false; }
         return true;
+    }
+
+    /** (survmid) MCB_LEFTPAIR: the clearing passes do not take down the second part of a two-part block (an extended
+     *  piston's head, a door's or tall plant's upper half, a bed's head) whose first part stands correct: breaking it takes
+     *  the correct part with it (abd9b6a5: both sticky pistons lost in the left clear in 7 of 7 salts; 2 failed). */
+    public static final boolean LEFT_PAIR = Sw.env("MCB_LEFTPAIR") != null;
+    public long leftPairKept;
+    private boolean partOfCorrect(int i, int w) {
+        if (!StateInfo.technical[w] && !StateInfo.secondary[w]) return false;
+        String n = StateInfo.name(w);
+        if (n == null) return false;
+        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i), px = x, py = y, pz = z;
+        String f = prop(n, "facing");
+        if (n.contains("piston_head") || n.contains("_bed") && "head".equals(prop(n, "part"))) {
+            if (f == null) return false;
+            switch (f) {   // the first part is one step against the facing
+                case "north" -> pz++; case "south" -> pz--; case "east" -> px--; case "west" -> px++; case "up" -> py--; case "down" -> py++;
+                default -> { return false; }
+            }
+        } else if ("upper".equals(prop(n, "half"))) py--;
+        else return false;
+        if (!g.in(px, py, pz)) return false;
+        int j = g.idx(px, py, pz), pw = g.cur[j], pt = g.tgt[j];
+        return pw != 0 && pt != 0 && matches(pw, pt);
+    }
+
+    private static String prop(String name, String key) {
+        int k = name.indexOf(key + "=");
+        if (k < 0) return null;
+        int e = k + key.length() + 1, end = e;
+        while (end < name.length() && name.charAt(end) != ',' && name.charAt(end) != ']') end++;
+        return name.substring(e, end);
     }
 
     private boolean clearCell(int i) {
