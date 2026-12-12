@@ -1177,7 +1177,9 @@ public final class SurvivalRun {
                         long toDay = 24000 + 300 - tod;
                         if (st.ticks + toDay < deadline - 1500) {
                             long t0 = st.ticks;
-                            while (st.ticks - t0 < toDay && !hostileNear(level, List.of(botAt(client)), 6)) r2.idle(40);
+                            // (a dead bot's idle() does nothing, so st.ticks would never move: leave the loop - the run hung here
+                            // until the wall guard, 5f7bf626; fix from scenarios diag-recwait 899a51f)
+                            while (st.ticks - t0 < toDay && !client.player.isDeadOrDying() && !hostileNear(level, List.of(botAt(client)), 6)) r2.idle(40);
                             st.recWait += st.ticks - t0;
                             event(tw0, st.ticks, "recover_wait", null, (st.ticks - t0) + " ticks for daylight");
                         }
@@ -1185,7 +1187,7 @@ public final class SurvivalRun {
                 }
                 if (RECOVER_WAIT || attempt > 0) {
                     long t0 = st.ticks;
-                    while (st.ticks < deadline - 2500 && hostileNear(level, spots, 24) && !hostileNear(level, List.of(botAt(client)), 8)) r2.idle(40);
+                    while (st.ticks < deadline - 2500 && !client.player.isDeadOrDying() && hostileNear(level, spots, 24) && !hostileNear(level, List.of(botAt(client)), 8)) r2.idle(40);
                     st.recWait += st.ticks - t0;
                     if (st.ticks > t0) event(tw0, st.ticks, "recover_wait", null, (st.ticks - t0) + " ticks");
                     giveUp = attempt > 0 && (hostileNear(level, spots, 24) || hostileNear(level, List.of(botAt(client)), 8));
