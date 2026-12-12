@@ -71,7 +71,8 @@ public final class Sw {
         // not a reason to give cells up: unstrand / pit escape / wait / retry first), MCB_ATTACKREL (one tick with the
         // attack key up after a screen, before a break), MCB_CREEPER=7 (creeper handling radius). Survival only (as
         // judged); MCB_<X>=off turns each off.
-        Map.entry("MCB_SUPPLYFIX", "1"), Map.entry("MCB_PITESCAPE", "1"), Map.entry("MCB_STRANDHOLD", "1"),
+        // (SUPPLYWAITCAP: narrow-switch rule 12-12, with SUPPLYFIX; MCB_SUPPLYWAITCAP=off turns it off)
+        Map.entry("MCB_SUPPLYFIX", "1"), Map.entry("MCB_SUPPLYWAITCAP", "1"), Map.entry("MCB_PITESCAPE", "1"), Map.entry("MCB_STRANDHOLD", "1"),
         Map.entry("MCB_ATTACKREL", "1"), Map.entry("MCB_CREEPER", "7"),
         // idea-fluids, recheck on q0e3 by loops 2026-12-11 (owner rule: BETTER or equal on the fluid builds, no harm in
         // survival): the bot pours the schematic's water and lava source cells from a bucket, last. fluid37 (depot) bad
@@ -117,12 +118,12 @@ public final class Sw {
     static final java.util.Set<String> SURVIVAL_ONLY = java.util.Set.of(
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
-        "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER",
+        "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_SUPPLYWAITCAP", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER",
         "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP", "MCB_OOSMEMO", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_LEFTPAIR");
     /** (owner Q5 12-11) The recovery switches also take their survival-only defaults in a client world (the client env
      *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
     static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(
-        "MCB_SUPPLYFIX", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER");
+        "MCB_SUPPLYFIX", "MCB_SUPPLYWAITCAP", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER");
     private static volatile boolean client;
     /** (owner Q5) This process runs a client world (ClientRun, the client mod): the CLIENT_TOO switches take their
      *  defaults from here on. Fails if one of them was already read (its reader would keep the off value). */
