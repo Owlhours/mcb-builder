@@ -98,6 +98,24 @@ class JudgeTest {
         assertEquals(2, Judge.judge(t1, w1).wrong);   // no layer given: as before
     }
 
+    /** (judge parity 12-12) one top-layer cell, judged WITH the layer above the box (what the survival harness and, from
+     *  next4, the client env / client mod pass) and WITHOUT it: the five cases of the parity note. */
+    @Test void topLayerSoilWithAndWithoutTheAboveLayer() {
+        boolean[] kg = StateInfo.killsGrass;
+        StateInfo.killsGrass = new boolean[StateInfo.air.length];
+        StateInfo.killsGrass[SimplePalette.STONE] = true;
+        try {
+            int G = SimplePalette.GRASS, D = SimplePalette.DIRT, S = SimplePalette.STONE, A = SimplePalette.AIR;
+            int[][] cases = { {G, D, S, 1, 0}, {G, D, A, 0, 0}, {D, G, A, 1, 0}, {D, G, S, 0, 0}, {D, D, A, 1, 1} };   // target, world, above, pass with, pass without
+            for (int[] k : cases) {
+                Target t = new Target(new Schem(1, 1, 1, new char[] {(char) k[0]}));
+                char[] w = {(char) k[1]};
+                assertEquals(k[3] == 1, Judge.judge(t, w, null, new char[] {(char) k[2]}).pass, java.util.Arrays.toString(k) + " with the layer");
+                assertEquals(k[4] == 1, Judge.judge(t, w).pass, java.util.Arrays.toString(k) + " without the layer");
+            }
+        } finally { StateInfo.killsGrass = kg; }
+    }
+
     @Test void decorationIsExempt() {
         Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.TORCH}));
         Judge.Result r = Judge.judge(t, new char[] {(char) SimplePalette.PLANKS, 0});

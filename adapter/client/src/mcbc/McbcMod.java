@@ -248,7 +248,9 @@ public final class McbcMod implements ClientModInitializer {
     private static int judge(CommandContext<FabricClientCommandSource> c) {
         Job j = Driver.job != null ? Driver.job : Driver.last;
         if (j == null || j.site == null) return fail(c, "no build to judge yet");
-        Judge.Result r = Judge.judge(j.target, j.site.snapshot(mcb.mc.Convert.view(c.getSource().getLevel())), new mcb.mc.GameSurvival(c.getSource().getLevel()));
+        var lv = c.getSource().getLevel();   // (judge parity 12-12) with the layer above the box, as the survival harness
+        Judge.Result r = Judge.judge(j.target, j.site.snapshot(mcb.mc.Convert.view(lv)), new mcb.mc.GameSurvival(lv),
+            lv.isOutsideBuildHeight(j.site.oy + j.target.sy) ? null : j.site.aboveLayer(mcb.mc.Convert.view(lv)));
         say(c, j.name + ": " + (r.pass ? "PASS" : "FAIL") + " - " + r.failedSections + " of " + r.sections + " sections fail; judged cells " + r.targetCells + ", missing " + r.missing + ", wrong " + r.wrong + ", left behind " + r.leftover + " (as this client sees the world)");
         if (!r.firstBad.isEmpty()) say(c, "  first: " + r.firstBad);
         return r.pass ? 1 : 0;

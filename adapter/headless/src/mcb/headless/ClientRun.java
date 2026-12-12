@@ -277,7 +277,9 @@ public final class ClientRun {
         for (int i = 0; i < 5; i++) { env.tickServer(); if (tw != null) try { tw.settleTick(); } catch (Throwable e) { tw = tw.drop("settleTick", e); } }
         char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(env.level);
-        out.judge = Judge.judge(target, snap, surv);
+        // (judge parity 12-12) the layer above the box, as SurvivalRun gives it (the Q9 soil rules read it); none above the build height
+        char[] above = env.level.isOutsideBuildHeight(site.oy + target.sy) ? null : site.aboveLayer(mcb.mc.Convert.view(env.level));
+        out.judge = Judge.judge(target, snap, surv, above);
         if (tw != null) try { tw.judged(out.judge, snap, surv); } catch (Throwable e) { tw = tw.drop("judged", e); }
         if (tw != null) {
             if (TraceWriter.deferWrite) TraceWriter.pending = tw;
