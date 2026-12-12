@@ -10,7 +10,7 @@
 # overlays under adapter/versions/<mc>/) and the mod's own glue (adapter/builder/src).
 #
 # Needs: bash, curl, unzip, sha1sum, and a JDK 25 (javac, jar).
-# Usage: builder/build.sh [version]          (default 1.0.0; MC=<version> picks the Minecraft version, default 26.2)
+# Usage: builder/build.sh [version]          (default 1.3.0; MC=<version> picks the Minecraft version, default 26.2)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 V=${1:-1.0.0}

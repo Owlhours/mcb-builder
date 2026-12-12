@@ -9,6 +9,7 @@
 # Names in the "Read outside this repository" section of docs/SWITCHES.md (the mcb-sim harness) count as read.
 # prompts.md is the owner's words as they were said and is not checked.
 set -euo pipefail
+export LC_ALL=C   # comm and sort need one byte order (a UTF-8 locale made comm report "not in sorted order")
 cd "$(dirname "$0")/.."
 REG=docs/SWITCHES.md
 SW=core/src/mcb/bot/Sw.java

@@ -1,7 +1,7 @@
 # History
 
 How the bot got from nothing to 963 / 1,000 in ten days, what each named revision does, how to read the git log,
-and what changed for 1.1.0 and 1.2.0.
+and what changed for 1.1.0, 1.2.0 and 1.3.0.
 
 ## The git history
 
@@ -133,6 +133,61 @@ then under overload (16 processes on 8 cores: baseline 1 in 16, new code 2 in 16
 version differences in two small per-version classes; see [../adapter/versions/README.md](../adapter/versions/README.md).
 On 26.3 the gate passes with its own expected rows: 29 of 31 builds take exactly the 26.2 course; two differ by a
 rounding difference that comes from the 26.3 test world's ground being at another height.
+
+## 1.3.0 (2026-12-12): builder 1.3.0, client 0.5.0
+
+Release 1.3.0 is the work of 12-07 to 12-12: the bot was run through many more survival builds (natural terrain,
+hunger, mobs, a night in a hut, a death and a way back), the ways it got stuck or lost were found one by one, and
+each fix went in behind a switch. Everything below was measured in the real game code (headless, repeatable runs),
+paired against the build before it. Depot results are unchanged: the 130 development builds at three sites give
+384 passes before and after, with identical rows.
+
+**What is different for a user**
+- **Survival is more reliable.** The bot recovers better after a death (it waits out the night, fetches its drops,
+  gets itself out of a pit or a flooded stand), fights back with more care (stale targets dropped, fighting from
+  water), clears vines and trees that block a build, fills dips under plants, and no longer waits forever when the
+  chest it needs cannot be reached. A night in the hut is skipped by logging off for it (`MCB_LOGOFF=night`).
+- **Pistons and beds keep their clean-up.** The clean-up used to tear down a piston head or a bed half and lose a
+  block that was already right; it now keeps them.
+- **Spare blocks are put back.** In survival the bot chests spare blocks it has no use for, so debris filling its
+  inventory no longer deadlocks a build. Food, tools, armour and buckets are never chested.
+- **Runs can be recorded and resumed.** Replay traces carry a clock that matches the run, a run can stop and resume
+  from a checkpoint (`MCB_CKPT_AT`, `MCB_FROM_TICK`).
+- **Water is not part of this release.** Pouring water and lava (`MCB_FLUIDS`) is off by default: it still drowns
+  the bot on some builds. The pouring code is in the tree but needs `MCB_FLUIDS=1` and does not change a default run.
+
+**Switches that are on by default in survival** (each turns off with `MCB_<NAME>=off`; `MCB_STOCK=1` turns all of
+them off): `LEFTPAIR`, `SUPPLYWAITCAP`, `PUTSPARE` (new in this release), `OOSMEMO`, `FIGHTSTALE`, `FIGHTWATER`,
+`LEFTCLEAR`, `TREEFELL=2`, `LEVELGAP`, `UNTRAP`, `EGESCAPE`, `SUPPLYFIX`, `PITESCAPE`, `STRANDHOLD`, `ATTACKREL`,
+`CREEPER=7`, `LOGOFF=night`. `CHESTDIRECT` and `TOWERSTRIP` are on in every world. The full list with a line each
+is in [SWITCHES.md](SWITCHES.md). `MCB_TIMER=customv2` (a travel-mode tick pacing for survival) is on in the lab
+and still needs a real-server check before use on 9b9t.
+
+**The three switches added last, and what they measured**
+
+| switch | what it does | measured (paired, same builds, seeds) |
+|---|---|---|
+| `LEFTPAIR` | The clean-up keeps a piston head, an upper half or a bed head whose first part stands. | survival 49 → 49 passes, bad cells 1 better / 0 worse, ticks ×0.992; the piston-clean-up scenario fails without it and passes with it |
+| `SUPPLYWAITCAP` | The "no stand in reach of the container, wait 600" loop of `SUPPLYFIX` waits only at night or with mobs near, and gives up after two failed rounds per container. | one 3-hour client build that failed (10,612 cells missing) now passes (167 missing); survival 49 → 49, no harm; 10 other client builds identical |
+| `PUTSPARE` | Puts spare building blocks back in a chest (never food, tools, armour or buckets). | six seeds, 330 build pairs: 297 → 297 passes, bad cells 42 better / 26 worse (p 0.068), deaths 9 / 9; a build that deadlocked for 3.4 million ticks now finishes |
+
+**Measured on the finished release (`next5c`)**
+
+| world | result |
+|---|---|
+| survival, 55 builds × 6 seeds, against the earlier tree's own rows | 297 → 297 passes (5 won, 5 lost, p 1.00); bad cells 46 better / 37 worse (p 0.38); deaths 9 better / 12 worse; ticks ×1.015 |
+| depot, 130 builds × 3 sites | 384 → 384, 130 of 130 rows identical |
+| client, 130 builds × 3 sites × 3 runs | 308.7 → 321 passes (24 won, 12 lost, p 0.065); bad cells 69 better / 90 worse (p 0.11, not shown); no crash or wall-clock rows |
+
+So 1.3.0 is a reliability release, not a pass-rate jump: survival passes are level and several builds that used to
+deadlock, stall or die now finish, which the per-switch scenarios and rows show.
+
+**Known**
+- In the client world a build's result can depend on whether it was the first build in its game process: about 5
+  of 130 builds per arm change verdict between a fresh process and a later build in a shared one (the depot is
+  unaffected). Compare client rows like with like. The cause is not found.
+- Water and lava pouring is off (above); one drowning case in a flooded pit is still open.
+- Eating, the night log-off and the tick pacing were measured headless, not yet in a live game on 9b9t.
 
 ## 1.2.0 (2026-12-07): builder 1.2.0, client 0.4.0
 

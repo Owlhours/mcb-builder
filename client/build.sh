@@ -8,10 +8,10 @@
 #   - Fabric Loader, Sponge Mixin and Fabric API, from maven.fabricmc.net
 #
 # Needs: bash, curl, unzip, sha1sum, python3, and a JDK 25 (javac, jar).
-# Usage: client/build.sh [version]          (default 0.2.0; MC=<version> picks the Minecraft version, default 26.2)
+# Usage: client/build.sh [version]          (default 0.5.0; MC=<version> picks the Minecraft version, default 26.2)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-V=${1:-0.2.0}
+V=${1:-0.5.0}
 . tools/deps.sh
 client_cp
 fabric_cp
