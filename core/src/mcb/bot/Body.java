@@ -193,6 +193,41 @@ public class Body {
      * MCB_CATCH_MIN=&lt;blocks&gt; (default 4: the shortest fall that costs health).
      */
     public static boolean CATCH = Sw.env("MCB_CATCH") != null;
+    /** (default3 12-13, owner: "near 100% reliable") MCB_CATCHSIDE (off; with MCB_CATCH): a landing with no full flat top
+     *  (fence, carpet, lantern, chain, slab, stairs: "nofloor") gets its piece in a NEIGHBOURING column instead: the
+     *  nearest of the 8 neighbours where a piece can stand (the cell free, a sturdy top under it, the piece's top above
+     *  the landing's top, room for the body above it); the bot clicks that floor's top face and steers into the column
+     *  (forward toward its centre, not sneaking: full air control), sneaking once over it so it passes into the piece. */
+    public static final boolean CATCH_SIDE = Sw.env("MCB_CATCHSIDE") != null;
+    /** Catches that used a neighbouring column (fires), and of those the falls that ended without damage. */
+    public long catchSideFires, catchSideSaved;
+    private boolean catchSideOn;
+    /** Picks (once per fall) and keeps the neighbouring column for MCB_CATCHSIDE, sets catchX/Y/Z to the piece's cell and
+     *  the movement keys; false: no neighbour will do. */
+    private boolean catchSide(double[] land, int fx, int fz) {
+        if (!catchSideOn) {
+            int Y = (int) Math.floor(land[0]);   // piece cell: its top Y+1 is above the landing's top
+            double px = land[5], pz = land[6], best = Double.MAX_VALUE; int bx = 0, bz = 0; boolean found = false;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                int nx = fx + dx, nz = fz + dz;
+                int cell = c.blockAt(nx, Y, nz), below = c.blockAt(nx, Y - 1, nz);
+                if (!(StateInfo.air[cell] || StateInfo.replaceable[cell]) || StateInfo.fluid[cell] || !StateInfo.sturdyTop[below]) continue;
+                boolean room = true;
+                for (int y = Y + 1; y <= Math.min(Y + 24, (int) Math.floor(c.y()) + 2) && room; y++) { int s2 = c.blockAt(nx, y, nz); room = StateInfo.air[s2] || StateInfo.noCollision[s2]; }
+                if (!room) continue;
+                double d = Math.hypot(nx + 0.5 - px, nz + 0.5 - pz);
+                if (d < best) { best = d; bx = nx; bz = nz; found = true; }
+            }
+            if (!found) return false;
+            catchSideOn = true; catchSideFires++; catchX = bx; catchY = Y; catchZ = bz;
+        }
+        // steer: toward the column's centre, not sneaking, until the feet are well inside it; then sneak into the piece
+        double dxc = catchX + 0.5 - c.x(), dzc = catchZ + 0.5 - c.z();
+        boolean over = Math.abs(dxc) < 0.25 && Math.abs(dzc) < 0.25;
+        c.keys(!over, false, false, false, false, over, false);
+        return true;
+    }
     static final double CATCH_MIN = Double.parseDouble(Sw.env("MCB_CATCH_MIN") == null ? "4" : Sw.env("MCB_CATCH_MIN"));
     /** Counters: falls the catch took on (fires), pieces placed, falls caught without damage (saved), caught but hurt,
      *  missed (no piece placed in time), and why it could not act: no scaffolding in the hotbar, no floor to place on,
@@ -330,9 +365,10 @@ public class Body {
         if ((int) land[1] != fx || (int) land[2] != fz) { catchWhy = "edge"; return; }
         int by = (int) land[3];
         int under = c.blockAt(fx, by, fz), cell = c.blockAt(fx, by + 1, fz);
-        if (land[0] != by + 1 || !StateInfo.sturdyTop[under] || !(StateInfo.air[cell] || StateInfo.replaceable[cell])) { catchWhy = "nofloor"; return; }
+        if (land[0] != by + 1 || !StateInfo.sturdyTop[under] || !(StateInfo.air[cell] || StateInfo.replaceable[cell])) {
+            if (!CATCH_SIDE || !catchSide(land, fx, fz)) { catchWhy = "nofloor"; return; }
+        } else { catchSideOn = false; catchX = fx; catchY = by + 1; catchZ = fz; }
         catchWhy = "reach";
-        catchX = fx; catchY = by + 1; catchZ = fz;
         if (c.isBreaking()) c.holdAttack(false);
         c.holdUse(false);
         c.selectSlot(catchSlot);
@@ -364,6 +400,8 @@ public class Body {
         // landed (or held by the piece): the outcome
         boolean hurt = c.health() < catchHp;
         if (catchSwap == 1 || catchSwap == 2) { c.closeScreen(); inventoryOpenByMe = false; }
+        if (catchSideOn && !hurt) catchSideSaved++;
+        catchSideOn = false;
         if (catchBooked) { if (hurt) catchHurt++; else { catchSaved++; catchByH.get(catchBucket(catchFd))[1]++; } }
         else if (catchWhy.equals("sneak")) { if (hurt) catchHurt++; else { catchSneak++; catchByH.get(catchBucket(catchFd))[1]++; } }
         else if (!hurt) catchFalse++;
