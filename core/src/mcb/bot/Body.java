@@ -447,6 +447,10 @@ public class Body {
      * clean-up takes it). Returns true when the feet came down to the floor without damage. Counters bd*.
      */
     public static final boolean BLOCK_DOWN = Sw.env("MCB_BLOCKDOWN") != null;
+    /** The blocks blockDown put down itself (packed x,y,z): its own, so it may break them. */
+    private final it.unimi.dsi.fastutil.longs.LongOpenHashSet bdOwn = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    private static long bdKey(int x, int y, int z) { return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF); }
+    protected boolean bdOwned(int x, int y, int z) { return bdOwn.contains(bdKey(x, y, z)); }
     public long bdRuns, bdSteps, bdPlaced, bdBroken, bdTicks, bdFails;
     public String bdWhy = "";
     private boolean bdFree(int x, int y, int z) { int s = c.blockAt(x, y, z); return StateInfo.air[s] || StateInfo.noCollision[s] && !StateInfo.fluid[s]; }
@@ -458,7 +462,7 @@ public class Body {
         lookAt(ax, ay, az);
         c.forceHit(new mcb.game.Hit(ax, ay, az, face, bx, by, bz, false));
         c.clickUse();
-        for (int k = 0; k < 3; k++) { tick(); if (!StateInfo.air[c.blockAt(tx, ty, tz)]) { bdPlaced++; return true; } }
+        for (int k = 0; k < 3; k++) { tick(); if (!StateInfo.air[c.blockAt(tx, ty, tz)]) { bdPlaced++; bdOwn.add(bdKey(tx, ty, tz)); catchPlaced(tx, ty, tz); return true; } }
         bdWhy = "placement failed"; return false;
     }
     public boolean blockDown(int item, int dirX, int dirZ) {
@@ -488,7 +492,7 @@ public class Body {
                 int d = 0; while (d < 400 && bdFree(x, y - 2 - d, z)) d++;
                 if (d + 1 < CATCH_MIN) {   // the last block: the drop under it is harmless
                     c.keys(false, false, false, false, false, false, false);
-                    if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "last break failed"; bdFails++; return false; }
+                    if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "last break failed: " + breakRefusal; bdFails++; return false; }
                     bdBroken++;
                     for (int k = 0; k < 40 && !c.onGround(); k++) tick();
                     settle();
@@ -497,7 +501,7 @@ public class Body {
                 c.sneak(true);
                 if (!bdFree(x, y - 2, z) || !bdPlace(item, x, y - 1, z, mcb.game.Hit.DOWN, x, y - 2, z)) { if (bdWhy.isEmpty()) bdWhy = "no cell under"; bdFails++; return false; }
                 c.sneak(false);
-                if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "break failed"; bdFails++; return false; }
+                if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "break failed: " + breakRefusal; bdFails++; return false; }
                 bdBroken++;
                 for (int k = 0; k < 20 && !(c.onGround() && (int) Math.floor(c.y()) == y - 1); k++) tick();
                 bdSteps++;
@@ -1265,7 +1269,7 @@ public class Body {
 
     /** ({@link Rules#ownBlocksOnly}) May the block at (x,y,z) be broken? Overridden where the bot knows its own
      *  temporary blocks. */
-    protected boolean mayBreak(int x, int y, int z) { return !rules.ownBlocksOnly || g.inBox(x, y, z); }
+    protected boolean mayBreak(int x, int y, int z) { return bdOwned(x, y, z) || !rules.ownBlocksOnly || g.inBox(x, y, z); }
     public long refusedBreaks, fallBreaksRefused;
     protected boolean dangerousBreak(int x, int y, int z) { return false; }
 

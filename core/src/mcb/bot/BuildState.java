@@ -226,6 +226,7 @@ abstract class BuildState extends Body {
     /** (survmid, MCB_TREEFELL) the natural logs of the tree being felled: may be broken outside the box too. */
     protected it.unimi.dsi.fastutil.ints.IntOpenHashSet treeAllow;
     @Override protected boolean mayBreak(int x, int y, int z) {
+        if (bdOwned(x, y, z)) return true;   // (MCB_BLOCKDOWN: a block the descend put there itself)
         if (!rules.ownBlocksOnly) return true;
         if (isSupplyChest(x, y, z)) return false;
         if (g.inBox(x, y, z)) return true;
