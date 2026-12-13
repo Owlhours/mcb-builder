@@ -132,6 +132,7 @@ public final class Builder extends Supplies {
                 strandHoldRounds++;
                 if (FLOOD_SEAL && StateInfo.water[g.get(cx(), cy(), cz())]) { lastUnstrand = ticks; unstrand(); }
                 if (cy() < g.oy) pitEscape(g.ox + g.sx / 2, g.oy, g.oz + g.sz / 2);
+                if (BLOCK_DOWN && round == 0 && cy() >= g.oy && blockDownStrand()) { stranded = false; restock(y); continue; }
                 if (round > 0 || cy() >= g.oy) for (int w = 0; w < STRAND_HOLD_WAIT && !c.dead() && !timeShort(); w++) { if (w % 20 == 0) careHook(); tick(); }
                 stranded = false;
                 restock(y);
@@ -140,6 +141,29 @@ public final class Builder extends Supplies {
         if (!stranded) strandHoldOk++;
         if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold_end", cx() - g.ox, cy() - g.oy, cz() - g.oz, stranded ? "still stranded" : "back: carried temp " + count(scaffoldItem) + "/" + count(towerItem));
         return !stranded;
+    }
+    public long blockDownStrands;
+    /** (MCB_BLOCKDOWN) Stranded at or above the floor: down with Body.blockDown, in place when the block underfoot is the
+     *  bot's own temporary block, else first out over the nearest side whose cell one below the feet is open air. */
+    boolean blockDownStrand() {
+        if (count(scaffoldItem) < 2) return false;
+        int x = cx(), y = cy(), z = cz();
+        int dx = 0, dz = 0;
+        boolean own = g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z));
+        if (!own) {
+            int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            boolean found = false;
+            for (int[] d : dirs) {
+                int nx = x + d[0], nz = z + d[1];
+                if (StateInfo.air[g.get(nx, y - 1, nz)] && StateInfo.air[g.get(nx, y - 2, nz)] && StateInfo.walkThrough[g.get(nx, y, nz)] && StateInfo.walkThrough[g.get(nx, y + 1, nz)]) { dx = d[0]; dz = d[1]; found = true; break; }
+            }
+            if (!found) return false;
+        }
+        blockDownStrands++;
+        if (Trace.sink != null) Trace.sink.event(ticks, "block_down", x - g.ox, y - g.oy, z - g.oz, own ? "in place" : "out " + dx + "," + dz);
+        boolean ok = blockDown(scaffoldItem, dx, dz);
+        if (Trace.sink != null) Trace.sink.event(ticks, "block_down_end", cx() - g.ox, cy() - g.oy, cz() - g.oz, ok ? "down" : "failed: " + bdWhy);
+        return ok;
     }
     @Override boolean untrapUnstrand() { lastUnstrand = ticks; return unstrand(); }
     @Override boolean unstrand() {
