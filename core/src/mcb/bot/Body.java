@@ -206,8 +206,12 @@ public class Body {
      *  the movement keys; false: no neighbour will do. */
     private boolean catchSide(double[] land, int fx, int fz) {
         if (!catchSideOn) {
-            int Y = (int) Math.floor(land[0]);   // piece cell: its top Y+1 is above the landing's top
-            double px = land[5], pz = land[6], best = Double.MAX_VALUE; int bx = 0, bz = 0; boolean found = false;
+            // piece cell: preferably with its top above the landing's top (caught on the way down even at the column's
+            // edge); else down to two cells lower, at the neighbour's own floor (the bot is steered fully into that column
+            // and lands in the piece, not on the special block)
+            int Y0 = (int) Math.floor(land[0]);
+            double px = land[5], pz = land[6], best = Double.MAX_VALUE; int bx = 0, bz = 0, bY = 0;
+            for (int Y = Y0; Y >= Y0 - 2 && best == Double.MAX_VALUE; Y--)
             for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {   // (the feet's own column too: on an edge it may hold a piece)
                 int nx = fx + dx, nz = fz + dz;
                 int cell = c.blockAt(nx, Y, nz), below = c.blockAt(nx, Y - 1, nz);
@@ -216,10 +220,10 @@ public class Body {
                 for (int y = Y + 1; y <= Math.min(Y + 24, (int) Math.floor(c.y()) + 2) && room; y++) { int s2 = c.blockAt(nx, y, nz); room = StateInfo.air[s2] || StateInfo.noCollision[s2]; }
                 if (!room) continue;
                 double d = Math.hypot(nx + 0.5 - px, nz + 0.5 - pz);
-                if (d < best) { best = d; bx = nx; bz = nz; found = true; }
+                if (d < best) { best = d; bx = nx; bz = nz; bY = Y; }
             }
-            if (!found) return false;
-            catchSideOn = true; catchSideFires++; catchX = bx; catchY = Y; catchZ = bz;
+            if (best == Double.MAX_VALUE) return false;
+            catchSideOn = true; catchSideFires++; catchX = bx; catchY = bY; catchZ = bz;
         }
         // steer: toward the column's centre, not sneaking, until the feet are well inside it; then sneak into the piece
         double dxc = catchX + 0.5 - c.x(), dzc = catchZ + 0.5 - c.z();
