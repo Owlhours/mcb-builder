@@ -208,8 +208,7 @@ public class Body {
         if (!catchSideOn) {
             int Y = (int) Math.floor(land[0]);   // piece cell: its top Y+1 is above the landing's top
             double px = land[5], pz = land[6], best = Double.MAX_VALUE; int bx = 0, bz = 0; boolean found = false;
-            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-                if (dx == 0 && dz == 0) continue;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {   // (the feet's own column too: on an edge it may hold a piece)
                 int nx = fx + dx, nz = fz + dz;
                 int cell = c.blockAt(nx, Y, nz), below = c.blockAt(nx, Y - 1, nz);
                 if (!(StateInfo.air[cell] || StateInfo.replaceable[cell]) || StateInfo.fluid[cell] || !StateInfo.sturdyTop[below]) continue;
@@ -362,13 +361,20 @@ public class Body {
             return;
         }
         int fx = (int) Math.floor(land[5]), fz = (int) Math.floor(land[6]);
-        if ((int) land[1] != fx || (int) land[2] != fz) { catchWhy = "edge"; return; }
+        if ((int) land[1] != fx || (int) land[2] != fz) {
+            if (!CATCH_SIDE || !catchSide(land, fx, fz)) { catchWhy = "edge"; return; }
+            catchWhy = "reach"; catchClick(); return;
+        }
         int by = (int) land[3];
         int under = c.blockAt(fx, by, fz), cell = c.blockAt(fx, by + 1, fz);
         if (land[0] != by + 1 || !StateInfo.sturdyTop[under] || !(StateInfo.air[cell] || StateInfo.replaceable[cell])) {
             if (!CATCH_SIDE || !catchSide(land, fx, fz)) { catchWhy = "nofloor"; return; }
         } else { catchSideOn = false; catchX = fx; catchY = by + 1; catchZ = fz; }
         catchWhy = "reach";
+        catchClick();
+    }
+    /** Aim at the top face of the floor under (catchX, catchY, catchZ) and click it when in reach. */
+    private void catchClick() {
         if (c.isBreaking()) c.holdAttack(false);
         c.holdUse(false);
         c.selectSlot(catchSlot);
