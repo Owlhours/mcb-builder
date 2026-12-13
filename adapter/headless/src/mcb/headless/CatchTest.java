@@ -71,12 +71,17 @@ public final class CatchTest {
                 case "scaftop" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.SCAFFOLDING.defaultBlockState()); }
                 case "slab" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.STONE_SLAB.defaultBlockState()); }
                 case "wall" -> set(x, fy - 1, z, Blocks.STONE.defaultBlockState());
+                case "fence" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.OAK_FENCE.defaultBlockState()); }   // (gasearch)
+                case "carpet" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.MOSS_CARPET.defaultBlockState()); }   // (gasearch)
+                case "stairs" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.STONE_STAIRS.defaultBlockState()); }   // (gasearch)
+                case "lantern" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.LANTERN.defaultBlockState()); }   // (gasearch)
+                case "chain" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.IRON_CHAIN.defaultBlockState()); }   // (gasearch)
                 default -> throw new IllegalArgumentException(floor);
             }
         }
         // the ledge: a stone column at x0 up to the stand height (a wall to fall along), the bot on top, facing +x
         int top = fy + H - 1;   // the block the bot stands on; its feet at fy + H
-        if (floor.equals("scaftop") || floor.equals("slab")) top++;   // (H measured to the top of the piece/slab cell)
+        if (floor.equals("scaftop") || floor.equals("slab") || java.util.Set.of("fence", "carpet", "stairs", "lantern", "chain").contains(floor)) top++;   // (gasearch: the piece cell too)   // (H measured to the top of the piece/slab cell)
         for (int y = fy; y <= top; y++) set(x0, y, z0, Blocks.STONE.defaultBlockState());
         if (floor.equals("wall")) for (int y = fy; y <= top; y++) set(x0 + 2, y, z0, Blocks.STONE.defaultBlockState());   // (a wall on the far side too: a 1-wide shaft)
         BotClient sh = null;
