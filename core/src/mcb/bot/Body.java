@@ -199,12 +199,17 @@ public class Body {
      *  the landing's top, room for the body above it); the bot clicks that floor's top face and steers into the column
      *  (forward toward its centre, not sneaking: full air control), sneaking once over it so it passes into the piece. */
     public static final boolean CATCH_SIDE = Sw.env("MCB_CATCHSIDE") != null;
+    /** MCB_CATCHSIDE_MIN=&lt;blocks&gt; (default 6): the side catch acts only on falls predicted this long or longer. Shorter
+     *  ones it never saved in the drop test (8-10 ticks: no time to move a column), and in builds the prediction of a short
+     *  fall onto an odd block was often wrong (a harmless 2.4-block drop onto stairs): acting there cost passes. */
+    static final double CATCH_SIDE_MIN = Double.parseDouble(Sw.env("MCB_CATCHSIDE_MIN") == null ? "6" : Sw.env("MCB_CATCHSIDE_MIN"));
     /** Catches that used a neighbouring column (fires), and of those the falls that ended without damage. */
     public long catchSideFires, catchSideSaved;
     private boolean catchSideOn;
     /** Picks (once per fall) and keeps the neighbouring column for MCB_CATCHSIDE, sets catchX/Y/Z to the piece's cell and
      *  the movement keys; false: no neighbour will do. */
     private boolean catchSide(double[] land, int fx, int fz) {
+        if (!catchSideOn && catchFall(land) < CATCH_SIDE_MIN) return false;
         if (!catchSideOn) {
             // piece cell: preferably with its top above the landing's top (caught on the way down even at the column's
             // edge); else down to two cells lower, at the neighbour's own floor (the bot is steered fully into that column
