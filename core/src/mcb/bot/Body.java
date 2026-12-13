@@ -216,6 +216,7 @@ public class Body {
                 int nx = fx + dx, nz = fz + dz;
                 int cell = c.blockAt(nx, Y, nz), below = c.blockAt(nx, Y - 1, nz);
                 if (!(StateInfo.air[cell] || StateInfo.replaceable[cell]) || StateInfo.fluid[cell] || !StateInfo.sturdyTop[below]) continue;
+                if (g.in(nx, Y, nz) && g.tgt[g.idx(nx, Y, nz)] != 0) continue;   // (never into a cell of the build: a piece left there blocks it)
                 boolean room = true;
                 for (int y = Y + 1; y <= Math.min(Y + 24, (int) Math.floor(c.y()) + 2) && room; y++) { int s2 = c.blockAt(nx, y, nz); room = StateInfo.air[s2] || StateInfo.noCollision[s2]; }
                 if (!room) continue;
@@ -366,7 +367,10 @@ public class Body {
         }
         int fx = (int) Math.floor(land[5]), fz = (int) Math.floor(land[6]);
         if ((int) land[1] != fx || (int) land[2] != fz) {
-            if (!CATCH_SIDE || !catchSide(land, fx, fz)) { catchWhy = "edge"; return; }
+            // (only when the block it would land on has no full flat top: an edge over plain full blocks stays as it was -
+            // in builds those are mostly harmless, and a side piece there cost passes)
+            boolean oddLanding = !StateInfo.sturdyTop[c.blockAt((int) land[1], (int) land[3], (int) land[2])];
+            if (!CATCH_SIDE || !oddLanding || !catchSide(land, fx, fz)) { catchWhy = "edge"; return; }
             catchWhy = "reach"; catchClick(); return;
         }
         int by = (int) land[3];
