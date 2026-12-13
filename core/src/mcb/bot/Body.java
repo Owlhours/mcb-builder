@@ -454,9 +454,9 @@ public class Body {
     private boolean bdPlace(int item, int bx, int by, int bz, int face, int tx, int ty, int tz) {
         if (!hold(item)) { bdWhy = "no block"; return false; }
         double ax = bx + 0.5, ay = by + 0.5, az = bz + 0.5;
-        switch (face) { case Hit.DOWN -> ay = by; case Hit.EAST -> ax = bx + 1; case Hit.WEST -> ax = bx; case Hit.SOUTH -> az = bz + 1; case Hit.NORTH -> az = bz; default -> { } }
+        switch (face) { case mcb.game.Hit.DOWN -> ay = by; case mcb.game.Hit.EAST -> ax = bx + 1; case mcb.game.Hit.WEST -> ax = bx; case mcb.game.Hit.SOUTH -> az = bz + 1; case mcb.game.Hit.NORTH -> az = bz; default -> { } }
         lookAt(ax, ay, az);
-        c.forceHit(new Hit(ax, ay, az, face, bx, by, bz, false));
+        c.forceHit(new mcb.game.Hit(ax, ay, az, face, bx, by, bz, false));
         c.clickUse();
         for (int k = 0; k < 3; k++) { tick(); if (!StateInfo.air[c.blockAt(tx, ty, tz)]) { bdPlaced++; return true; } }
         bdWhy = "placement failed"; return false;
@@ -468,7 +468,7 @@ public class Body {
             settle();
             int x = (int) Math.floor(c.x()), y = (int) Math.floor(c.y()), z = (int) Math.floor(c.z());
             if ((dirX != 0 || dirZ != 0) && bdFree(x + dirX, y - 1, z + dirZ)) {
-                int face = dirX > 0 ? Hit.EAST : dirX < 0 ? Hit.WEST : dirZ > 0 ? Hit.SOUTH : Hit.NORTH;
+                int face = dirX > 0 ? mcb.game.Hit.EAST : dirX < 0 ? mcb.game.Hit.WEST : dirZ > 0 ? mcb.game.Hit.SOUTH : mcb.game.Hit.NORTH;
                 c.sneak(true);
                 if (!bdPlace(item, x, y - 1, z, face, x + dirX, y - 1, z + dirZ)) { bdFails++; return false; }
                 // step onto it, sneaking: toward the new block's centre
@@ -495,7 +495,7 @@ public class Body {
                     return c.health() >= hp0;
                 }
                 c.sneak(true);
-                if (!bdFree(x, y - 2, z) || !bdPlace(item, x, y - 1, z, Hit.DOWN, x, y - 2, z)) { if (bdWhy.isEmpty()) bdWhy = "no cell under"; bdFails++; return false; }
+                if (!bdFree(x, y - 2, z) || !bdPlace(item, x, y - 1, z, mcb.game.Hit.DOWN, x, y - 2, z)) { if (bdWhy.isEmpty()) bdWhy = "no cell under"; bdFails++; return false; }
                 c.sneak(false);
                 if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "break failed"; bdFails++; return false; }
                 bdBroken++;
