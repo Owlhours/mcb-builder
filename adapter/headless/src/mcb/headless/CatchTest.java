@@ -71,12 +71,23 @@ public final class CatchTest {
                 case "scaftop" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.SCAFFOLDING.defaultBlockState()); }
                 case "slab" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.STONE_SLAB.defaultBlockState()); }
                 case "wall" -> set(x, fy - 1, z, Blocks.STONE.defaultBlockState());
+                case "fence" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.OAK_FENCE.defaultBlockState()); }   // (gasearch)
+                case "carpet" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.MOSS_CARPET.defaultBlockState()); }   // (gasearch)
+                case "stairs" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.STONE_STAIRS.defaultBlockState()); }   // (gasearch)
+                case "lantern" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.LANTERN.defaultBlockState()); }   // (gasearch)
+                case "chain" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0) set(x, fy, z, Blocks.IRON_CHAIN.defaultBlockState()); }   // (gasearch)
+                // (default3 12-13) "<type>1": the special block only in a 1-wide strip along the fall (dz = 0), plain stone
+                // floor beside it: the common case in builds (a fence line, a carpet strip), where a neighbour can hold a piece
+                case "fence1", "carpet1", "stairs1", "lantern1", "chain1", "slab1" -> { set(x, fy - 1, z, Blocks.STONE.defaultBlockState()); if (dx > 0 && dz == 0) set(x, fy, z, switch (floor) {
+                    case "fence1" -> Blocks.OAK_FENCE.defaultBlockState(); case "carpet1" -> Blocks.MOSS_CARPET.defaultBlockState();
+                    case "stairs1" -> Blocks.STONE_STAIRS.defaultBlockState(); case "lantern1" -> Blocks.LANTERN.defaultBlockState();
+                    case "chain1" -> Blocks.IRON_CHAIN.defaultBlockState(); default -> Blocks.STONE_SLAB.defaultBlockState(); }); }
                 default -> throw new IllegalArgumentException(floor);
             }
         }
         // the ledge: a stone column at x0 up to the stand height (a wall to fall along), the bot on top, facing +x
         int top = fy + H - 1;   // the block the bot stands on; its feet at fy + H
-        if (floor.equals("scaftop") || floor.equals("slab")) top++;   // (H measured to the top of the piece/slab cell)
+        if (floor.equals("scaftop") || floor.equals("slab") || java.util.Set.of("fence", "carpet", "stairs", "lantern", "chain", "fence1", "carpet1", "stairs1", "lantern1", "chain1", "slab1").contains(floor)) top++;   // (gasearch: the piece cell too)   // (H measured to the top of the piece/slab cell)
         for (int y = fy; y <= top; y++) set(x0, y, z0, Blocks.STONE.defaultBlockState());
         if (floor.equals("wall")) for (int y = fy; y <= top; y++) set(x0 + 2, y, z0, Blocks.STONE.defaultBlockState());   // (a wall on the far side too: a 1-wide shaft)
         BotClient sh = null;
