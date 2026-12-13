@@ -134,6 +134,26 @@ version differences in two small per-version classes; see [../adapter/versions/R
 On 26.3 the gate passes with its own expected rows: 29 of 31 builds take exactly the 26.2 course; two differ by a
 rounding difference that comes from the 26.3 test world's ground being at another height.
 
+## 1.3.x (next): the fall catch on odd blocks
+
+The fall catch puts a scaffolding piece under a bot that is falling far enough to get hurt. On a fence, carpet, lantern,
+chain, slab or stairs it could do nothing: the game does not let scaffolding stand on those. Two additions, both on by
+default (owner 12-13; `MCB_CATCHSIDE=off` / `MCB_BLOCKDOWN=off` turn them off):
+- **Side catch** (`MCB_CATCHSIDE`): on a fall of 6 blocks or more onto such a block, the piece goes into the nearest
+  neighbouring column that can hold one, and the bot steers into it on the way down. In a drop test with a 1-wide strip
+  of each block, 4 to 10 of 14 drops are now caught (was 0).
+- **Climbing down** (`MCB_BLOCKDOWN`): a bot stranded high with no way down now goes down with loose blocks: one placed
+  out over the drop, then one under the block it stands on and that block broken, a block at a time. 56 of 56 test
+  descents (4 to 24 blocks, over every odd floor) came down with no damage, about 12 ticks per block of height, using no
+  blocks in the end (each one is picked up again).
+- Why not scaffolding for the way down: by the game's own rules (checked for every one of its 32,366 block states with
+  the new tool mcb.headless.ScaffoldTable) scaffolding only stands on a solid top, on scaffolding, or beside
+  scaffolding - never under a block.
+- Measured on seed 0: client 107 -> 108 passes, survival 50 -> 52, depot unchanged.
+- Limits: the catch still cannot help on a wide area made only of such blocks (no column there can hold a piece), and
+  short falls of 4-5 blocks onto them still cost 1-2 health (too little time to reach another column). Climbing down
+  costs about 12 ticks per block of height.
+
 ## 1.3.0 (2026-12-12): builder 1.3.0, client 0.5.0
 
 Release 1.3.0 is the work of 12-07 to 12-12: the bot was run through many more survival builds (natural terrain,

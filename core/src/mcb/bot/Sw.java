@@ -22,6 +22,10 @@ public final class Sw {
         // deaths experiment 2026-12-05 (int2 REPORT): a scaffolding block placed under a fall that would hurt (client
         // only; real-client pauses 164 -> 94, deaths 6 -> 1). Stays a switch for its fall pattern (anticheat).
         Map.entry("MCB_CATCH", "1"),
+        // default3's catch fix (owner 12-13: "have both on, this only seems like a good thing"): the side catch onto a
+        // neighbouring column for a landing with no full flat top (falls of 6+ blocks), and the loose-block descend when
+        // stranded high. Every env (each only acts where it can: falls that hurt / a stranded bot). =off turns either off.
+        Map.entry("MCB_CATCHSIDE", "1"), Map.entry("MCB_BLOCKDOWN", "1"),
         // deaths fl2 set: refuse an unstuck push that could drop the bot (client only); int2's one real client loss
         // (0f7a3400) is this refusal, so it stays a switch
         Map.entry("MCB_SAFEPUSH", "1"),

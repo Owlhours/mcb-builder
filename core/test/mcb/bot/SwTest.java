@@ -69,6 +69,12 @@ class SwTest {
         assertEquals("3%,1", Sw.resolve("MCB_SURV_SLACK", null, false));
         assertEquals("18", Sw.resolve("MCB_EAT_HP", null, false));
         assertEquals("4", Sw.resolve("MCB_LEVEL", null, false));
+        // owner 12-13: the catch fix, on by default everywhere; =off and MCB_STOCK turn it off
+        for (String k : new String[] {"MCB_CATCHSIDE", "MCB_BLOCKDOWN"}) {
+            assertEquals("1", Sw.resolve(k, null, false), k);
+            assertNull(Sw.resolve(k, "off", false), k + "=off");
+            assertNull(Sw.resolve(k, null, true), k + " with MCB_STOCK");
+        }
         // owner 12-12 ("Yes, on in survival"): PUTSPARE on in a survival world, off in depot/client, =off turns it off
         assertEquals("1", Sw.resolve("MCB_PUTSPARE", null, false, true));
         assertNull(Sw.resolve("MCB_PUTSPARE", null, false, false));
