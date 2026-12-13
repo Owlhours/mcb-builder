@@ -429,6 +429,83 @@ public class Body {
     private boolean catchBooked;
     private int catchBX, catchBY, catchBZ;
     private long catchClicksBooked;
+    // ------------------------------------------------------------------ BLOCKDOWN (catch fix, owner's descend)
+    /**
+     * (default3 12-13, owner's catch design step 3, legal variant) MCB_BLOCKDOWN: a way down a drop that no landing can
+     * catch, with loose full blocks only (scaffolding cannot do it: by the game's own rules - mcb.headless.ScaffoldTable,
+     * all 32,366 states - a scaffolding piece survives only on a sturdy top, on scaffolding, or beside scaffolding; never
+     * under a block nor beside a plain block):
+     * (1) if the drop is beside the bot (dirX/dirZ), click the SIDE face of the block underfoot that faces the drop: a
+     *     loose block appears in the air cell in front (any block may be placed against a solid face; full blocks need no
+     *     support), and the bot walks onto it, sneaking (no slip off the edge);
+     * (2) click the BOTTOM face of the block underfoot (a forced hit, as STILT does; the server accepts any face in
+     *     reach): a loose block appears in the air cell under it; then break the block underfoot and drop one block onto
+     *     the new one (a 1-block fall: no damage; the broken block's drop is picked up where it lands);
+     * (3) repeat (2) until breaking the block underfoot leaves a drop under {@link #CATCH_MIN} (harmless): break it and
+     *     land on the floor.
+     * Leaves nothing behind (each block is broken in turn; the very first one in (1) stays: a temporary block, the
+     * clean-up takes it). Returns true when the feet came down to the floor without damage. Counters bd*.
+     */
+    public static final boolean BLOCK_DOWN = Sw.env("MCB_BLOCKDOWN") != null;
+    public long bdRuns, bdSteps, bdPlaced, bdBroken, bdTicks, bdFails;
+    public String bdWhy = "";
+    private boolean bdFree(int x, int y, int z) { int s = c.blockAt(x, y, z); return StateInfo.air[s] || StateInfo.noCollision[s] && !StateInfo.fluid[s]; }
+    /** Place {@code item} into the air cell beside (bx, by, bz) by clicking that block's face {@code face}; true if it appeared. */
+    private boolean bdPlace(int item, int bx, int by, int bz, int face, int tx, int ty, int tz) {
+        if (!hold(item)) { bdWhy = "no block"; return false; }
+        double ax = bx + 0.5, ay = by + 0.5, az = bz + 0.5;
+        switch (face) { case Hit.DOWN -> ay = by; case Hit.EAST -> ax = bx + 1; case Hit.WEST -> ax = bx; case Hit.SOUTH -> az = bz + 1; case Hit.NORTH -> az = bz; default -> { } }
+        lookAt(ax, ay, az);
+        c.forceHit(new Hit(ax, ay, az, face, bx, by, bz, false));
+        c.clickUse();
+        for (int k = 0; k < 3; k++) { tick(); if (!StateInfo.air[c.blockAt(tx, ty, tz)]) { bdPlaced++; return true; } }
+        bdWhy = "placement failed"; return false;
+    }
+    public boolean blockDown(int item, int dirX, int dirZ) {
+        long t0 = ticks; bdRuns++; bdWhy = "";
+        float hp0 = c.health();
+        try {
+            settle();
+            int x = (int) Math.floor(c.x()), y = (int) Math.floor(c.y()), z = (int) Math.floor(c.z());
+            if ((dirX != 0 || dirZ != 0) && bdFree(x + dirX, y - 1, z + dirZ)) {
+                int face = dirX > 0 ? Hit.EAST : dirX < 0 ? Hit.WEST : dirZ > 0 ? Hit.SOUTH : Hit.NORTH;
+                c.sneak(true);
+                if (!bdPlace(item, x, y - 1, z, face, x + dirX, y - 1, z + dirZ)) { bdFails++; return false; }
+                // step onto it, sneaking: toward the new block's centre
+                int nx = x + dirX, nz = z + dirZ;
+                for (int k = 0; k < 60; k++) {
+                    double dx = nx + 0.5 - c.x(), dz = nz + 0.5 - c.z();
+                    if (Math.abs(dx) < 0.2 && Math.abs(dz) < 0.2) break;
+                    c.look((float) Math.toDegrees(Math.atan2(-dx, dz)), 60f);
+                    c.keys(true, false, false, false, false, true, false);
+                    tick();
+                }
+                c.keys(false, false, false, false, false, true, false); tick();
+                if ((int) Math.floor(c.x()) != nx || (int) Math.floor(c.z()) != nz) { bdWhy = "did not step out"; bdFails++; return false; }
+            }
+            for (int step = 0; step < 512; step++) {
+                x = (int) Math.floor(c.x()); y = (int) Math.floor(c.y()); z = (int) Math.floor(c.z());
+                int d = 0; while (d < 400 && bdFree(x, y - 2 - d, z)) d++;
+                if (d + 1 < CATCH_MIN) {   // the last block: the drop under it is harmless
+                    c.keys(false, false, false, false, false, false, false);
+                    if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "last break failed"; bdFails++; return false; }
+                    bdBroken++;
+                    for (int k = 0; k < 40 && !c.onGround(); k++) tick();
+                    settle();
+                    return c.health() >= hp0;
+                }
+                c.sneak(true);
+                if (!bdFree(x, y - 2, z) || !bdPlace(item, x, y - 1, z, Hit.DOWN, x, y - 2, z)) { if (bdWhy.isEmpty()) bdWhy = "no cell under"; bdFails++; return false; }
+                c.sneak(false);
+                if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "break failed"; bdFails++; return false; }
+                bdBroken++;
+                for (int k = 0; k < 20 && !(c.onGround() && (int) Math.floor(c.y()) == y - 1); k++) tick();
+                bdSteps++;
+            }
+            bdWhy = "too deep"; bdFails++; return false;
+        } finally { bdTicks += ticks - t0; c.sneak(false); }
+    }
+
     /** The catch put a scaffolding piece at (x, y, z): the bot's own temporary block from now on. */
     protected void catchPlaced(int x, int y, int z) { }
     public String catchCounters() {
