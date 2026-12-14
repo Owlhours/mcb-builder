@@ -192,12 +192,21 @@ abstract class Placing extends Moves {
         return false;
     }
 
+    /** (default3 12-14, straggler repair) MCB_EXACTSELF (off): exactClick answers from the placement table, without asking
+     *  the game, when the only thing in the cell may be the bot's own body: from the stance it is planned for, the
+     *  body is not there. Counter exactSelf. */
+    static final boolean EXACT_SELF = Sw.env("MCB_EXACTSELF") != null;
+    public long exactSelf;
     @Override protected boolean exactClick(int x, int y, int z, int want, int nx, int ny, int nz, int face, double ax, double ay, double az, float yaw, float pitch, boolean sneak) {
         int it = StateInfo.item[want];
         if (it == ItemInfo.AIR) return true;
         // (a block that is only imagined there - a column still to be put up - cannot be asked about: the table has to do)
         int believed = g.get(nx, ny, nz);
         if (believed == 0 || c.blockAt(nx, ny, nz) != believed) return true;
+        // (EXACT_SELF) the bot's own body in the cell (it stands there now; the click is planned from another stance): the
+        // game would refuse the block for the body that is in the way, and every stance looks bad - the bot never moves
+        // off (a4fe10w0: a carpet over the wire it stood on). The table answers; the click itself is checked when made.
+        if (EXACT_SELF && bodyIn(x, y, z)) { exactSelf++; return true; }
         Hit hit = new Hit(ax, ay, az, face, nx, ny, nz, false);
         int pred = oracle.predict(it, hit, yaw, pitch, sneak);
         return pred != 0 && StateInfo.loose[pred] == StateInfo.loose[want] && gateOk(pred, want, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
