@@ -1043,7 +1043,14 @@ public final class Builder extends Supplies {
 
     /** Everything after the build proper: the clean-up rounds, the put-off cells in between, the rounds that may
      *  break through, and the mending of what they broke. */
+    /** (default3 12-14, straggler repair 6) MCB_ENDDOWN (off; with MCB_BLOCKDOWN): stranded when the end game begins (no way
+     *  out of where the last cells were placed: 23ad37w1 ended on a strip of bottom slabs 5.5 up, every exit a drop over
+     *  the cap or blocked overhead, and its whole clean-up failed at once - 37 pieces and 11 leftover cells), the bot first
+     *  climbs down with loose blocks (Body.blockDown, as STRANDHOLD does during the build), then cleans up. */
+    static final boolean END_DOWN = Sw.env("MCB_ENDDOWN") != null;
+    public long endDowns;
     void endGame() {
+            if (END_DOWN && BLOCK_DOWN && stranded && !c.dead() && blockDownStrand()) { endDowns++; stranded = false; unreachable.clear(); badStand.clear(); }
             egBest = Long.MAX_VALUE;
             long[] m0 = egMark();
             cleanup();
