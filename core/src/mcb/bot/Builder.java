@@ -149,13 +149,15 @@ public final class Builder extends Supplies {
         if (count(scaffoldItem) < 2) return false;
         int x = cx(), y = cy(), z = cz();
         int dx = 0, dz = 0;
-        boolean own = g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z));
+        // (ENDDOWN) on a half-height floor (feet not at a whole block) the support is in the feet's own cell
+        int sup = END_DOWN && c.y() - Math.floor(c.y()) > 1e-3 ? y : y - 1;
+        boolean own = g.in(x, sup, z) && scaffold.contains(g.idx(x, sup, z));
         if (!own) {
             int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             boolean found = false;
             for (int[] d : dirs) {
                 int nx = x + d[0], nz = z + d[1];
-                if (StateInfo.air[g.get(nx, y - 1, nz)] && StateInfo.air[g.get(nx, y - 2, nz)] && StateInfo.walkThrough[g.get(nx, y, nz)] && StateInfo.walkThrough[g.get(nx, y + 1, nz)]) { dx = d[0]; dz = d[1]; found = true; break; }
+                if (StateInfo.air[g.get(nx, sup, nz)] && StateInfo.air[g.get(nx, sup - 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 2, nz)]) { dx = d[0]; dz = d[1]; found = true; break; }
             }
             if (!found) return false;
         }

@@ -456,6 +456,8 @@ public class Body {
      * clean-up takes it). Returns true when the feet came down to the floor without damage. Counters bd*.
      */
     public static final boolean BLOCK_DOWN = Sw.env("MCB_BLOCKDOWN") != null;
+    /** (MCB_ENDDOWN) blockDown also starts from a half-height floor (the support in the feet's own cell). */
+    static final boolean BD_HALF = Sw.env("MCB_ENDDOWN") != null;
     /** The blocks blockDown put down itself (packed x,y,z): its own, so it may break them. */
     private final it.unimi.dsi.fastutil.longs.LongOpenHashSet bdOwn = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
     private static long bdKey(int x, int y, int z) { return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF); }
@@ -480,10 +482,13 @@ public class Body {
         try {
             settle();
             int x = (int) Math.floor(c.x()), y = (int) Math.floor(c.y()), z = (int) Math.floor(c.z());
-            if ((dirX != 0 || dirZ != 0) && bdFree(x + dirX, y - 1, z + dirZ)) {
+            // (ENDDOWN) a half-height floor (a bottom slab in the feet's own cell): the support is in the feet's cell; the
+            // first block goes beside it, and the bot steps up onto that full block
+            int sup = BD_HALF && c.y() - Math.floor(c.y()) > 1e-3 ? y : y - 1;
+            if ((dirX != 0 || dirZ != 0) && bdFree(x + dirX, sup, z + dirZ)) {
                 int face = dirX > 0 ? mcb.game.Hit.EAST : dirX < 0 ? mcb.game.Hit.WEST : dirZ > 0 ? mcb.game.Hit.SOUTH : mcb.game.Hit.NORTH;
                 c.sneak(true);
-                if (!bdPlace(item, x, y - 1, z, face, x + dirX, y - 1, z + dirZ)) { bdFails++; return false; }
+                if (!bdPlace(item, x, sup, z, face, x + dirX, sup, z + dirZ)) { bdFails++; return false; }
                 // step onto it, sneaking: toward the new block's centre
                 int nx = x + dirX, nz = z + dirZ;
                 for (int k = 0; k < 60; k++) {
