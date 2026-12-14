@@ -110,6 +110,9 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 | `MCB_FASTUNDO` | off | Taking a pillar down: when the next piece lies right under the one just broken, attack stays held on it through the fall, as a player digging down holds the button. |
 | `MCB_AIMX` | off | For blocks that take their state from the click, the click search also tries the four edges of each face at the point nearest the eye. (reach: cost a dev130 build in the capped depot.) |
 | `MCB_LOWCOL` | off | The stance planner also tries a lower temporary column (a second pass, up to 7 below the cell). (reach: gave nothing.) |
+| `MCB_WIDECONE` | off | (noface probe 12-14) When no spot of the stance planner's step 1 gives the click, also the standable spots outside its set in reachDiag's box (dx, dz -4..4, feet -6..+3). |
+| `MCB_CHAINRETRY` | off (0) | (noface probe 12-14) The retry of put-off neighbours after a placement follows the chain, up to N cells per placement: hanging columns of upright logs are built top-down in the main pass. |
+| `MCB_BUDGETX` | 1 | (noface probe 12-14) Every route search's expansion budget (callers' caps and the distance rule) times k. |
 | `MCB_HELPEARLY` | off | `<mask>`, bit 1: in a build with pistons too, a cell with nothing to click on gets its chained helper as soon as the main pass has nothing else to do. (reach: gave nothing.) |
 
 ## Planner numbers (for tuning)
@@ -248,6 +251,7 @@ Read by the harness or by measurement code; none of them changes a bot decision.
 |---|---|---|
 | `MCB_FREELOOK_LOG` | off | Logs each free-look click (`MCB_FREELOOK`). |
 | `MCB_REACHDIAG` | off | Per skipped cell, logs whether some eye position would give the click by the bot's own rules (nat, natx, col, colx, hnat, hcol, none). |
+| `MCB_NOFACEDIAG` | off (0) | (noface 12-14, measuring only, needs a trace) For 1 cell in N: reachDiag's class at the first no-face / no-way put-off (trace event nf_skip), at the main pass's end (nf_main) and at the run's end (nf_end, with a route check). |
 | `MCB_STRANDDIAG` | off | Logs the restock planner's state when a stranding is detected. |
 | `MCB_STOCK` | off | Every baked-in default of `Sw.DEFAULTS` off (each behaviour without it). |
 | `MCB_CHEAT` | off | Cheat ladder rungs, comma-separated (measurement only; see `core/src/mcb/bot/Cheat.java`). |

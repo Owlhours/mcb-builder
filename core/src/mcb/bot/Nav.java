@@ -52,6 +52,9 @@ public final class Nav {
     }
     public static final int C_SWIM = 14;
     static final boolean SWIM_UP = Sw.env("MCB_SWIMUP") != null;
+    /** BUDGET_X (noface probe 12-14, MCB_BUDGETX=k, off = 1): every route search's expansion budget (the callers' caps
+     *  and the distance rule alike) times k. */
+    static final int BUDGET_X = Integer.parseInt(System.getenv().getOrDefault("MCB_BUDGETX", "1"));
     /** (survival) SNOW (MCB_SNOWDIG): powder snow in the way is dug out with the shovel: into the column beside, its powder
      *  snow at feet and head height broken (floor solid), or broken from the head down to the first solid floor and a drop
      *  in (a pit, at most a harmless drop deep). Over a powder-snow floor a BRIDGE step first breaks the powder snow in the
@@ -580,7 +583,7 @@ public final class Nav {
             epoch++; heap.clear(); once = false; newExpanded = 0; length = 0; searches++; reached = -1;
             tx = gx; ty = gy; tz = gz;
             gapNow = gapNowQ;
-            maxExpand = Math.min(maxExpand, effort * (400 + 80 * (Math.abs(gx - sx) + Math.abs(gz - sz) + 3 * Math.abs(gy - sy))) + extraEffort);
+            maxExpand = Math.min(maxExpand, effort * (400 + 80 * (Math.abs(gx - sx) + Math.abs(gz - sz) + 3 * Math.abs(gy - sy))) + extraEffort); if (BUDGET_X > 1) maxExpand = (int) Math.min(Integer.MAX_VALUE / 4, (long) maxExpand * BUDGET_X);
             keptBudget = maxExpand; lastBudget = maxExpand;
             scaffoldMoves = 0; towerMoves = 0; gapMoves = 0; wentOnce = false;
             expanded = p.count; exhausted = true;
@@ -1489,7 +1492,7 @@ public final class Nav {
             tx = gx; ty = gy; tz = gz;
         } else if (resume) { tx = kept.tx; ty = kept.ty; tz = kept.tz; } else if (kept != null) { kept.tx = gx; kept.ty = gy; kept.tz = gz; }
         // effort in proportion to the distance: a hopeless search near by must not cost as much as a long trip
-        maxExpand = Math.min(maxExpand, effort * (400 + 80 * (Math.abs(gx - sx) + Math.abs(gz - sz) + 3 * Math.abs(gy - sy))) + extraEffort);
+        maxExpand = Math.min(maxExpand, effort * (400 + 80 * (Math.abs(gx - sx) + Math.abs(gz - sz) + 3 * Math.abs(gy - sy))) + extraEffort); if (BUDGET_X > 1) maxExpand = (int) Math.min(Integer.MAX_VALUE / 4, (long) maxExpand * BUDGET_X);
         keptBudget = maxExpand;
         // a continued question: its budget counts from the search's beginning, but KEPT_SHARE of it is granted anew;
         // and it is not the budget that ends it but the count in the loop (eOld)

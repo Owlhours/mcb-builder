@@ -670,6 +670,7 @@ public final class Builder extends Supplies {
             // what was put off: one more try each, now that everything else stands - first from places the bot can
             // leave again, then from anywhere (it breaks its way out afterwards and repairs that from outside)
             { int nd = 0; for (int cell : deferred) if (needs(cell)) nd++; noteMainDone(nd); if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "deferred (" + nd + " put off)"); }
+            if (NOFACE_DIAG > 0 && Trace.sink != null) noFaceDiagEnd(false);
             mainDone = true; egScafAtMain = scaffoldPlaced; long[] egPre = egMark();
             lateToo = false;
             deferredPass(false);
@@ -782,7 +783,7 @@ public final class Builder extends Supplies {
                 }
                 System.out.println("REACHDIAGSUM " + cls);
             }
-            if (NOFACE_DIAG > 0 && Trace.sink != null) noFaceDiagEnd();
+            if (NOFACE_DIAG > 0 && Trace.sink != null) noFaceDiagEnd(true);
             for (int cell : deferred) if (needs(cell)) skip(cell, "no way to place");
             if (verbose && !scaffold.isEmpty()) {
                 // what is the bot's situation, with scaffolding still standing?
@@ -1913,11 +1914,41 @@ public final class Builder extends Supplies {
         doorsReady();
         if (r == PLACED && !deferred.isEmpty()) {
             // something that was waiting for this block?
+            if (CHAIN_RETRY > 0) { chainRetry(i); return; }
             for (int d = 0; d < 6; d++) {
                 int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
                 if (!g.in(nx, ny, nz)) continue;
                 int n = g.idx(nx, ny, nz);
                 if (deferred.contains(n) && needs(n) && !isLate(n) && count(StateInfo.item[g.tgt[n]]) > 0 && doCell(n) != DEFER) deferred.remove(n);
+            }
+        }
+    }
+
+    /** CHAIN_RETRY (noface probe 12-14, MCB_CHAINRETRY=N, off = 0): the retry of put-off neighbours after a placement
+     *  follows the chain: a put-off cell placed that way has its own put-off neighbours tried in turn (up to N cells per
+     *  placement). A column of upright logs hanging from a beam (f4b2ac51: 47.5k of 49.5k "no face" cells, with air or
+     *  a missing log on both axis sides) can only be built from the top down, each log against the one above; the plain
+     *  retry placed one log under the beam and stopped, and the put-off pass that would take the rest never runs once the
+     *  clean-up reserve ends the main pass. Main pass only, the same tests as the plain retry. */
+    static final int CHAIN_RETRY = Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINRETRY", "0"));
+    public long chainPlaced, chainTried;
+    void chainRetry(int start) {
+        IntArrayList work = new IntArrayList();
+        work.add(start);
+        int budget = CHAIN_RETRY;
+        while (!work.isEmpty() && budget > 0 && !timeShort()) {
+            int p = work.removeInt(work.size() - 1);
+            int x = g.xOf(p), y = g.yOf(p), z = g.zOf(p);
+            for (int d = 0; d < 6 && budget > 0; d++) {
+                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+                if (!g.in(nx, ny, nz)) continue;
+                int n = g.idx(nx, ny, nz);
+                if (!deferred.contains(n) || !needs(n) || isLate(n) || count(StateInfo.item[g.tgt[n]]) <= 0) continue;
+                budget--; chainTried++;
+                int rn = doCell(n);
+                if (rn == DEFER) continue;
+                deferred.remove(n);
+                if (rn == PLACED && !needs(n)) { chainPlaced++; work.add(n); }
             }
         }
     }
@@ -2899,7 +2930,7 @@ public final class Builder extends Supplies {
 
     /** NOFACE_DIAG (noface box 12-14, MCB_NOFACEDIAG=N; measuring only, needs a trace sink): for 1 cell in N (by a
      *  hash of the cell), the first time it is put off with "no face to click from anywhere" or "no way to a spot", and
-     *  again at the end of the run for every sampled cell still to do: is there, by the bot's own click rules with the
+     *  again at the end of the main pass (nf_main) and of the run (nf_end) for every sampled cell still to do: is there, by the bot's own click rules with the
      *  world as it stands, an eye position that gives the click (reachDiag: nat / col / hnat / hcol / none; then the
      *  same with any look, prefix "fl")? Written as trace events nf_skip / nf_end. At the end a "nat" spot also gets a
      *  route question with a 200,000 budget (the run is over then). Geometry questions only before the end: the world
@@ -2925,7 +2956,7 @@ public final class Builder extends Supplies {
         Trace.sink.event(ticks, "nf_skip", x, y, z, why + "|" + r + "|table=" + (sp.table != null) + "|main=" + (mainDone ? 1 : 0)
             + "|click=" + click + "|pclick=" + pillarClick + "|pillar=" + pillar + "|bot=" + rel(cx(), cy(), cz()));
     }
-    void noFaceDiagEnd() {
+    void noFaceDiagEnd(boolean last) {
         for (int cell = 0; cell < g.tgt.length; cell++) {
             if (!nfSampled(cell) || !needs(cell) || g.cur[cell] != 0) continue;
             int t = g.tgt[cell];
@@ -2935,7 +2966,7 @@ public final class Builder extends Supplies {
             String r = nfClass(x, y, z, sp);
             String rt = "";
             int at = r.indexOf("nat@");
-            if (at >= 0 && !r.startsWith("h") && !r.startsWith("flh")) {
+            if (last && at >= 0 && !r.startsWith("h") && !r.startsWith("flh")) {
                 String[] o = r.substring(at + 4).split(",");
                 int sx = x + Integer.parseInt(o[0]), sy = y + Integer.parseInt(o[1]), sz = z + Integer.parseInt(o[2]);
                 unreachable.clear();
@@ -2944,7 +2975,7 @@ public final class Builder extends Supplies {
                 try { ok = search(sx, sy, sz, 200000); } finally { nav.extraEffort = 0; }
                 rt = "|route=" + (ok ? 1 : 0) + "|exp=" + nav.expanded;
             }
-            Trace.sink.event(ticks, "nf_end", x, y, z, r + "|table=" + (sp.table != null) + "|deferred=" + (deferred.contains(cell) ? 1 : 0) + rt);
+            Trace.sink.event(ticks, last ? "nf_end" : "nf_main", x, y, z, r + "|table=" + (sp.table != null) + "|deferred=" + (deferred.contains(cell) ? 1 : 0) + rt);
         }
     }
 

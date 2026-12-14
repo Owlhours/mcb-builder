@@ -52,6 +52,7 @@ abstract class Stances extends Placing {
             boolean touchesInteractive = false;
             for (int d = 0; d < 6 && !touchesInteractive; d++) touchesInteractive = StateInfo.interactive[g.get(x + DX[d], y + DY[d], z + DZ[d])];
             nc = naturalCollect(x, y, z, sp, breaking, touchesInteractive, nc, bx, by, bz);
+            if (WIDE_CONE && nc == 0 && !breaking) nc = wideCollect(x, y, z, sp, touchesInteractive, bx, by, bz);
             best = naturalPick(x, y, z, breaking, nc);
             if (best != null) { nNatural++; return best; }
             // 2. on top of a block beside the cell, leaning out over it
@@ -103,6 +104,33 @@ abstract class Stances extends Placing {
                     candD[nc] = Math.abs(nx - bx) + Math.abs(nz - bz) + 3 * Math.max(0, ny - by);
                     nc++;
                 }
+            }
+        }
+        return nc;
+    }
+
+    /** WIDE_CONE (noface probe 12-14, MCB_WIDECONE, off by default): when no spot of step 1's set gives the click, the
+     *  spots outside it in reachDiag's box (dx, dz -4..4, feet -6..+3) that one can stand on are tried as well. */
+    static final boolean WIDE_CONE = System.getenv("MCB_WIDECONE") != null;
+    public long wideCands;
+    private int wideCollect(int x, int y, int z, Spec sp, boolean touchesInteractive, int bx, int by, int bz) {
+        int nc = 0;
+        for (int dy = 3; dy >= -6; dy--) for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
+            if (dx * dx + dz * dz <= 17 && dy >= -4 && dy <= 2) continue;   // (step 1's own set)
+            int nx = x + dx, ny = y + dy, nz = z + dz;
+            if (!g.in(nx, ny, nz)) continue;
+            int h = g.stand16(nx, ny, nz);
+            if (h < 0 || badStand.contains(g.idx(nx, ny, nz))) continue;
+            double ex = nx + 0.5, ey = ny + h / 16.0 + 1.62, ez = nz + 0.5;
+            if (!stanceDirOk(x, z, ex, ez)) continue;
+            boolean ok = findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
+            if (!ok && touchesInteractive && !g.isTower(nx, ny - 1, nz)) ok = findClick(x, y, z, sp.first, sp.table, ex, ey - 0.35, ez, true, 0x3f, click);
+            if (!ok) continue;
+            dbgClick++;
+            if (nc < candX.length) {
+                candX[nc] = nx; candY[nc] = ny; candZ[nc] = nz;
+                candD[nc] = Math.abs(nx - bx) + Math.abs(nz - bz) + 3 * Math.max(0, ny - by);
+                nc++; wideCands++;
             }
         }
         return nc;
