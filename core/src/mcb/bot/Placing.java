@@ -206,7 +206,9 @@ abstract class Placing extends Moves {
         // (EXACT_SELF) the bot's own body in the cell (it stands there now; the click is planned from another stance): the
         // game would refuse the block for the body that is in the way, and every stance looks bad - the bot never moves
         // off (a4fe10w0: a carpet over the wire it stood on). The table answers; the click itself is checked when made.
-        if (EXACT_SELF && bodyIn(x, y, z)) { exactSelf++; return true; }
+        // (v2) only once the main programme is over (the put-off passes and the end game: the stragglers); during the build
+        // it changed most depot rows and cost two exact whole builds
+        if (EXACT_SELF && mainDone && bodyIn(x, y, z)) { exactSelf++; return true; }
         Hit hit = new Hit(ax, ay, az, face, nx, ny, nz, false);
         int pred = oracle.predict(it, hit, yaw, pitch, sneak);
         return pred != 0 && StateInfo.loose[pred] == StateInfo.loose[want] && gateOk(pred, want, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
