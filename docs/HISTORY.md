@@ -134,6 +134,20 @@ version differences in two small per-version classes; see [../adapter/versions/R
 On 26.3 the gate passes with its own expected rows: 29 of 31 builds take exactly the 26.2 course; two differ by a
 rounding difference that comes from the 26.3 test world's ground being at another height.
 
+## 1.3.x (next): the last block
+
+In a test of 60 fresh builds under the client rules, the bot finished exactly 43 of them; the rest ended with one block
+missing or a few temporary blocks left standing. The causes were looked at one by one (owner 12-14):
+- **Its own body in the way** (`MCB_EXACTSELF`, on by default; `MCB_EXACTSELF=off` turns it off): when the bot stood in the
+  cell it still had to fill, the game refused the block for the body in the way, every other place to stand looked just as
+  bad, and the bot never moved off. Now, for the last blocks, the bot trusts its placement table and moves. 3 of the 60
+  builds become exact, none is lost; the 130 development builds still all pass.
+- **Stranded at the end** (`MCB_ENDDOWN`, off by default): when the bot is stuck high up as the clean-up begins, it climbs
+  down with loose blocks first, then takes its temporary blocks down. 1 of the 60 builds becomes exact. Off until a repeat
+  check settles one extra death seen in a build that fails either way.
+- Found but not changed: a carpet on redstone wire placed in the wrong order, a grindstone and an anvil that hold each other
+  up, a redstone machine that moves its own blocks, and window pieces cut through a double chest.
+
 ## 1.3.x (next): the fall catch on odd blocks
 
 The fall catch puts a scaffolding piece under a bot that is falling far enough to get hurt. On a fence, carpet, lantern,

@@ -149,13 +149,33 @@ public final class Builder extends Supplies {
         if (count(scaffoldItem) < 2) return false;
         int x = cx(), y = cy(), z = cz();
         int dx = 0, dz = 0;
-        boolean own = g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z));
+        // (ENDDOWN) on a half-height floor (feet not at a whole block) the support is in the feet's own cell
+        int sup = END_DOWN && c.y() - Math.floor(c.y()) > 1e-3 ? y : y - 1;
+        boolean own = g.in(x, sup, z) && scaffold.contains(g.idx(x, sup, z));
         if (!own) {
             int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             boolean found = false;
             for (int[] d : dirs) {
                 int nx = x + d[0], nz = z + d[1];
-                if (StateInfo.air[g.get(nx, y - 1, nz)] && StateInfo.air[g.get(nx, y - 2, nz)] && StateInfo.walkThrough[g.get(nx, y, nz)] && StateInfo.walkThrough[g.get(nx, y + 1, nz)]) { dx = d[0]; dz = d[1]; found = true; break; }
+                if (StateInfo.air[g.get(nx, sup, nz)] && StateInfo.air[g.get(nx, sup - 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 2, nz)]) { dx = d[0]; dz = d[1]; found = true; break; }
+            }
+            // (ENDDOWN) no free side here: the nearest cell of the floor the bot is on (same level, walkable) that has one;
+            // walk there first, then down
+            if (!found && END_DOWN) {
+                java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>(); it.unimi.dsi.fastutil.longs.LongOpenHashSet seen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+                q.add(new int[] {x, z}); seen.add(((long) x << 32) ^ (z & 0xffffffffL));
+                int[] goal = null; int gdx = 0, gdz = 0;
+                while (!q.isEmpty() && goal == null && seen.size() < 64) {
+                    int[] p = q.poll();
+                    for (int[] d : dirs) {
+                        int nx = p[0] + d[0], nz = p[1] + d[1];
+                        if (goal == null && StateInfo.air[g.get(nx, sup, nz)] && StateInfo.air[g.get(nx, sup - 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 2, nz)]) { goal = p; gdx = d[0]; gdz = d[1]; }
+                        long k = ((long) nx << 32) ^ (nz & 0xffffffffL);
+                        if (g.stand16(nx, y, nz) >= 0 && seen.add(k)) q.add(new int[] {nx, nz});
+                    }
+                }
+                if (goal != null && (goal[0] != x || goal[1] != z) && walkTo(goal[0], y, goal[1], 5000) && cx() == goal[0] && cz() == goal[1]) { dx = gdx; dz = gdz; found = true; }
+                else if (goal != null && goal[0] == x && goal[1] == z) { dx = gdx; dz = gdz; found = true; }
             }
             if (!found) return false;
         }
@@ -1043,10 +1063,23 @@ public final class Builder extends Supplies {
 
     /** Everything after the build proper: the clean-up rounds, the put-off cells in between, the rounds that may
      *  break through, and the mending of what they broke. */
+    /** (default3 12-14, straggler repair 6) MCB_ENDDOWN (off; with MCB_BLOCKDOWN): stranded when the end game begins (no way
+     *  out of where the last cells were placed: 23ad37w1 ended on a strip of bottom slabs 5.5 up, every exit a drop over
+     *  the cap or blocked overhead, and its whole clean-up failed at once - 37 pieces and 11 leftover cells), the bot first
+     *  climbs down with loose blocks (Body.blockDown, as STRANDHOLD does during the build), then cleans up. */
+    static final boolean END_DOWN = Sw.env("MCB_ENDDOWN") != null;
+    public long endDowns;
     void endGame() {
             egBest = Long.MAX_VALUE;
             long[] m0 = egMark();
             cleanup();
+            // (END_DOWN) the first clean-up found the bot stranded (its restock could not reach the chests) with pieces still
+            // standing: down first, then the clean-up again
+            if (END_DOWN && BLOCK_DOWN && stranded && !scaffold.isEmpty() && !c.dead()) {
+                boolean down = blockDownStrand();
+                if (verbose || Trace.sink != null) log("ENDDOWN stranded with " + scaffold.size() + " pieces: down=" + down + " " + bdWhy);
+                if (down) { endDowns++; stranded = false; unreachable.clear(); badStand.clear(); cleanup(); }
+            }
             websToo = true;
             // cells that waited for scaffolding under them to go
             deferredPass(false);
