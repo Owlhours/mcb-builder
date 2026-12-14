@@ -12,6 +12,19 @@ flies or airplaces, and acts only through keys and mouse clicks.
 
 Free, open source (MIT) and unofficial: you run it in your own copy of Minecraft: Java Edition.
 
+## Results at a glance
+
+| build size | completed | status |
+|---|---|---|
+| **Small** (under 10,000 blocks) | **698 / 703 (99 %)** | goal met (95 %+) |
+| **Medium** (10,000 to 100,000 blocks) | **241 / 254 (94.9 %)** | close to the goal |
+| **Big** (over 100,000 blocks) | 24 / 43 (56 %) | work in progress |
+
+Measured on 1,000 builds drawn at random from a corpus of about 75,000 public schematics, with redstone machines and
+blocks a survival player can't place filtered out (release 1.0.0, in a simulator that matched the real game; details
+below and in [docs/METHOD.md](docs/METHOD.md)). Later releases were checked in the real game code on smaller sets, and the
+1,000-build sample has not been re-run for them.
+
 ## What it does
 
 ![Timelapse: the castle rises from its foundations as scaffolding columns go up and come down](docs/media/castle-timelapse.webp)
