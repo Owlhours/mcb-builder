@@ -26,6 +26,9 @@ public final class Sw {
         // neighbouring column for a landing with no full flat top (falls of 6+ blocks), and the loose-block descend when
         // stranded high. Every env (each only acts where it can: falls that hurt / a stranded bot). =off turns either off.
         Map.entry("MCB_CATCHSIDE", "1"), Map.entry("MCB_BLOCKDOWN", "1"),
+        // default3's straggler repair (owner 12-14): after the main programme, the placement check trusts the table when the
+        // bot's own body is in the target cell (R7: +3 exact builds, 0 lost). Every env; =off turns it off.
+        Map.entry("MCB_EXACTSELF", "1"),
         // deaths fl2 set: refuse an unstuck push that could drop the bot (client only); int2's one real client loss
         // (0f7a3400) is this refusal, so it stays a switch
         Map.entry("MCB_SAFEPUSH", "1"),

@@ -69,8 +69,9 @@ class SwTest {
         assertEquals("3%,1", Sw.resolve("MCB_SURV_SLACK", null, false));
         assertEquals("18", Sw.resolve("MCB_EAT_HP", null, false));
         assertEquals("4", Sw.resolve("MCB_LEVEL", null, false));
+        assertNull(Sw.resolve("MCB_ENDDOWN", null, false), "MCB_ENDDOWN stays off (owner 12-14)");
         // owner 12-13: the catch fix, on by default everywhere; =off and MCB_STOCK turn it off
-        for (String k : new String[] {"MCB_CATCHSIDE", "MCB_BLOCKDOWN"}) {
+        for (String k : new String[] {"MCB_CATCHSIDE", "MCB_BLOCKDOWN", "MCB_EXACTSELF"}) {   // (+ EXACTSELF: owner 12-14)
             assertEquals("1", Sw.resolve(k, null, false), k);
             assertNull(Sw.resolve(k, "off", false), k + "=off");
             assertNull(Sw.resolve(k, null, true), k + " with MCB_STOCK");
