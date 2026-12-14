@@ -1050,10 +1050,16 @@ public final class Builder extends Supplies {
     static final boolean END_DOWN = Sw.env("MCB_ENDDOWN") != null;
     public long endDowns;
     void endGame() {
-            if (END_DOWN && BLOCK_DOWN && stranded && !c.dead() && blockDownStrand()) { endDowns++; stranded = false; unreachable.clear(); badStand.clear(); }
             egBest = Long.MAX_VALUE;
             long[] m0 = egMark();
             cleanup();
+            // (END_DOWN) the first clean-up found the bot stranded (its restock could not reach the chests) with pieces still
+            // standing: down first, then the clean-up again
+            if (END_DOWN && BLOCK_DOWN && stranded && !scaffold.isEmpty() && !c.dead()) {
+                boolean down = blockDownStrand();
+                if (verbose || Trace.sink != null) log("ENDDOWN stranded with " + scaffold.size() + " pieces: down=" + down + " " + bdWhy);
+                if (down) { endDowns++; stranded = false; unreachable.clear(); badStand.clear(); cleanup(); }
+            }
             websToo = true;
             // cells that waited for scaffolding under them to go
             deferredPass(false);
