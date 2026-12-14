@@ -159,6 +159,24 @@ public final class Builder extends Supplies {
                 int nx = x + d[0], nz = z + d[1];
                 if (StateInfo.air[g.get(nx, sup, nz)] && StateInfo.air[g.get(nx, sup - 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 2, nz)]) { dx = d[0]; dz = d[1]; found = true; break; }
             }
+            // (ENDDOWN) no free side here: the nearest cell of the floor the bot is on (same level, walkable) that has one;
+            // walk there first, then down
+            if (!found && END_DOWN) {
+                java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>(); it.unimi.dsi.fastutil.longs.LongOpenHashSet seen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+                q.add(new int[] {x, z}); seen.add(((long) x << 32) ^ (z & 0xffffffffL));
+                int[] goal = null; int gdx = 0, gdz = 0;
+                while (!q.isEmpty() && goal == null && seen.size() < 64) {
+                    int[] p = q.poll();
+                    for (int[] d : dirs) {
+                        int nx = p[0] + d[0], nz = p[1] + d[1];
+                        if (goal == null && StateInfo.air[g.get(nx, sup, nz)] && StateInfo.air[g.get(nx, sup - 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 1, nz)] && StateInfo.walkThrough[g.get(nx, sup + 2, nz)]) { goal = p; gdx = d[0]; gdz = d[1]; }
+                        long k = ((long) nx << 32) ^ (nz & 0xffffffffL);
+                        if (g.stand16(nx, y, nz) >= 0 && seen.add(k)) q.add(new int[] {nx, nz});
+                    }
+                }
+                if (goal != null && (goal[0] != x || goal[1] != z) && walkTo(goal[0], y, goal[1], 5000) && cx() == goal[0] && cz() == goal[1]) { dx = gdx; dz = gdz; found = true; }
+                else if (goal != null && goal[0] == x && goal[1] == z) { dx = gdx; dz = gdz; found = true; }
+            }
             if (!found) return false;
         }
         blockDownStrands++;
