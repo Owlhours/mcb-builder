@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Results · MCB Builder progress</title><link rel="stylesheet" href="style.css">
+<script src="theme.js"></script></head>
+<body><header class="top"><a class="brand" href="index.html">MCB Builder <span>progress</span></a><nav><a href="index.html" aria-current=page>Results</a><a href="history.html">Progress over time</a><a href="library.html">Build library</a><a href="viewer.html">3D viewer</a><a href="method.html">How it was measured</a></nav>
+<button id="theme" type="button" aria-label="Switch light or dark">Theme</button></header>
+<main>
+<section class="hero"><h1>How well the MCB bot builds</h1>
+<p>MCB Builder is a Minecraft 26.2 bot that builds schematics the way a patient survival player would: it walks, climbs
+and clicks, never flies or places blocks against air. This page shows how often it finishes a build, and how much testing
+is behind that. Every figure says where it comes from.</p></section>
+<section><h2>Results at a glance</h2>
+<table class="head"><thead><tr><th>build size</th><th>completed</th><th>status</th></tr></thead><tbody><tr><th scope="row">Small (under 10,000 blocks)</th><td>698 / 703 (99 %)</td><td>goal met (95 %+)</td></tr><tr><th scope="row">Medium (10,000 to 100,000 blocks)</th><td>241 / 254 (94.9 %)</td><td>close to the goal</td></tr><tr><th scope="row">Big (over 100,000 blocks)</th><td>24 / 43 (56 %)</td><td>work in progress</td></tr></tbody></table>
+<p class="src"><b>Source:</b> Measured on 1,000 builds drawn at random from a corpus of about 75,000 public schematics, with redstone machines and blocks a survival player can&#x27;t place filtered out (release 1.0.0, in a simulator that matched the real game; details on the method page). Later releases were checked in the real game code on smaller sets, and the 1,000-build sample has not been re-run for them. (Table and text from the project README, regenerated from it.)</p></section>
+<section><h2>Testing so far</h2><div class="tiles"><div class="tile"><div class="big">74,515</div><div>distinct builds in the test corpus</div><small>METHOD.md; the corpus itself is not published</small></div><div class="tile"><div class="big">1,515</div><div>builds with recorded runs</div><small>results database, 2026-12-01 to 2026-12-14</small></div><div class="tile"><div class="big">172,271</div><div>build runs recorded</div><small>results database, 2026-12-01 to 2026-12-14</small></div><div class="tile"><div class="big">4</div><div>releases</div><small>v1.0.0, v1.1.0, v1.2.0, v1.3.0</small></div></div>
+<p class="src">The corpus count is from the 1.0.0 measurement (the corpus is about 75,000 public schematics by other
+people, under unknown licences, so none of it is shown here). The run and build counts come from the project's results
+database, which holds every result row of the experiments since 2026-12-01; earlier runs (including the 1,000-build samples
+behind the table above) are not in it. 16,271 of the runs are crash or stop markers that never finished.
+The exact queries are on the <a href="method.html#queries">method page</a>. Database last updated 2026-12-14 11:02.</p></section>
+<section><h2>Progress over time</h2><p>Release-by-release results, the survival baselines by date and the runs
+recorded per day are on the <a href="history.html">progress over time</a> page.</p></section>
+</main>
+<footer>Generated 2026-12-14 by <code>make-site.py</code> from the project's own results. No schematic from the test corpus is
+shown or included. Code and releases: <a href="https://github.com/Owlhours/mcb-builder">github.com/Owlhours/mcb-builder</a> (MIT). Not affiliated with Mojang or Microsoft.</footer>
+<div id="tip" role="tooltip" hidden></div><script src="tip.js"></script></body></html>

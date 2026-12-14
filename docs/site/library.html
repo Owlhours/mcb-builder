@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Build library · MCB Builder progress</title><link rel="stylesheet" href="style.css">
+<script src="theme.js"></script></head>
+<body><header class="top"><a class="brand" href="index.html">MCB Builder <span>progress</span></a><nav><a href="index.html">Results</a><a href="history.html">Progress over time</a><a href="library.html" aria-current=page>Build library</a><a href="viewer.html">3D viewer</a><a href="method.html">How it was measured</a></nav>
+<button id="theme" type="button" aria-label="Switch light or dark">Theme</button></header>
+<main><h1>Build library</h1>
+<p>Every build with at least one recorded run in the results database (2026-12-01 to 2026-12-14): 1,515 builds,
+1,182 small, 296 medium, 37 big.
+Builds from the corpus are other people's work, so they are listed only by an anonymous id (a one-way hash) with neutral
+numbers; no title, author, link or geometry. Builds on the viewer allowlist (made by this project) are listed by name and can be opened in the
+<a href="viewer.html">3D viewer</a>.</p>
+<p class="src">Runs here are every recorded run of the build in any test environment and any experiment arm (including
+deliberately broken or handicapped arms), so the pass share is a measure of how hard the build was across experiments,
+not of the released bot. Size bands as in the README: small under 10,000 blocks, medium 10,000 to 100,000, big over 100,000.</p>
+<form class="filters" onsubmit="return false"><label>Size <select id="fband"><option value="">all</option>
+<option>small</option><option>medium</option><option>big</option></select></label>
+<label>Latest run <select id="fverd"><option value="">any</option><option value="1">passed</option><option value="0">failed</option></select></label>
+<label>Environment of latest run <select id="fenv"><option value="">any</option><option value="depot">depot</option><option value="client">client</option><option value="survival">survival</option><option value="other">other</option></select></label>
+<label>Origin <select id="forig"><option value="">any</option><option value="0">corpus (anonymous)</option><option value="1">made by this project</option></select></label>
+<label>Id <input id="fq" type="search" placeholder="search id"></label></form>
+<p id="count" aria-live="polite"></p>
+<table class="num lib"><thead><tr><th data-k="0">build</th><th data-k="1">size</th><th data-k="2">blocks</th><th data-k="3">runs</th>
+<th data-k="4">passed</th><th data-k="9">pass share</th><th data-k="5">latest run</th><th data-k="6">its environment</th><th data-k="7">date</th></tr></thead>
+<tbody id="rows"></tbody></table><p><button id="more" type="button">Show more</button></p></main>
+<footer>Generated 2026-12-14 by <code>make-site.py</code> from the project's own results. No schematic from the test corpus is
+shown or included. Code and releases: <a href="https://github.com/Owlhours/mcb-builder">github.com/Owlhours/mcb-builder</a> (MIT). Not affiliated with Mojang or Microsoft.</footer>
+<div id="tip" role="tooltip" hidden></div><script src="library-data.js"></script><script src="library.js"></script><script src="tip.js"></script></body></html>

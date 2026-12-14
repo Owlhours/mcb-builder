@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D viewer · MCB Builder progress</title><link rel="stylesheet" href="style.css">
+<script src="theme.js"></script></head>
+<body><header class="top"><a class="brand" href="index.html">MCB Builder <span>progress</span></a><nav><a href="index.html">Results</a><a href="history.html">Progress over time</a><a href="library.html">Build library</a><a href="viewer.html" aria-current=page>3D viewer</a><a href="method.html">How it was measured</a></nav>
+<button id="theme" type="button" aria-label="Switch light or dark">Theme</button></header>
+<main><h1>3D viewer</h1>
+<p>Only builds this project made itself are shown here (21 of them): shapes and pixel-art walls generated on
+2026-12-02 by the project's own generators, from parameters and procedurally drawn images. No build from the corpus
+is ever shown. Blocks are plain coloured cubes picked by hand for this page; no game textures are used, so colours are approximate.</p>
+<div class="viewer"><div class="vside"><label for="pick">Build</label><select id="pick" size="12"></select>
+<div id="info" class="src" aria-live="polite"></div></div>
+<div class="vmain"><canvas id="gl" width="800" height="560" aria-label="3D view of the selected build; drag to turn, wheel or pinch to zoom"></canvas>
+<p class="src">Drag to turn, wheel or pinch to zoom, double-click to reset. <label><input type="checkbox" id="spin" checked> turn slowly</label></p></div></div>
+<p class="src"><b>Results shown:</b> one run each in the singleplayer builder mod (jar 1.0.0, the 2026-11-21 release)
+with its plentiful supply chests, judged by the bot's own judge; from the make-anything experiment's results file, as
+ingested into the results database. One run per build: an existence check, not a pass rate.</p></main>
+<footer>Generated 2026-12-14 by <code>make-site.py</code> from the project's own results. No schematic from the test corpus is
+shown or included. Code and releases: <a href="https://github.com/Owlhours/mcb-builder">github.com/Owlhours/mcb-builder</a> (MIT). Not affiliated with Mojang or Microsoft.</footer>
+<div id="tip" role="tooltip" hidden></div><script src="viewer-list.js"></script><script src="viewer.js"></script><script src="tip.js"></script></body></html>

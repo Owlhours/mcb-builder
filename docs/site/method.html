@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How it was measured · MCB Builder progress</title><link rel="stylesheet" href="style.css">
+<script src="theme.js"></script></head>
+<body><header class="top"><a class="brand" href="index.html">MCB Builder <span>progress</span></a><nav><a href="index.html">Results</a><a href="history.html">Progress over time</a><a href="library.html">Build library</a><a href="viewer.html">3D viewer</a><a href="method.html" aria-current=page>How it was measured</a></nav>
+<button id="theme" type="button" aria-label="Switch light or dark">Theme</button></header>
+<main><h1>How it was measured</h1>
+<p>The full write-up is in the repository: <a href="https://github.com/Owlhours/mcb-builder/blob/main/docs/METHOD.md">docs/METHOD.md</a> (how the bot works,
+the judge, the world rules, the samples) and <a href="https://github.com/Owlhours/mcb-builder/blob/main/docs/HISTORY.md">docs/HISTORY.md</a> (what each
+release changed). This page summarises where each number on this site comes from.</p>
+<h2>Two kinds of number</h2>
+<ol><li><b>The headline table</b> (front page) comes from the <b>simulator</b>: a statement-by-statement Rust port of the
+bot on a re-implementation of the game parts it touches, which matched the real game tick for tick on the builds
+checked in both. It was run on release <b>1.0.0</b> over a random sample of <b>1,000</b> builds from the corpus (about
+75,000 public schematics; 74,515 distinct builds), keeping the corpus's mix of sizes, with redstone machines and
+blocks a survival player cannot place filtered out. That sample has not been re-run for later releases.</li>
+<li><b>Everything else</b> (run counts, the charts, the library) comes from the project's <b>results database</b>: every result
+row of the experiments since 2026-12-01, mostly from the <b>real 26.2 game code run headless</b> (the "Java harness") on smaller
+development sets of a few dozen to a few hundred builds, with some simulator and real-game rows. Later releases (1.1.0 to
+1.3.0) were checked this way, not on the 1,000-build sample.</li></ol>
+<h2>The goal samples (simulator, release 1.0.0)</h2>
+<table class="num"><thead><tr><th>sample</th><th>filter</th><th>final result</th><th>10k+ blocks</th><th>100k+</th></tr></thead><tbody><tr><td>first sample</td><td>none</td><td>929 / 1,000</td><td>238 / 297 (80.1 %)</td><td>20 / 43</td></tr><tr><td>second sample</td><td>no redstone component, no impossible cell, no build used in development before</td><td>963 / 1,000</td><td>265 / 297 (89.2 %)</td><td>24 / 43</td></tr></tbody></table>
+<h3>Second sample by size</h3><table class="num"><thead><tr><th>blocks</th><th>passed</th></tr></thead><tbody><tr><td>0–50</td><td>26 / 26</td></tr><tr><td>50–300</td><td>107 / 107</td></tr><tr><td>300–1k</td><td>195 / 195</td></tr><tr><td>1k–3k</td><td>196 / 198</td></tr><tr><td>3k–6k</td><td>103 / 103</td></tr><tr><td>6k–10k</td><td>71 / 74</td></tr><tr><td>10k–30k</td><td>116 / 122</td></tr><tr><td>30k–100k</td><td>125 / 132</td></tr><tr><td>100k–300k</td><td>22 / 27</td></tr><tr><td>300k+</td><td>2 / 16</td></tr>
+<tr><th>all</th><th>963 / 1,000</th></tr></tbody></table>
+<p class="src">Both tables are copied from METHOD.md by the generator. The README's small / medium / big rows add these
+bands up: under 10k, 10k to 100k, over 100k blocks.</p>
+<h2>What "passed" means</h2>
+<p>The judge splits the build into 16×16×16 sections. In each, bad cells = wrong + missing + left behind (scaffolding
+included). A section passes at 3 % or fewer bad cells of its target cells; the build passes when every section passes.
+Decoration without a collision box and blocks only an operator can place are exempt. Details in METHOD.md, "The judge".</p>
+<h2>Test environments in the results database</h2>
+<ul><li><b>Depot</b>: plentiful supply chests, no hazards (as in 1.0.0's measurement).</li>
+<li><b>Client</b>: the client mod's rules: fall damage on, the player's own chests.</li>
+<li><b>Survival</b>: natural terrain, nights, mobs, hunger, no flying; the hardest and the target for the next goal.</li>
+<li><b>Other</b>: a capped supply of temporary blocks, simulator screens, a few real-game runs, replay checks.</li></ul>
+<p>Most rows are A/B experiments: one arm is the current bot, the other a change under test, often on purpose a
+handicapped or experimental one. That is why raw pass shares across all rows are not a measure of the released bot.</p>
+<h2 id="queries">Exact queries</h2>
+<p>All against the results database (DuckDB), opened read-only. A "recorded run" is:</p>
+<pre>rows_dir in (&#x27;rows&#x27;,&#x27;host&#x27;,&#x27;h2h&#x27;) and null_copy_of is null and coalesce(rung,&#x27;&#x27;) not like &#x27;autobuilder%&#x27;</pre>
+<p class="src">i.e. kept result rows (not rows an experiment set aside), replay-check rows and real-game rows; copies of a
+shared baseline published to several experiment boxes counted once; runs of another bot in the real-game comparison left out.</p>
+<h3>Totals (front page)</h3><pre>select count(*), count(*) filter (where pass), count(*) filter (where is_short),
+       count(distinct coalesce(build, build_name)), min(file_mtime)::date, max(file_mtime)::date
+from runs where rows_dir in (&#x27;rows&#x27;,&#x27;host&#x27;,&#x27;h2h&#x27;) and null_copy_of is null and coalesce(rung,&#x27;&#x27;) not like &#x27;autobuilder%&#x27;</pre>
+<h3>Runs per day (front page)</h3><pre>select strftime(file_mtime, &#x27;%Y-%m-%d&#x27;), env, count(*) from runs
+where rows_dir in (&#x27;rows&#x27;,&#x27;host&#x27;,&#x27;h2h&#x27;) and null_copy_of is null and coalesce(rung,&#x27;&#x27;) not like &#x27;autobuilder%&#x27; group by all</pre>
+<h3>Library</h3><pre>select coalesce(build, build_name), count(*), count(*) filter (where pass),
+       arg_max(pass, file_mtime), arg_max(env, file_mtime), max(file_mtime)::date,
+       coalesce(builds.row_blocks, builds.corpus_blocks, max(blocks))
+from runs left join builds on builds.id = runs.build where rows_dir in (&#x27;rows&#x27;,&#x27;host&#x27;,&#x27;h2h&#x27;) and null_copy_of is null and coalesce(rung,&#x27;&#x27;) not like &#x27;autobuilder%&#x27; group by all</pre>
+<p class="src">Public id = first 10 hex digits of SHA-256 of "mcb-site-v1:" + the internal id.</p>
+<h3>Survival chart</h3><p class="src">The project dashboard's own reader (dash_db), unchanged: survival rows of the two
+test sets, grouped by rung family, test-world version and seed; a seed counts only if every build of the set has a row;
+de-duplicated by build and seed; baselines only.</p>
+<h2>Releases</h2><ul><li><a href="https://github.com/Owlhours/mcb-builder/releases/tag/v1.0.0">v1.0.0</a> (2026-11-21)</li><li><a href="https://github.com/Owlhours/mcb-builder/releases/tag/v1.1.0">v1.1.0</a> (2026-12-06)</li><li><a href="https://github.com/Owlhours/mcb-builder/releases/tag/v1.2.0">v1.2.0</a> (2026-12-08)</li><li><a href="https://github.com/Owlhours/mcb-builder/releases/tag/v1.3.0">v1.3.0</a> (2026-12-13)</li></ul>
+<h2>What is not on this site</h2>
+<p>No schematic, block data, picture, video or replay of any corpus build; no Minecraft code, textures or assets. The 3D
+viewer shows only builds this project generated itself.</p></main>
+<footer>Generated 2026-12-14 by <code>make-site.py</code> from the project's own results. No schematic from the test corpus is
+shown or included. Code and releases: <a href="https://github.com/Owlhours/mcb-builder">github.com/Owlhours/mcb-builder</a> (MIT). Not affiliated with Mojang or Microsoft.</footer>
+<div id="tip" role="tooltip" hidden></div><script src="tip.js"></script></body></html>
