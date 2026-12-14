@@ -1903,6 +1903,14 @@ public final class Builder extends Supplies {
         }
         // placed but not yet in its final form (a slab still to be doubled, a pot still empty ...): keep it on the list
         if (r == PLACED && needs(i)) r = DEFER;
+        // (HELP_CHAIN) the cell is about to be put off with no face to click: first the helper that may rest on a second one
+        if (HELP_CHAIN && r == DEFER && tries.get(i) >= 11 && "no face to click from anywhere".equals(deferWhy) && !hasPistons() && !timeShort()) {
+            helpChainTries++;
+            try { helperChainNow = true; r = doCell(i); } finally { helperChainNow = false; }
+            reconcile();
+            if (r == PLACED && needs(i)) r = DEFER;
+            if (r == PLACED) helpChainPlaced++;
+        }
         if (r == DEFER) {
             // after a few vain tries the cell goes to the end of the queue so that the rest can go on
             if (tries.addTo(i, 1) >= 12) { deferred.add(i); deferReasons.merge(deferWhy, 1, Integer::sum); blocked.remove(i); setNext(x, z, scanColumn(x, y + 1, z)); if (Trace.sink != null) Trace.sink.event(ticks, "defer", x, y, z, deferWhy); }
@@ -1930,7 +1938,14 @@ public final class Builder extends Supplies {
      *  a missing log on both axis sides) can only be built from the top down, each log against the one above; the plain
      *  retry placed one log under the beam and stopped, and the put-off pass that would take the rest never runs once the
      *  clean-up reserve ends the main pass. Main pass only, the same tests as the plain retry. */
-    static final int CHAIN_RETRY = Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINRETRY", "0"));
+    /** HELP_CHAIN (noface probe 12-14, MCB_HELPCHAIN, off by default): a cell put off after its 12th vain try with "no face
+     *  to click from anywhere" first gets one more try with the chained helper (placeHelper's helper that rests on a
+     *  second helper), which the main pass otherwise allows only when nothing else may go next (pickNext() < 0) - on a
+     *  big build almost never. f4b2ac51: 29,272 of its 30,911 runs of upright logs start on air; each needs a helper.
+     *  Not in builds with pistons (as for the existing chained try). */
+    static final boolean HELP_CHAIN = System.getenv("MCB_HELPCHAIN") != null;
+    public long helpChainTries, helpChainPlaced;
+    static final int CHAIN_RETRY =Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINRETRY", "0"));
     public long chainPlaced, chainTried;
     void chainRetry(int start) {
         IntArrayList work = new IntArrayList();
