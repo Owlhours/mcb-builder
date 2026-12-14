@@ -1947,6 +1947,18 @@ public final class Builder extends Supplies {
     public long helpChainTries, helpChainPlaced;
     static final int CHAIN_RETRY =Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINRETRY", "0"));
     public long chainPlaced, chainTried;
+    /** CHAIN_R (MCB_CHAINR, default 1 = the 6 face neighbours): the cells within this Manhattan distance of a placed block
+     *  are retried. 2 takes in the cell whose helper spot (placeHelper's direct helper) the new block now anchors: a shell
+     *  of upright logs steps diagonally, and the run beside a hanging one touches only the cell under it. */
+    static final int CHAIN_R = Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINR", "1"));
+    static final int[][] CHAIN_OFF;
+    static {
+        java.util.List<int[]> l = new java.util.ArrayList<>();
+        for (int d = 0; d < 6; d++) l.add(new int[] {DX[d], DY[d], DZ[d]});   // (the face neighbours first, in the plain retry's order)
+        for (int r = 2; r <= CHAIN_R; r++) for (int dx = -r; dx <= r; dx++) for (int dy = -r; dy <= r; dy++) for (int dz = -r; dz <= r; dz++)
+            if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == r) l.add(new int[] {dx, dy, dz});
+        CHAIN_OFF = l.toArray(new int[0][]);
+    }
     void chainRetry(int start) {
         IntArrayList work = new IntArrayList();
         work.add(start);
@@ -1954,8 +1966,8 @@ public final class Builder extends Supplies {
         while (!work.isEmpty() && budget > 0 && !timeShort()) {
             int p = work.removeInt(work.size() - 1);
             int x = g.xOf(p), y = g.yOf(p), z = g.zOf(p);
-            for (int d = 0; d < 6 && budget > 0; d++) {
-                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+            for (int d = 0; d < CHAIN_OFF.length && budget > 0; d++) {
+                int nx = x + CHAIN_OFF[d][0], ny = y + CHAIN_OFF[d][1], nz = z + CHAIN_OFF[d][2];
                 if (!g.in(nx, ny, nz)) continue;
                 int n = g.idx(nx, ny, nz);
                 if (!deferred.contains(n) || !needs(n) || isLate(n) || count(StateInfo.item[g.tgt[n]]) <= 0) continue;
@@ -2915,6 +2927,7 @@ public final class Builder extends Supplies {
                     helperCell = helper;
                     try {
                         r = attempt(x, y, z, t, sp, false);
+                        if (NOFACE_DIAG > 0 && nfSampled(g.idx(x, y, z))) System.out.println("HELPDBG with helper " + rel(g.xOf(helper), g.yOf(helper), g.zOf(helper)) + " dir=" + dir + " base=" + base + " -> r=" + r + " why=" + deferWhy + " dbg standable=" + dbgStand + " click=" + dbgClick + " nav=" + dbgNav + " pillar=" + dbgPillar + " pclick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()));
                         if (noFace && r == DEFER) {
                             forgetCloseFailed(g.idx(x, y, z));
                             if (placeClose(x, y, z, t, sp)) { fromClose++; helpedClose++; r = PLACED; }

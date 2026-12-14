@@ -76,6 +76,15 @@ abstract class Placing extends Moves {
     }
 
     int placeHelper(int x, int y, int z, Spec sp) {
+        if (Builder.NOFACE_DIAG > 0 && Builder.nfSampled(g.idx(x, y, z))) {
+            StringBuilder hb = new StringBuilder("HELPDBG t" + ticks + " " + rel(x, y, z) + " chainNow=" + helperChainNow + " mainDone=" + mainDone + " haveScaffold=" + haveScaffold + " count=" + count(scaffoldItem) + " floats=" + oracle.floats(sp.first) + " skip=" + helperSkip + " |");
+            for (int d = 0; d < 6; d++) {
+                int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+                String why = !g.in(nx, ny, nz) || ny < g.oy ? "out" : g.get(nx, ny, nz) != 0 ? "full" : !scaffoldOk(nx, ny, nz) ? "notScafOk" : !faceWorks(sp, OPP[d], x, y, z) ? "noFace" : "ok";
+                hb.append(' ').append(d).append('=').append(why);
+            }
+            System.out.println(hb);
+        }
         if (!haveScaffold || count(scaffoldItem) == 0 || !oracle.floats(sp.first)) return -1;
         Spec ss = spec(scaffoldState);
         helperBase = -1;
@@ -100,10 +109,12 @@ abstract class Placing extends Moves {
                 helperDir = d;
                 return g.idx(nx, ny, nz);
             }
+            if (Builder.NOFACE_DIAG > 0 && Builder.nfSampled(g.idx(x, y, z))) System.out.println("HELPDBG direct helper " + d + " not placed: " + deferWhy);
         }
         // (Only once everything else stands: before that, most such cells get a neighbour in time, and trying this
         // for each of them changed the course of three builds in four.)
         helperDir = -1;
+        if (Builder.NOFACE_DIAG > 0 && Builder.nfSampled(g.idx(x, y, z))) System.out.println("HELPDBG chain gate: direct=" + direct + " chainNow=" + helperChainNow + " count=" + count(scaffoldItem));
         if (direct || !(mainDone || helperChainNow) || count(scaffoldItem) < 2 || (!mainDone && hasPistons() && (HELP_EARLY & 1) == 0)) return -1;   // (in machines only once everything else stands: before that a block too many sets them off)
         // Nothing beside the cell that a helper could be put against (a log that must stand upright, out on a
         // branch with nothing under or over it): a second helper, one step further, to carry the first.
@@ -123,7 +134,7 @@ abstract class Placing extends Moves {
                 }
                 if (!anchored) continue;
                 tries++;
-                if (attempt(bx, by, bz, scaffoldState, ss, false) != PLACED) continue;
+                if (attempt(bx, by, bz, scaffoldState, ss, false) != PLACED) { if (Builder.NOFACE_DIAG > 0 && Builder.nfSampled(g.idx(x, y, z))) System.out.println("HELPDBG chain base " + rel(bx, by, bz) + " not placed: " + deferWhy); continue; }
                 addScaffold(bx, by, bz);
                 if (attempt(nx, ny, nz, scaffoldState, ss, false) == PLACED) {
                     addScaffold(nx, ny, nz);
