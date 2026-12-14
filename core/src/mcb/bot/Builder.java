@@ -782,6 +782,7 @@ public final class Builder extends Supplies {
                 }
                 System.out.println("REACHDIAGSUM " + cls);
             }
+            if (NOFACE_DIAG > 0 && Trace.sink != null) noFaceDiagEnd();
             for (int cell : deferred) if (needs(cell)) skip(cell, "no way to place");
             if (verbose && !scaffold.isEmpty()) {
                 // what is the bot's situation, with scaffolding still standing?
@@ -2896,6 +2897,57 @@ public final class Builder extends Supplies {
         return r;
     }
 
+    /** NOFACE_DIAG (noface box 12-14, MCB_NOFACEDIAG=N; measuring only, needs a trace sink): for 1 cell in N (by a
+     *  hash of the cell), the first time it is put off with "no face to click from anywhere" or "no way to a spot", and
+     *  again at the end of the run for every sampled cell still to do: is there, by the bot's own click rules with the
+     *  world as it stands, an eye position that gives the click (reachDiag: nat / col / hnat / hcol / none; then the
+     *  same with any look, prefix "fl")? Written as trace events nf_skip / nf_end. At the end a "nat" spot also gets a
+     *  route question with a 200,000 budget (the run is over then). Geometry questions only before the end: the world
+     *  is put back after each, no random number is drawn. */
+    static final int NOFACE_DIAG = Integer.parseInt(System.getenv().getOrDefault("MCB_NOFACEDIAG", "0"));
+    final IntOpenHashSet nfDiagDone = new IntOpenHashSet();
+    public long nfDiags;
+    static boolean nfSampled(int cell) { return NOFACE_DIAG > 0 && Math.floorMod(cell * 0x9E3779B1 >>> 7, NOFACE_DIAG) == 0; }
+    String nfClass(int x, int y, int z, Spec sp) {
+        String r = reachDiag(x, y, z, sp);
+        if (!"none".equals(r)) return r;
+        boolean was = freeLook;
+        freeLook = true;
+        try { r = reachDiag(x, y, z, sp); } finally { freeLook = was; }
+        return "none".equals(r) ? "none" : "fl" + r;
+    }
+    void noFaceDiag(int x, int y, int z, Spec sp, String why, int click, int pillarClick, int pillar) {
+        if (Trace.sink == null || sp == null) return;
+        int cell = g.idx(x, y, z);
+        if (!nfSampled(cell) || !nfDiagDone.add(cell * 2 + (why.startsWith("no face") ? 0 : 1))) return;
+        nfDiags++;
+        String r = nfClass(x, y, z, sp);
+        Trace.sink.event(ticks, "nf_skip", x, y, z, why + "|" + r + "|table=" + (sp.table != null) + "|main=" + (mainDone ? 1 : 0)
+            + "|click=" + click + "|pclick=" + pillarClick + "|pillar=" + pillar + "|bot=" + rel(cx(), cy(), cz()));
+    }
+    void noFaceDiagEnd() {
+        for (int cell = 0; cell < g.tgt.length; cell++) {
+            if (!nfSampled(cell) || !needs(cell) || g.cur[cell] != 0) continue;
+            int t = g.tgt[cell];
+            Spec sp = spec(t);
+            if (sp == null || !sp.placeable) continue;
+            int x = g.xOf(cell), y = g.yOf(cell), z = g.zOf(cell);
+            String r = nfClass(x, y, z, sp);
+            String rt = "";
+            int at = r.indexOf("nat@");
+            if (at >= 0 && !r.startsWith("h") && !r.startsWith("flh")) {
+                String[] o = r.substring(at + 4).split(",");
+                int sx = x + Integer.parseInt(o[0]), sy = y + Integer.parseInt(o[1]), sz = z + Integer.parseInt(o[2]);
+                unreachable.clear();
+                nav.extraEffort = 200000;
+                boolean ok;
+                try { ok = search(sx, sy, sz, 200000); } finally { nav.extraEffort = 0; }
+                rt = "|route=" + (ok ? 1 : 0) + "|exp=" + nav.expanded;
+            }
+            Trace.sink.event(ticks, "nf_end", x, y, z, r + "|table=" + (sp.table != null) + "|deferred=" + (deferred.contains(cell) ? 1 : 0) + rt);
+        }
+    }
+
     /** Tries to place the cell from here or from a planned stance. */
     int attempt(int x, int y, int z, int t, Spec sp, boolean mayEscape) {
         wantHeld = sp.item;
@@ -2949,9 +3001,11 @@ public final class Builder extends Supplies {
                     try { r = attempt(x, y, z, t, sp, mayEscape); } finally { freeLook = false; }
                     if (r == PLACED) return PLACED;
                     deferWhy = "no face to click from anywhere";
+                    if (NOFACE_DIAG > 0) noFaceDiag(x, y, z, sp, "no face to click from anywhere (freelook)", 0, 0, 0);
                     return DEFER;
                 }
                 deferWhy = sealRefused ? "would shut the bot in" : dbgClick + dbgPillarClick == 0 ? "no face to click from anywhere" : "no way to a spot";
+                if (NOFACE_DIAG > 0 && !freeLook) noFaceDiag(x, y, z, sp, deferWhy, dbgClick, dbgPillarClick, dbgPillar);
                 return DEFER;
             }
             if (TRACE && verbose && nav.towerMoves >= 8) log("BIGTOWER cell " + rel(x, y, z) + " stance " + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " towers=" + nav.towerMoves + " | standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()) + " pick att/un/blocked=" + pnAtt + "/" + pnUn + "/" + pnBlocked + colDump(x, y, z));
