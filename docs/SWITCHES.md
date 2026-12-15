@@ -237,8 +237,6 @@ default in a survival world are in the table above).
 | `MCB_BOX_WALK` | on | After breaking a box the bot steps onto its cell to pick the drop up; `0` = off. |
 | `MCB_BOX_RIM` | off | `1`: a box is placed only where every side cell has a floor or is filled, so the drop cannot fall off an edge. |
 | `MCB_BOXSAFE` | off | `1` (noshulkerloss, measurement): a box goes diagonal to the bot only if one corner cell between them is a cell to stand in, and after the break the bot walks round that corner onto the box cell; otherwise the box goes beside the bot (or the bot looks for a stand). No box within 2 cells of a piston part (a piston machine's moving space crushes it), and a box that went into the cell below (its floor gave way) is taken back. Diagonal boxes with both corners blocked were all the lost boxes in the bigdepot shulker runs. |
-| `MCB_BOXDIRECT` | off | `1` (bigdepot, measurement only): a box's stacks go straight into the inventory, nothing placed, opened or broken (the upper bound for shulker handling). |
-| `MCB_BOXDIRECT_COST` | 0 | (with `MCB_BOXDIRECT=1`) ticks standing still per direct unpack. |
 | `MCB_BOX_ALL` | off | Test switch: no load stays loose, every build kind comes out of a box. |
 | `MCB_BOXTOOL` | off | Harness depot: tools for breaking the boxes (`item[*n]`, e.g. `diamond_pickaxe*4`). |
 
