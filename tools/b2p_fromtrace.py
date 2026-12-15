@@ -222,7 +222,8 @@ def convert(path, out, summary=False):
 
     # the planner's own temporary blocks (Trace.Sink.temp -> plan rows temp_up): a block change the TraceWriter did
     # not flag (it flags only a bot click's own change within 40 ticks; a scaffolding piece that appears on top of a
-    # column is an 'env' change) is still a temporary block when the planner booked one there within 40 ticks
+    # column is an 'env' change) is still a temporary block when the planner booked one there within 40 ticks, unless
+    # it is the schematic cell's own block
     plan_kinds = h['enums'].get('plan', [])
     k_up = plan_kinds.index('temp_up') if 'temp_up' in plan_kinds else -1
     booked = {}
@@ -274,7 +275,8 @@ def convert(path, out, summary=False):
                 step(f'LIFT_DOWN {x} {y} {z}', 'kind=mcbscaf replaced ' + mt); temps.discard(c)
                 step(f'PUT {x} {y} {z} SCHEM', mt)
             continue
-        if now and not was and (is_temp or booked_near(c, t)):
+        is_target_block = k == 'solid' and split(states[st])[0] == split(states[target[c]])[0]
+        if now and not was and (is_temp or (booked_near(c, t) and not is_target_block)):
             if not is_temp:
                 stat['temp_by_plan'] += 1
             step(f'LIFT_UP {x} {y} {z}', 'kind=mcbscaf ' + mt); temps.add(c); cur[c] = True
