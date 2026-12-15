@@ -754,7 +754,7 @@ abstract class Supplies extends Scaffolds {
      *  diagonal with both corners blocked missed 1 in 69 (it cannot reach the box cell, the drop flies off or out of reach), and
      *  those misses are the lost boxes (with their kinds) of 3aeb50f3, 720616c0, fff3a2b3. The walk goes through that corner. */
     static final boolean BOX_SAFE = "1".equals(System.getenv("MCB_BOXSAFE"));
-    public long boxSafeSkips, boxSafeCorner;
+    public long boxSafeSkips, boxSafeCorner, boxSafeRescues;
     /** the corner cell {x, z} the bot can walk through from (bx0, bz0) to the diagonal box cell (x, y, z), or null */
     int[] boxSafeCorner(int bx0, int bz0, int x, int y, int z) {
         if (boxCell(x, y, bz0)) return new int[] {x, bz0};
@@ -802,7 +802,18 @@ abstract class Supplies extends Scaffolds {
         c.forceHit(new Hit(x + 0.5, y, z + 0.5, Hit.UP, x, y - 1, z, false));
         c.clickUse(); tick();
         for (int w = 0; w < 6 && !isBox(x, y, z); w++) tick();
-        if (!isBox(x, y, z)) { if (verbose) log("BOX not placed at " + rel(x, y, z) + " now " + StateInfo.name(g.get(x, y, z)) + " held=" + heldItem() + " below=" + StateInfo.name(g.get(x, y - 1, z))); return null; }
+        if (!isBox(x, y, z)) {
+            if (verbose) log("BOX not placed at " + rel(x, y, z) + " now " + StateInfo.name(g.get(x, y, z)) + " held=" + heldItem() + " below=" + StateInfo.name(g.get(x, y - 1, z)));
+            // (MCB_BOXSAFE) the floor went between the choice and the click (scaffolding giving way: ac76ae5c 126267, 56 oak_fence left
+            // standing for 1.8M ticks): the box went into the cell below. Take it back now, with what it holds.
+            if (BOX_SAFE) for (int d = 1; d <= 3; d++) if (isBox(x, y - d, z)) {
+                boxSafeRescues++;
+                if (Trace.sink != null) Trace.sink.event(ticks, "box_rescue", x, y - d, z, "the box went into the cell below; taken back");
+                breakPickBox(new int[] {x, y - d, z, 1});
+                break;
+            }
+            return null;
+        }
         inventoryOpenByMe = true;   // (the stray-screen guard in BuildState.tick would close the box at once)
         for (int attempt = 0; attempt < 3 && !c.containerOpen(); attempt++) {
             c.sneak(false); c.releaseKeys(); tick();   // (sneaking with something in hand would not open it)
