@@ -1,7 +1,7 @@
 # History
 
 How the bot got from nothing to 963 / 1,000 in ten days, what each named revision does, how to read the git log,
-and what changed for 1.1.0, 1.2.0 and 1.3.0.
+and what changed for 1.1.0, 1.2.0, 1.3.0 and 1.4.0.
 
 ## The git history
 
@@ -134,7 +134,25 @@ version differences in two small per-version classes; see [../adapter/versions/R
 On 26.3 the gate passes with its own expected rows: 29 of 31 builds take exactly the 26.2 course; two differ by a
 rounding difference that comes from the 26.3 test world's ground being at another height.
 
-## 1.3.x (next): the last block
+## 1.4.0 (2026-12-15): builder 1.4.0, client 0.6.0
+
+Release 1.4.0 is 1.3.0 plus the work of 12-13 to 12-15: the fall catch on odd blocks and the climb-down on by default, the
+last-block repair on by default, a progress site and 15 more test classes. It was measured the same way as 1.3.0 (real
+game code, headless, paired against the build before it) and the whole release passes the 31-build gate and the client
+death check; the jars were not yet tried in a live game on 9b9t.
+
+**What is different for a user**
+- **The bot finishes more of the last blocks exactly** (`MCB_EXACTSELF`, on): see "the last block" below.
+- **Falls onto fences, carpets, lanterns, chains, slabs and stairs are caught more often, and a bot stranded high can
+  climb down** (`MCB_CATCHSIDE`, `MCB_BLOCKDOWN`, both on): see "the fall catch on odd blocks" below.
+- **Changed for the depot results:** `MCB_EXACTSELF` changes 10 of the 130 development-build rows at one site (7f854a1f ends with one
+  missing cell fewer, 5156315f with one more; 3aa40858 fails either way); the other rows are identical. The shipped numbers
+  are in the "last block" section below.
+- **Not in this release:** `MCB_ENDDOWN` stays off (below), pouring water and lava (`MCB_FLUIDS`) stays off, and none of
+  the large-build work of 12-14 and 12-15 (staged runs, bounded standing scaffolding, the floating-town changes) is merged.
+- **Tests:** `core` now has 109 unit tests (39 in 1.3.0); 2 of them abort on an unmet assumption, as in 1.3.0.
+
+### The last block
 
 In a test of 60 fresh builds under the client rules, the bot finished exactly 43 of them; the rest ended with one block
 missing or a few temporary blocks left standing. The causes were looked at one by one (owner 12-14):
@@ -144,11 +162,13 @@ missing or a few temporary blocks left standing. The causes were looked at one b
   builds become exact, none is lost; the 130 development builds still all pass.
 - **Stranded at the end** (`MCB_ENDDOWN`, off by default): when the bot is stuck high up as the clean-up begins, it climbs
   down with loose blocks first, then takes its temporary blocks down. 1 of the 60 builds becomes exact. Off until a repeat
-  check settles one extra death seen in a build that fails either way.
+  check settles one extra death seen in a build that fails either way. A scoped repair of that death exists on a side branch
+  (`enddown2`: the extra death is gone, depot and survival rows identical, one client build lost that is known to flip from
+  run to run) and stays off by the owner's decision of 12-15; this release has the earlier, off version.
 - Found but not changed: a carpet on redstone wire placed in the wrong order, a grindstone and an anvil that hold each other
   up, a redstone machine that moves its own blocks, and window pieces cut through a double chest.
 
-## 1.3.x (next): the fall catch on odd blocks
+### The fall catch on odd blocks
 
 The fall catch puts a scaffolding piece under a bot that is falling far enough to get hurt. On a fence, carpet, lantern,
 chain, slab or stairs it could do nothing: the game does not let scaffolding stand on those. Two additions, both on by
