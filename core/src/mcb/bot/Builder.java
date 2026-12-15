@@ -2927,7 +2927,6 @@ public final class Builder extends Supplies {
                     helperCell = helper;
                     try {
                         r = attempt(x, y, z, t, sp, false);
-                        if (NOFACE_DIAG > 0 && nfSampled(g.idx(x, y, z))) System.out.println("HELPDBG with helper " + rel(g.xOf(helper), g.yOf(helper), g.zOf(helper)) + " dir=" + dir + " base=" + base + " -> r=" + r + " why=" + deferWhy + " dbg standable=" + dbgStand + " click=" + dbgClick + " nav=" + dbgNav + " pillar=" + dbgPillar + " pclick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()));
                         if (noFace && r == DEFER) {
                             forgetCloseFailed(g.idx(x, y, z));
                             if (placeClose(x, y, z, t, sp)) { fromClose++; helpedClose++; r = PLACED; }
