@@ -11,7 +11,7 @@ import java.nio.file.Path;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.Test;
 
-/** The B2P text form (SPEC §2.3): reading, writing, meta and comments, bad lines named. */
+/** The B2P text form (SPEC §2.3): reading, writing, meta and comments ignored by the validator, bad lines named. */
 class B2pFormatTest {
     static final String TOWER = """
         B2P 1                              # format tag and version
@@ -35,6 +35,10 @@ class B2pFormatTest {
         assertEquals(B2p.Kind.PUT, t.steps.get(1).kind);
         assertEquals("launch=0,1,0 reason=whatever", t.meta.get(0).get(0));
         assertEquals(t.text(), B2p.parse(t.text()).text());
+        assertEquals(Plans.tower().steps.toString(), t.steps.toString());
+        Validator.Result r = Validator.check(t, Validator.Mode.FAIL_FAST, false);
+        assertTrue(r.ok());
+        assertEquals(Validator.check(Plans.tower(), Validator.Mode.FAIL_FAST, false).metrics.toString(), r.metrics.toString());
         // every step kind survives the round trip
         String all = "B2P 1\nbox 0 0 0 9 9 9\nstart 1 1 1\nterrain 1 0 1\ncell 2 2 2 STRUCT\nattach 3 3 3 3 2 3\nexcl 4 4 4\n"
             + "step 0 MOVE 1 1 1\nstep 1 PUT 2 2 2 STRUCT\nstep 2 ATTACH 3 3 3 3 2 3\nstep 3 LIFT_UP 1 1 1\nstep 4 LIFT_DOWN 1 1 1\n"
@@ -56,6 +60,15 @@ class B2pFormatTest {
         assertThrows(IllegalArgumentException.class, () -> B2p.parse("box 0 0 0 1 1 1\n"));
         assertThrows(IllegalArgumentException.class, () -> B2p.parse("B2P 1\nstep 0 HOP 1 2 3\n"));
         assertThrows(IllegalArgumentException.class, () -> B2p.parse("B2P 1\nstep 0 RETURN 1 2 3 UP\n"));
+    }
+
+    @Test void headerConsistency() {
+        // a cell given twice with two roles: V-0.2; a duplicate line or a cell outside the box: V-0.3
+        assertEquals("V-0.2", Validator.check(B2p.parse(TOWER + "cell 2 3 2 STRUCT\n"), Validator.Mode.FAIL_FAST, false).first().check);
+        assertEquals("V-0.3", Validator.check(B2p.parse(TOWER + "cell 2 3 2 SCHEM\n"), Validator.Mode.FAIL_FAST, false).first().check);
+        assertEquals("V-0.3", Validator.check(B2p.parse(TOWER + "cell 9 1 2 SCHEM\n"), Validator.Mode.FAIL_FAST, false).first().check);
+        assertEquals("V-0.1", Validator.check(B2p.parse(TOWER.replace("start 0 1 0", "start 0 2 0")), Validator.Mode.FAIL_FAST, false).first().check);
+        assertEquals("V-0.4", Validator.check(B2p.parse(TOWER + "terrain 2 5 2\n"), Validator.Mode.FAIL_FAST, false).first().check);
     }
 
     @Test void gzipFiles(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
