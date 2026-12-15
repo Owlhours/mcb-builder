@@ -82,13 +82,15 @@ public final class B2p {
     }
 
     // ---------------------------------------------------------------- cell keys
-    /** Packs a cell into a long (21 bits a coordinate, two's complement); {@link #kx} etc. unpack it. */
+    /** Packs a cell into a long (21 bits a coordinate, two's complement), times an odd constant so that the keys
+     *  spread in hash tables (Long.hashCode of the plain packing collides badly); {@link #kx} etc. unpack it. */
     public static long key(int x, int y, int z) {
-        return ((long) (x & 0x1fffff) << 42) | ((long) (y & 0x1fffff) << 21) | (z & 0x1fffff);
+        return (((long) (x & 0x1fffff) << 42) | ((long) (y & 0x1fffff) << 21) | (z & 0x1fffff)) * MIX;
     }
-    public static int kx(long k) { return (int) (k << 1 >> 43); }
-    public static int ky(long k) { return (int) (k << 22 >> 43); }
-    public static int kz(long k) { return (int) (k << 43 >> 43); }
+    private static final long MIX = 0x9E3779B97F4A7C15L, UNMIX = 0xF1DE83E19937733DL;
+    public static int kx(long k) { return (int) (k * UNMIX << 1 >> 43); }
+    public static int ky(long k) { return (int) (k * UNMIX << 22 >> 43); }
+    public static int kz(long k) { return (int) (k * UNMIX << 43 >> 43); }
     public static String str(long k) { return "(" + kx(k) + "," + ky(k) + "," + kz(k) + ")"; }
 
     // ---------------------------------------------------------------- the header
