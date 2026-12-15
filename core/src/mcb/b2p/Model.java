@@ -152,7 +152,10 @@ final class Model {
      *  that sealed it). A cell is sealed when the flood from it on its own level does not get out of R and none of
      *  its legal stances is a stance connected to the feet. Cells checked: those on levels changed since the last
      *  sweep, newly eligible ones, and those last kept open only by the player's presence. */
-    List<Long> sealSweep(int fx, int fy, int fz) {
+    List<Long> sealSweep(int fx, int fy, int fz) { return sealSweep(fx, fy, fz, true); }
+
+    /** With playerExcuse false, a cell is sealed by the flood alone (no "legal stance connected to the feet"). */
+    List<Long> sealSweep(int fx, int fy, int fz, boolean playerExcuse) {
         LinkedHashSet<Long> cand = new LinkedHashSet<>();
         for (int y : dirty) { LinkedHashSet<Long> s = eligibleAt.get(y); if (s != null) cand.addAll(s); }
         cand.addAll(fresh);
@@ -168,9 +171,11 @@ final class Model {
             boolean[] r = reach.computeIfAbsent(cy, w::outsideReach);
             if (w.openBy(r, cx, cy, cz)) { excused.remove(x); sealed.remove(x); continue; }
             int n = legalStances(cx, cy, cz, st);
-            if (comp == 0) comp = w.component(fx, fy, fz);
             boolean conn = false;
-            for (int i = 0; i < n && !conn; i++) conn = w.marked(comp, B2p.kx(st[i]), B2p.ky(st[i]), B2p.kz(st[i]));
+            if (playerExcuse) {
+                if (comp == 0) comp = w.component(fx, fy, fz);
+                for (int i = 0; i < n && !conn; i++) conn = w.marked(comp, B2p.kx(st[i]), B2p.ky(st[i]), B2p.kz(st[i]));
+            }
             if (conn) { excused.add(x); sealed.remove(x); continue; }
             excused.remove(x);
             if (sealed.add(x)) out.add(x);
