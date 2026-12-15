@@ -15,6 +15,7 @@ cd "$(dirname "$0")/.."
 SUITES=(
     "schem|core/src/mcb/schem|core/test/mcb/schem"
     "core|core/src core/examples|core/test/mcb/build core/test/mcb/bot core/test/mcb/game"
+    "b2p|core/src/mcb/b2p|core/test/mcb/b2p"
 )
 . tools/deps.sh
 junit_cp
