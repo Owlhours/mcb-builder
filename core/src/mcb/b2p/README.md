@@ -44,9 +44,13 @@ java -cp build/b2p mcb.b2p.Corpus F3 0 300 /tmp/corpus      # -> /tmp/corpus/F3-
 MCB today, per build (one `.mcbt` per build, e.g. a dev130 depot rung's traces):
 
 ```
+tools/b2p_today.sh TRACE_DIR OUT_DIR [JOBS]       # converts every .mcbt, then OUT_DIR/today.tsv
+# or by hand:
 python3 tools/b2p_fromtrace.py RUN.mcbt OUT.b2p.gz --summary
 java -cp build/b2p mcb.b2p.ExecReport OUT/*.b2p.gz > today.tsv      # one row per build, then TOTAL and BUILDS
 ```
+
+dev130 depot (130 builds) converts in about 30 s with 4 jobs and replays in about 2 minutes.
 
 Tests: `tools/test.sh b2p` (the worked examples of §11, the tamper suite of §9.6, the corpus, the format, the
 today counters; about a second of test time).
@@ -66,7 +70,7 @@ kinds are MCB extensions for **execution traces** only (a plan never has them):
 |---|---|
 | block placed into a solid-class schematic cell | `PUT x y z SCHEM` |
 | block placed into an attached-class schematic cell (torch, button, sign, ...) | `ATTACH x y z sx sy sz` (support from the state's facing / face) |
-| temporary block put up (the blocks row the planner flagged with `Trace.Sink.temp`) | `LIFT_UP x y z` + `meta i kind=mcbscaf` |
+| temporary block put up (the blocks row the planner flagged with `Trace.Sink.temp`, or a `temp_up` plan row for that cell within 40 ticks: a scaffolding piece that appears on top of its column is an `env` change the TraceWriter does not flag) | `LIFT_UP x y z` + `meta i kind=mcbscaf` |
 | temporary block gone (taken down, collapsed) | `LIFT_DOWN x y z` + `meta i kind=mcbscaf` |
 | durable block gone | `BREAK x y z` + `meta i what=schem\|attach\|terrain\|other` |
 | durable block put outside the schematic | `PLACE x y z` |

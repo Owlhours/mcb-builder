@@ -10,7 +10,8 @@ Mapping (one B2P step per event, in trace order; blocks and player rows are on t
 a tick's block changes before the player row of that tick):
   bot placement of a solid block into a solid-class schematic cell      -> PUT x y z SCHEM
   the same for an attached-class schematic cell (torch, button, ...)    -> ATTACH x y z sx sy sz (support from the state)
-  a temporary block put up (blocks row flagged TEMP: Trace.Sink.temp)    -> LIFT_UP x y z    + meta kind=mcbscaf
+  a temporary block put up (blocks row flagged TEMP: Trace.Sink.temp, or  -> LIFT_UP x y z    + meta kind=mcbscaf
+    a plan row temp_up for that cell within 40 ticks)
   a temporary block gone (taken down, collapsed, broken)                 -> LIFT_DOWN x y z  + meta kind=mcbscaf
   a durable block gone (schematic, attached, terrain or stray)           -> BREAK x y z      + meta what=schem|attach|terrain|other   (extension)
   a durable block put where no schematic cell is (strays, levelling)     -> PLACE x y z      + meta cause=...                         (extension)
@@ -188,7 +189,7 @@ def convert(path, out, summary=False):
         i += run
 
     lines, steps, meta = [], [], []
-    stat = {'out_of_box': 0, 'excluded_events': 0, 'preplaced': 0}
+    stat = {'out_of_box': 0, 'excluded_events': 0, 'preplaced': 0, 'temp_by_plan': 0}
     pl = cols(h, data, 'player')
     start = None
     for k in range(len(pl['tick'])):
@@ -218,6 +219,21 @@ def convert(path, out, summary=False):
     preput = {tuple(map(int, s.split()[1:4])) for s in steps if s.startswith('PUT')}
     for c in preput:
         cur[c] = True
+
+    # the planner's own temporary blocks (Trace.Sink.temp -> plan rows temp_up): a block change the TraceWriter did
+    # not flag (it flags only a bot click's own change within 40 ticks; a scaffolding piece that appears on top of a
+    # column is an 'env' change) is still a temporary block when the planner booked one there within 40 ticks
+    plan_kinds = h['enums'].get('plan', [])
+    k_up = plan_kinds.index('temp_up') if 'temp_up' in plan_kinds else -1
+    booked = {}
+    if k_up >= 0:
+        pc = cols(h, data, 'plan')
+        for i in range(len(pc['tick'])):
+            if pc['kind'][i] == k_up:
+                booked.setdefault((pc['x'][i], pc['y'][i], pc['z'][i]), []).append(pc['tick'][i])
+
+    def booked_near(c, t):
+        return any(abs(b - t) <= 40 for b in booked.get(c, ()))
 
     temps = set()
     bl = cols(h, data, 'blocks')
@@ -258,7 +274,9 @@ def convert(path, out, summary=False):
                 step(f'LIFT_DOWN {x} {y} {z}', 'kind=mcbscaf replaced ' + mt); temps.discard(c)
                 step(f'PUT {x} {y} {z} SCHEM', mt)
             continue
-        if is_temp and now and not was:
+        if now and not was and (is_temp or booked_near(c, t)):
+            if not is_temp:
+                stat['temp_by_plan'] += 1
             step(f'LIFT_UP {x} {y} {z}', 'kind=mcbscaf ' + mt); temps.add(c); cur[c] = True
             continue
         if k == 'excluded':
