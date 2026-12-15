@@ -761,6 +761,16 @@ abstract class Supplies extends Scaffolds {
         if (boxCell(bx0, y, z)) return new int[] {bx0, z};
         return null;
     }
+    /** (MCB_BOXSAFE) a piston part within 2 cells: the box cell may be a piston machine's moving space (58318c93 699886: a box placed
+     *  where sticky pistons had just pulled their blocks back was crushed 10 ticks later, no drop, with what it held) */
+    boolean nearPiston(int x, int y, int z) {
+        for (int a = -2; a <= 2; a++) for (int b = -2; b <= 2; b++) for (int d = -2; d <= 2; d++) {
+            if (!g.in(x + a, y + b, z + d)) continue;
+            int w = g.get(x + a, y + b, z + d);
+            if (w != 0 && StateInfo.name(w).contains("piston")) return true;
+        }
+        return false;
+    }
     int[] boxSpot() {
         int x0 = cx(), y0 = cy(), z0 = cz();
         var eye = c.eye();
@@ -773,6 +783,7 @@ abstract class Supplies extends Scaffolds {
             if (!(StateInfo.sturdyTop[fl] || StateInfo.scaffolding[fl]) || StateInfo.interactive[fl] || isSupplyChest(x, y - 1, z) || bodyIn(x, y, z)) continue;
             if (BOX_RIM && !boxRim(x, y, z)) continue;
             if (BOX_SAFE && dy == 0 && Math.abs(dx) == 1 && Math.abs(dz) == 1 && boxSafeCorner(x0, z0, x, y, z) == null) { boxSafeSkips++; continue; }
+            if (BOX_SAFE && nearPiston(x, y, z)) { boxSafeSkips++; continue; }
             double ex = x + 0.5 - eye.x, ey = y - eye.y, ez = z + 0.5 - eye.z, d = Math.sqrt(ex * ex + ey * ey + ez * ez);
             if (d > 4.0) continue;
             boolean side = Math.abs(dx) + Math.abs(dz) == 1, near = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
