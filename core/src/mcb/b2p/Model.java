@@ -145,39 +145,53 @@ final class Model {
         if (s != null) s.remove(c);
         fresh.remove(c); excused.remove(c); sealed.remove(c);
     }
-    /** A durable change at level y: the floods of levels y and y-1 may differ now. */
-    void dirty(int y) { dirty.add(y); dirty.add(y - 1); }
+    /** A durable change at level y: the floods of levels y and y-1 may differ now, and the stances at y+1 (above a
+     *  cell at y-1 or y-2) of the cells there. */
+    void dirty(int y) { dirty.add(y); dirty.add(y - 1); dirty.add(y - 2); }
+
+    /** What keeps a pending cell whose own flood is closed from counting as sealed. */
+    enum Excuse {
+        /** V-L3 as specified: one of its legal stances is a stance connected to the feet */
+        FEET,
+        /** for execution traces (the bot's feet are often no model stance): one of its legal stances is a stance
+         *  whose own flood gets out of R */
+        OPEN_STANCE
+    }
 
     /** The V-L3 sweep after a PUT, feet (fx,fy,fz): returns the cells newly sealed (each reported once, at the step
-     *  that sealed it). A cell is sealed when the flood from it on its own level does not get out of R and none of
-     *  its legal stances is a stance connected to the feet. Cells checked: those on levels changed since the last
-     *  sweep, newly eligible ones, and those last kept open only by the player's presence. */
-    List<Long> sealSweep(int fx, int fy, int fz) { return sealSweep(fx, fy, fz, true); }
+     *  that sealed it). A cell is sealed when the flood from it on its own level does not get out of R and no excuse
+     *  holds. Cells checked: those on levels changed since the last sweep, newly eligible ones, and (FEET) those last
+     *  kept open only by the player's presence. */
+    List<Long> sealSweep(int fx, int fy, int fz) { return sealSweep(fx, fy, fz, Excuse.FEET); }
 
-    /** With playerExcuse false, a cell is sealed by the flood alone (no "legal stance connected to the feet"). */
-    List<Long> sealSweep(int fx, int fy, int fz, boolean playerExcuse) {
+    List<Long> sealSweep(int fx, int fy, int fz, Excuse excuse) {
         LinkedHashSet<Long> cand = new LinkedHashSet<>();
         for (int y : dirty) { LinkedHashSet<Long> s = eligibleAt.get(y); if (s != null) cand.addAll(s); }
         cand.addAll(fresh);
         cand.addAll(excused);
         dirty.clear(); fresh.clear();
         List<Long> out = new ArrayList<>();
-        Map<Integer, boolean[]> reach = new HashMap<>();
         long[] st = new long[5];
         int comp = 0;      // the feet's walk component, marked once on first need
         for (long x : cand) {
             if (placedShape.contains(x) || gateLeft.get(x) != 0) { excused.remove(x); sealed.remove(x); continue; }
             int cx = B2p.kx(x), cy = B2p.ky(x), cz = B2p.kz(x);
-            boolean[] r = reach.computeIfAbsent(cy, w::outsideReach);
+            boolean[] r = w.reach(cy);
             if (w.openBy(r, cx, cy, cz)) { excused.remove(x); sealed.remove(x); continue; }
             int n = legalStances(cx, cy, cz, st);
-            boolean conn = false;
-            if (playerExcuse) {
+            boolean ok = false;
+            if (excuse == Excuse.FEET) {
                 if (comp == 0) comp = w.component(fx, fy, fz);
-                for (int i = 0; i < n && !conn; i++) conn = w.marked(comp, B2p.kx(st[i]), B2p.ky(st[i]), B2p.kz(st[i]));
+                for (int i = 0; i < n && !ok; i++) ok = w.marked(comp, B2p.kx(st[i]), B2p.ky(st[i]), B2p.kz(st[i]));
+                if (ok) { excused.add(x); sealed.remove(x); continue; }
+                excused.remove(x);
+            } else {
+                for (int i = 0; i < n && !ok; i++) {
+                    int sx = B2p.kx(st[i]), sy = B2p.ky(st[i]), sz = B2p.kz(st[i]);
+                    ok = w.stance(sx, sy, sz) && w.openBy(w.reach(sy), sx, sy, sz);
+                }
+                if (ok) { sealed.remove(x); continue; }
             }
-            if (conn) { excused.add(x); sealed.remove(x); continue; }
-            excused.remove(x);
             if (sealed.add(x)) out.add(x);
         }
         out.sort(Model::canon);

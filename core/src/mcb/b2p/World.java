@@ -45,8 +45,13 @@ public final class World {
     public byte get(int x, int y, int z) { return in(x, y, z) ? g[idx(x, y, z)] : AIR; }
     public void set(int x, int y, int z, byte v) {
         if (!in(x, y, z)) throw new IllegalArgumentException("outside the box: (" + x + "," + y + "," + z + ")");
+        boolean p0 = passable(x, y, z), p1 = passable(x, y - 1, z);
         g[idx(x, y, z)] = v;
         version++;
+        if (reachCache.isEmpty()) return;
+        boolean q0 = passable(x, y, z), q1 = passable(x, y - 1, z);
+        if (p0 != q0) reachChanged(x, y, z, q0);
+        if (p1 != q1) reachChanged(x, y - 1, z, q1);
     }
     public boolean solid(int x, int y, int z) { return get(x, y, z) != AIR; }
     /** Solid for the openness flood: lift cells count as air there (§8.4). */
@@ -143,10 +148,15 @@ public final class World {
     /** The openness flood of §8.4 from (x,y,z): does a flat flood on level y over passable cells reach a column
      *  outside R? The start cell itself is entered whatever it holds. */
     public boolean open(int x, int y, int z) {
-        if (!inR(x, z)) return true;
+        if (!inR(x, z) || !in(x, y, z)) return true;
+        return openBy(reach(y), x, y, z);
+    }
+
+    /** The same flood as {@link #open}, as a plain search with no cache (for tests). */
+    boolean openSlow(int x, int y, int z) {
+        if (!inR(x, z) || !in(x, y, z)) return true;
         int st = ++stamp;
         int head = 0, tail = 0;
-        if (!in(x, y, z)) return true;
         int s = idx(x, y, z);
         seen[s] = st; push(tail++, s);
         while (head < tail) {
@@ -160,6 +170,106 @@ public final class World {
                 if (seen[b] == st) continue;
                 seen[b] = st; push(tail++, b);
             }
+        }
+        return false;
+    }
+
+    // ---------------------------------------------------------------- reach maps, kept up to date
+    /** Reach maps of the levels asked for so far (see {@link #outsideReach}), kept exact under {@link #set}. */
+    private final java.util.HashMap<Integer, boolean[]> reachCache = new java.util.HashMap<>();
+    private int[] localSeen;
+    private int localStamp;
+    static final int LOCAL_BUDGET = 512;
+
+    /** The reach map of level y (cached; the caller must not change it). */
+    public boolean[] reach(int y) { return reachCache.computeIfAbsent(y, this::outsideReach); }
+
+    /** Cell (x,y,z) changed its flood passability on level y: update that level's cached map, or drop it when the
+     *  change may cut a region off and a local search cannot show that it does not. */
+    private void reachChanged(int x, int y, int z, boolean nowPassable) {
+        boolean[] r = reachCache.get(y);
+        if (r == null || rEmpty) return;
+        if (!inR(x, z)) {
+            // a cell of the ring just outside R is an exit for its neighbours in R
+            if (x < rx0 - 1 || x > rx1 + 1 || z < rz0 - 1 || z > rz1 + 1) return;
+            if (!nowPassable) { reachCache.remove(y); return; }
+            for (int d = 0; d < 4; d++) {
+                int bx = x + DX[d], bz = z + DZ[d];
+                if (inR(bx, bz) && passable(bx, y, bz)) grow(r, bx, y, bz);
+            }
+            return;
+        }
+        int w = rx1 - rx0 + 1, i = (z - rz0) * w + (x - rx0);
+        if (nowPassable) {
+            boolean join = false;
+            for (int d = 0; d < 4 && !join; d++) {
+                int bx = x + DX[d], bz = z + DZ[d];
+                join = inR(bx, bz) ? r[(bz - rz0) * w + (bx - rx0)] : passable(bx, y, bz);
+            }
+            if (join) grow(r, x, y, z);
+            return;
+        }
+        if (!r[i]) return;
+        r[i] = false;
+        if (!stillJoined(x, y, z, r)) reachCache.remove(y);
+    }
+
+    /** Passable cell (x,y,z) of R is joined to the outside: add it and what it joins to the map. */
+    private void grow(boolean[] r, int x, int y, int z) {
+        int w = rx1 - rx0 + 1, i = (z - rz0) * w + (x - rx0);
+        if (r[i]) return;
+        int head = 0, tail = 0;
+        r[i] = true; push(tail++, i);
+        while (head < tail) {
+            int c = queue[head++];
+            int cx = rx0 + c % w, cz = rz0 + c / w;
+            for (int d = 0; d < 4; d++) {
+                int bx = cx + DX[d], bz = cz + DZ[d];
+                if (!inR(bx, bz)) continue;
+                int b = (bz - rz0) * w + (bx - rx0);
+                if (r[b] || !passable(bx, y, bz)) continue;
+                r[b] = true; push(tail++, b);
+            }
+        }
+    }
+
+    /** After cell c of level y stopped being passable: are its passable neighbours in R still joined to the
+     *  outside? Shown by one bounded flood (without c) from the first of them: it must meet every other one, and
+     *  also get out of R when c touched the outside itself. False when the budget runs out (unknown). */
+    private boolean stillJoined(int x, int y, int z, boolean[] r) {
+        int w = rx1 - rx0 + 1;
+        int[] nb = new int[4];
+        int k = 0;
+        boolean touchesOutside = false;
+        for (int d = 0; d < 4; d++) {
+            int bx = x + DX[d], bz = z + DZ[d];
+            if (!passable(bx, y, bz)) continue;
+            if (!inR(bx, bz)) touchesOutside = true;
+            else nb[k++] = (bz - rz0) * w + (bx - rx0);
+        }
+        if (k == 0) return true;
+        if (localSeen == null) localSeen = new int[r.length];
+        int st = ++localStamp;
+        int[] q = new int[LOCAL_BUDGET + 4];
+        int head = 0, tail = 0, found = 1;
+        boolean out = false;
+        localSeen[nb[0]] = st; q[tail++] = nb[0];
+        while (head < tail) {
+            int c = q[head++];
+            int cx = rx0 + c % w, cz = rz0 + c / w;
+            for (int d = 0; d < 4; d++) {
+                int bx = cx + DX[d], bz = cz + DZ[d];
+                if (!passable(bx, y, bz)) continue;
+                if (!inR(bx, bz)) { out = true; continue; }
+                int b = (bz - rz0) * w + (bx - rx0);
+                if (localSeen[b] == st) continue;
+                localSeen[b] = st;
+                for (int j = 1; j < k; j++) if (nb[j] == b) found++;
+                if (found == k && (out || !touchesOutside)) return true;
+                if (tail == LOCAL_BUDGET) return false;
+                q[tail++] = b;
+            }
+            if (found == k && (out || !touchesOutside)) return true;
         }
         return false;
     }

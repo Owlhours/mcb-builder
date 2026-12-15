@@ -88,7 +88,7 @@ Invariant breaks (each counted on its own):
 | `inv4_p6` | INV-4 | PUTs whose only pending gate-box cells are attached cells |
 | `inv4_overtaken` | INV-4 | attached cells with a block placed in their sky box before they were placed ("stranded torch") |
 | `inv4_a1` | INV-4 | ATTACH not the step right after its support's PUT (V-A1, strict: a MOVE in between counts) |
-| `inv5_l3`, `inv5_cells` | INV-5 | seal events (V-L3 by the flood alone: a pending cell whose gate box is complete is on a level where its flood cannot get out of R; V-L3's excuse "a legal stance connected to the feet" is left out), and the distinct cells ever sealed |
+| `inv5_l3`, `inv5_cells` | INV-5 | seal events (V-L3: a pending cell whose gate box is complete, whose flood cannot get out of R, and none of whose legal stances is a stance with a flood that gets out; this replaces V-L3's "a legal stance connected to the feet"), and the distinct cells ever sealed |
 | `inv6_p7`, `inv6_s6` | INV-6 | V-P7 / V-S6 as the spec has them: after a PUT / scaffold piece, the flood from the top of that cell does not get out of R |
 | `inv6_feet` | INV-6 | after a PUT, the flood from the bot's real feet does not get out of R (the flood is flat: a bot in a pit one block deep counts as sealed) |
 | `inv8_move_temp` | INV-8 | MOVE steps while scaffold stands |
