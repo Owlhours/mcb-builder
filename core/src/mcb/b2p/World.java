@@ -113,6 +113,48 @@ public final class World {
         return -1;
     }
 
+    // walk verdicts of one sweep: walkMark[c] == walkStamp means c's component was searched in this sweep, and
+    // walkOpen[c] says whether it holds a stance with an open flood
+    private int walkStamp;
+    private int[] walkMark;
+    private boolean[] walkOpen;
+
+    /** Starts a new set of {@link #walkToOpen} questions on the current world (verdicts are shared until then). */
+    public void walkBegin() {
+        if (walkMark == null) { walkMark = new int[g.length]; walkOpen = new boolean[g.length]; }
+        walkStamp++;
+    }
+
+    /** Does a walk from one of the given stances (keys) meet a stance whose flood gets out of R? Searches whole
+     *  walk components (stopping at the first open stance) and remembers the verdict for every stance it saw until
+     *  the next {@link #walkBegin}. */
+    public boolean walkToOpen(long[] starts, int n) {
+        int[] nb = new int[4];
+        for (int i = 0; i < n; i++) {
+            int x = B2p.kx(starts[i]), y = B2p.ky(starts[i]), z = B2p.kz(starts[i]);
+            if (!in(x, y, z) || !stance(x, y, z)) continue;
+            int s0 = idx(x, y, z);
+            if (walkMark[s0] == walkStamp) { if (walkOpen[s0]) return true; continue; }
+            int head = 0, tail = 0;
+            walkMark[s0] = walkStamp; walkOpen[s0] = false; push(tail++, s0);
+            boolean open = false;
+            while (head < tail && !open) {
+                int c = queue[head++];
+                int cx = x0 + c % nx, cz = z0 + (c / nx) % nz, cy = y0 + c / (nx * nz);
+                if (open(cx, cy, cz)) { open = true; break; }
+                int k = neighbours(cx, cy, cz, nb);
+                for (int j = 0; j < k; j++) {
+                    int b = nb[j];
+                    if (walkMark[b] == walkStamp) { if (walkOpen[b]) open = true; continue; }
+                    walkMark[b] = walkStamp; walkOpen[b] = false; push(tail++, b);
+                }
+            }
+            for (int j = 0; j < tail; j++) walkOpen[queue[j]] = open;
+            if (open) return true;
+        }
+        return false;
+    }
+
     /** Marks the walk-graph component of stance (fx,fy,fz) (nothing when it is no stance in the box) and returns
      *  the mark for {@link #marked}; valid until the next search. */
     public int component(int fx, int fy, int fz) {
@@ -178,6 +220,12 @@ public final class World {
     /** Reach maps of the levels asked for so far (see {@link #outsideReach}), kept exact under {@link #set}. */
     private final java.util.HashMap<Integer, boolean[]> reachCache = new java.util.HashMap<>();
     private int[] localSeen;
+    /** the reach-map code's own queue (a walk may ask for a map while it searches) */
+    private int[] rqueue = new int[256];
+    private void rpush(int at, int v) {
+        if (at == rqueue.length) rqueue = java.util.Arrays.copyOf(rqueue, rqueue.length * 2);
+        rqueue[at] = v;
+    }
     private int localStamp;
     static final int LOCAL_BUDGET = 512;
 
@@ -219,16 +267,16 @@ public final class World {
         int w = rx1 - rx0 + 1, i = (z - rz0) * w + (x - rx0);
         if (r[i]) return;
         int head = 0, tail = 0;
-        r[i] = true; push(tail++, i);
+        r[i] = true; rpush(tail++, i);
         while (head < tail) {
-            int c = queue[head++];
+            int c = rqueue[head++];
             int cx = rx0 + c % w, cz = rz0 + c / w;
             for (int d = 0; d < 4; d++) {
                 int bx = cx + DX[d], bz = cz + DZ[d];
                 if (!inR(bx, bz)) continue;
                 int b = (bz - rz0) * w + (bx - rx0);
                 if (r[b] || !passable(bx, y, bz)) continue;
-                r[b] = true; push(tail++, b);
+                r[b] = true; rpush(tail++, b);
             }
         }
     }
@@ -298,15 +346,15 @@ public final class World {
             int pi = (z + 1) * W + (x + 1);
             if (!pass[pi]) continue;
             boolean edge = (x == 0 && pass[pi - 1]) || (x == w - 1 && pass[pi + 1]) || (z == 0 && pass[pi - W]) || (z == h - 1 && pass[pi + W]);
-            if (edge) { r[z * w + x] = true; push(tail++, z * w + x); }
+            if (edge) { r[z * w + x] = true; rpush(tail++, z * w + x); }
         }
         while (head < tail) {
-            int c = queue[head++];
+            int c = rqueue[head++];
             int cx = c % w, cz = c / w;
-            if (cx > 0 && !r[c - 1] && pass[(cz + 1) * W + cx]) { r[c - 1] = true; push(tail++, c - 1); }
-            if (cx < w - 1 && !r[c + 1] && pass[(cz + 1) * W + cx + 2]) { r[c + 1] = true; push(tail++, c + 1); }
-            if (cz > 0 && !r[c - w] && pass[cz * W + cx + 1]) { r[c - w] = true; push(tail++, c - w); }
-            if (cz < h - 1 && !r[c + w] && pass[(cz + 2) * W + cx + 1]) { r[c + w] = true; push(tail++, c + w); }
+            if (cx > 0 && !r[c - 1] && pass[(cz + 1) * W + cx]) { r[c - 1] = true; rpush(tail++, c - 1); }
+            if (cx < w - 1 && !r[c + 1] && pass[(cz + 1) * W + cx + 2]) { r[c + 1] = true; rpush(tail++, c + 1); }
+            if (cz > 0 && !r[c - w] && pass[cz * W + cx + 1]) { r[c - w] = true; rpush(tail++, c - w); }
+            if (cz < h - 1 && !r[c + w] && pass[(cz + 2) * W + cx + 1]) { r[c + w] = true; rpush(tail++, c + w); }
         }
         return r;
     }

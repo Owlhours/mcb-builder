@@ -21,9 +21,9 @@ import java.util.Map;
  * that had a solid block placed in their sky box before they were placed: "stranded torches"), {@code inv4_a1}
  * (V-A1: ATTACH not the step right after its support's PUT; MOVEs count as steps, so this is the spec's strict
  * reading); INV-5 {@code inv5_l3} (V-L3 seal events: a pending cell whose gate box is complete gets sealed; V-L3's
- * excuse "a legal stance connected to the feet" is replaced by "a legal stance whose own flood gets out of R", because
- * MCB's feet are often no model stance and a walk-graph search per PUT does not finish on 100k-cell builds),
- * {@code inv5_cells} (distinct cells ever sealed);
+ * excuse "a legal stance connected to the feet" is replaced by "a walk from a legal stance meets a stance whose
+ * flood gets out of R", because MCB's feet are often no model stance), {@code inv5_cells} (distinct cells ever
+ * sealed);
  * INV-6 {@code inv6_p7} (V-P7 as the spec has it: after a PUT, the flood from the top of the placed cell does not get
  * out of R), {@code inv6_s6} (V-S6, the same from the top of a scaffold piece), {@code inv6_feet} (the flood from
  * the bot's real feet after a PUT; the flat flood never climbs, so a bot standing in a pit one block deep counts); INV-8 {@code inv8_move_temp} (MOVE steps with scaffold standing),
@@ -111,7 +111,7 @@ public final class ExecReport {
                     nPuts++;
                     if (!w.open(s.x, s.y + 1, s.z)) inc("inv6_p7");
                     if (!w.open(fx, fy, fz)) inc("inv6_feet");
-                    List<Long> sealedNow = m.sealSweep(fx, fy, fz, Model.Excuse.OPEN_STANCE);
+                    List<Long> sealedNow = m.sealSweep(fx, fy, fz, Model.Excuse.WALK_OPEN);
                     c.merge("inv5_l3", (long) sealedNow.size(), Long::sum);
                     everSealed.addAll(sealedNow);
                 }

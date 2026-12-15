@@ -153,9 +153,9 @@ final class Model {
     enum Excuse {
         /** V-L3 as specified: one of its legal stances is a stance connected to the feet */
         FEET,
-        /** for execution traces (the bot's feet are often no model stance): one of its legal stances is a stance
-         *  whose own flood gets out of R */
-        OPEN_STANCE
+        /** for execution traces (the bot's feet are often no model stance): a walk from one of its legal stances
+         *  meets a stance whose flood gets out of R (a player from outside could walk there) */
+        WALK_OPEN
     }
 
     /** The V-L3 sweep after a PUT, feet (fx,fy,fz): returns the cells newly sealed (each reported once, at the step
@@ -173,6 +173,7 @@ final class Model {
         List<Long> out = new ArrayList<>();
         long[] st = new long[5];
         int comp = 0;      // the feet's walk component, marked once on first need
+        boolean walked = false;
         for (long x : cand) {
             if (placedShape.contains(x) || gateLeft.get(x) != 0) { excused.remove(x); sealed.remove(x); continue; }
             int cx = B2p.kx(x), cy = B2p.ky(x), cz = B2p.kz(x);
@@ -186,11 +187,8 @@ final class Model {
                 if (ok) { excused.add(x); sealed.remove(x); continue; }
                 excused.remove(x);
             } else {
-                for (int i = 0; i < n && !ok; i++) {
-                    int sx = B2p.kx(st[i]), sy = B2p.ky(st[i]), sz = B2p.kz(st[i]);
-                    ok = w.stance(sx, sy, sz) && w.openBy(w.reach(sy), sx, sy, sz);
-                }
-                if (ok) { sealed.remove(x); continue; }
+                if (!walked) { w.walkBegin(); walked = true; }
+                if (w.walkToOpen(st, n)) { sealed.remove(x); continue; }
             }
             if (sealed.add(x)) out.add(x);
         }
