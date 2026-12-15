@@ -143,8 +143,11 @@ final class Model {
     private void unEligible(long c) {
         LinkedHashSet<Long> s = eligibleAt.get(B2p.ky(c));
         if (s != null) s.remove(c);
-        fresh.remove(c); excused.remove(c); sealed.remove(c);
+        fresh.remove(c); excused.remove(c); sealed.remove(c); unclosed(c);
     }
+    /** eligible cells whose own flood was closed at their last check, by level */
+    private final TreeMap<Integer, LinkedHashSet<Long>> closedAt = new TreeMap<>();
+    private void unclosed(long c) { LinkedHashSet<Long> s = closedAt.get(B2p.ky(c)); if (s != null) s.remove(c); }
     /** A durable change at level y: the floods of levels y and y-1 may differ now, and the stances at y+1 (above a
      *  cell at y-1 or y-2) of the cells there. */
     void dirty(int y) { dirty.add(y); dirty.add(y - 1); dirty.add(y - 2); }
@@ -165,8 +168,22 @@ final class Model {
     List<Long> sealSweep(int fx, int fy, int fz) { return sealSweep(fx, fy, fz, Excuse.FEET); }
 
     List<Long> sealSweep(int fx, int fy, int fz, Excuse excuse) {
+        // which cells can have changed: on a changed level, the cells whose flood was closed at the last check, and
+        // the cells next to a cell that left the level's reach map (all of the level when the map was redone)
         LinkedHashSet<Long> cand = new LinkedHashSet<>();
-        for (int y : dirty) { LinkedHashSet<Long> s = eligibleAt.get(y); if (s != null) cand.addAll(s); }
+        for (int y : dirty) {
+            LinkedHashSet<Long> el = eligibleAt.get(y);
+            List<Long> gone = w.takeShrunk(y);
+            if (el == null || el.isEmpty()) continue;
+            if (gone == World.FULL) { cand.addAll(el); continue; }
+            LinkedHashSet<Long> cl = closedAt.get(y);
+            if (cl != null) cand.addAll(cl);
+            if (gone != null) for (long c : gone) {
+                int x = B2p.kx(c), z = B2p.kz(c);
+                if (el.contains(c)) cand.add(c);
+                for (int d = 0; d < 4; d++) { long n = B2p.key(x + World.DX[d], y, z + World.DZ[d]); if (el.contains(n)) cand.add(n); }
+            }
+        }
         cand.addAll(fresh);
         cand.addAll(excused);
         dirty.clear(); fresh.clear();
@@ -175,10 +192,11 @@ final class Model {
         int comp = 0;      // the feet's walk component, marked once on first need
         boolean walked = false;
         for (long x : cand) {
-            if (placedShape.contains(x) || gateLeft.get(x) != 0) { excused.remove(x); sealed.remove(x); continue; }
+            if (placedShape.contains(x) || gateLeft.get(x) != 0) { excused.remove(x); sealed.remove(x); unclosed(x); continue; }
             int cx = B2p.kx(x), cy = B2p.ky(x), cz = B2p.kz(x);
             boolean[] r = w.reach(cy);
-            if (w.openBy(r, cx, cy, cz)) { excused.remove(x); sealed.remove(x); continue; }
+            if (w.openBy(r, cx, cy, cz)) { excused.remove(x); sealed.remove(x); unclosed(x); continue; }
+            closedAt.computeIfAbsent(cy, k -> new LinkedHashSet<>()).add(x);
             int n = legalStances(cx, cy, cz, st);
             boolean ok = false;
             if (excuse == Excuse.FEET) {

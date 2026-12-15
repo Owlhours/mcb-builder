@@ -229,6 +229,19 @@ public final class World {
     private int localStamp;
     static final int LOCAL_BUDGET = 512;
 
+    /** Per level with a cached map: the cells that left the map since the last {@link #takeShrunk} (each a single
+     *  passable cell lost, its neighbours still joined), or FULL when the map was dropped (any cell may have left). */
+    private final java.util.HashMap<Integer, java.util.List<Long>> shrunk = new java.util.HashMap<>();
+    public static final java.util.List<Long> FULL = java.util.List.of();
+    private void dropReach(int y) { reachCache.remove(y); shrunk.put(y, FULL); }
+
+    /** What left level y's reach map since the last call: null (nothing), {@link #FULL} (unknown: the map was
+     *  dropped or never made), or the cells that left. */
+    public java.util.List<Long> takeShrunk(int y) {
+        if (!reachCache.containsKey(y) && !shrunk.containsKey(y)) return FULL;
+        return shrunk.remove(y);
+    }
+
     /** The reach map of level y (cached; the caller must not change it). */
     public boolean[] reach(int y) { return reachCache.computeIfAbsent(y, this::outsideReach); }
 
@@ -240,7 +253,7 @@ public final class World {
         if (!inR(x, z)) {
             // a cell of the ring just outside R is an exit for its neighbours in R
             if (x < rx0 - 1 || x > rx1 + 1 || z < rz0 - 1 || z > rz1 + 1) return;
-            if (!nowPassable) { reachCache.remove(y); return; }
+            if (!nowPassable) { dropReach(y); return; }
             for (int d = 0; d < 4; d++) {
                 int bx = x + DX[d], bz = z + DZ[d];
                 if (inR(bx, bz) && passable(bx, y, bz)) grow(r, bx, y, bz);
@@ -259,7 +272,11 @@ public final class World {
         }
         if (!r[i]) return;
         r[i] = false;
-        if (!stillJoined(x, y, z, r)) reachCache.remove(y);
+        if (!stillJoined(x, y, z, r)) dropReach(y);
+        else {
+            java.util.List<Long> l = shrunk.computeIfAbsent(y, k -> new java.util.ArrayList<>());
+            if (l != FULL) l.add(B2p.key(x, y, z));
+        }
     }
 
     /** Passable cell (x,y,z) of R is joined to the outside: add it and what it joins to the map. */
