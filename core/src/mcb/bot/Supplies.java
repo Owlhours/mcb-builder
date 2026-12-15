@@ -748,6 +748,19 @@ abstract class Supplies extends Scaffolds {
         }
         return true;
     }
+    /** (MCB_BOXSAFE=1, noshulkerloss) a box diagonal to the bot only where the bot can walk onto its cell after the break: one
+     *  of the two corner cells between them is a cell to stand in (boxCell: air, head room, a floor). Measured on the bigdepot
+     *  shulk traces (180,239 breaks): the bot beside the box (it steps straight onto the box cell) missed 0 of 174,709 drops;
+     *  diagonal with both corners blocked missed 1 in 69 (it cannot reach the box cell, the drop flies off or out of reach), and
+     *  those misses are the lost boxes (with their kinds) of 3aeb50f3, 720616c0, fff3a2b3. The walk goes through that corner. */
+    static final boolean BOX_SAFE = "1".equals(System.getenv("MCB_BOXSAFE"));
+    public long boxSafeSkips, boxSafeCorner;
+    /** the corner cell {x, z} the bot can walk through from (bx0, bz0) to the diagonal box cell (x, y, z), or null */
+    int[] boxSafeCorner(int bx0, int bz0, int x, int y, int z) {
+        if (boxCell(x, y, bz0)) return new int[] {x, bz0};
+        if (boxCell(bx0, y, z)) return new int[] {bx0, z};
+        return null;
+    }
     int[] boxSpot() {
         int x0 = cx(), y0 = cy(), z0 = cz();
         var eye = c.eye();
@@ -759,6 +772,7 @@ abstract class Supplies extends Scaffolds {
             int fl = g.get(x, y - 1, z);
             if (!(StateInfo.sturdyTop[fl] || StateInfo.scaffolding[fl]) || StateInfo.interactive[fl] || isSupplyChest(x, y - 1, z) || bodyIn(x, y, z)) continue;
             if (BOX_RIM && !boxRim(x, y, z)) continue;
+            if (BOX_SAFE && dy == 0 && Math.abs(dx) == 1 && Math.abs(dz) == 1 && boxSafeCorner(x0, z0, x, y, z) == null) { boxSafeSkips++; continue; }
             double ex = x + 0.5 - eye.x, ey = y - eye.y, ez = z + 0.5 - eye.z, d = Math.sqrt(ex * ex + ey * ey + ez * ez);
             if (d > 4.0) continue;
             boolean side = Math.abs(dx) + Math.abs(dz) == 1, near = Math.abs(dx) <= 1 && Math.abs(dz) <= 1;
@@ -831,7 +845,12 @@ abstract class Supplies extends Scaffolds {
         if (freeSlots() == 0) for (int inv = 35; inv >= 9; inv--) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !tempItem(st.getItem()) && !keepItem(st.getItem())) { c.releaseKeys(); inventoryOpenByMe = true; c.openInventory(); tick(); c.clickSlot(inv, 1, SlotClick.THROW); tick(); c.closeScreen(); tick(); inventoryOpenByMe = false; break; } }
         // step onto the box's cell: the drop (up to ~1 block of drift, picked up from 10 ticks on) is in reach there
         boolean walked = false;
-        if (BOX_WALK && sp[3] <= 1) { walked = true; middle(x, z); }
+        if (BOX_WALK && sp[3] <= 1) {
+            walked = true;
+            int[] cn = BOX_SAFE && sp[3] == 1 && Math.abs(x - sx) == 1 && Math.abs(z - sz) == 1 && cy() == y ? boxSafeCorner(sx, sz, x, y, z) : null;
+            if (cn != null) { boxSafeCorner++; middle(cn[0], cn[1]); }   // (MCB_BOXSAFE) round the corner, not into it
+            middle(x, z);
+        }
         for (int w = 0; w < 16 && c.count(ItemInfo.SHULKER_BOX) <= had; w++) tick();
         if (c.count(ItemInfo.SHULKER_BOX) > had && walked) boxWalkPicks++;
         for (int round = 0; round < 6 && c.count(ItemInfo.SHULKER_BOX) <= had; round++) {
