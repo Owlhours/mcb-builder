@@ -1932,7 +1932,7 @@ public final class Builder extends Supplies {
         }
     }
 
-    /** CHAIN_RETRY (noface probe 12-14, MCB_CHAINRETRY=N, off = 0): the retry of put-off neighbours after a placement
+    /** CHAIN_RETRY (noface probe 12-14, MCB_CHAINRETRY=N, default 256 since owner 12-16; off = 0): the retry of put-off neighbours after a placement
      *  follows the chain: a put-off cell placed that way has its own put-off neighbours tried in turn (up to N cells per
      *  placement). A column of upright logs hanging from a beam (f4b2ac51: 47.5k of 49.5k "no face" cells, with air or
      *  a missing log on both axis sides) can only be built from the top down, each log against the one above; the plain
@@ -1945,12 +1945,16 @@ public final class Builder extends Supplies {
      *  Not in builds with pistons (as for the existing chained try). */
     static final boolean HELP_CHAIN = System.getenv("MCB_HELPCHAIN") != null;
     public long helpChainTries, helpChainPlaced;
-    static final int CHAIN_RETRY =Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINRETRY", "0"));
+    static final int CHAIN_RETRY;   // default 256 (owner 12-16, Q1215-210200: "Yes, default on"); MCB_CHAINRETRY=off or 0 restores the plain retry
+    static {
+        String v = System.getenv().getOrDefault("MCB_CHAINRETRY", "256").trim();
+        CHAIN_RETRY = v.equalsIgnoreCase("off") ? 0 : Integer.parseInt(v);
+    }
     public long chainPlaced, chainTried;
-    /** CHAIN_R (MCB_CHAINR, default 1 = the 6 face neighbours): the cells within this Manhattan distance of a placed block
+    /** CHAIN_R (MCB_CHAINR, default 2 since owner 12-16; 1 = the 6 face neighbours): the cells within this Manhattan distance of a placed block
      *  are retried. 2 takes in the cell whose helper spot (placeHelper's direct helper) the new block now anchors: a shell
      *  of upright logs steps diagonally, and the run beside a hanging one touches only the cell under it. */
-    static final int CHAIN_R = Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINR", "1"));
+    static final int CHAIN_R = Integer.parseInt(System.getenv().getOrDefault("MCB_CHAINR", "2"));
     static final int[][] CHAIN_OFF;
     static {
         java.util.List<int[]> l = new java.util.ArrayList<>();

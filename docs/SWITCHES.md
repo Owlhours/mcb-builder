@@ -112,8 +112,8 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 | `MCB_LOWCOL` | off | The stance planner also tries a lower temporary column (a second pass, up to 7 below the cell). (reach: gave nothing.) |
 | `MCB_WIDECONE` | off | (noface probe 12-14) When no spot of the stance planner's step 1 gives the click, also the standable spots outside its set in reachDiag's box (dx, dz -4..4, feet -6..+3). |
 | `MCB_HELPCHAIN` | off | (noface probe 12-14) A cell about to be put off after its 12th vain try with no face to click first gets one more try with the chained helper (a helper resting on a second helper), which the main pass otherwise allows only when nothing else may go next. Not in builds with pistons. |
-| `MCB_CHAINRETRY` | off (0) | (noface probe 12-14) The retry of put-off neighbours after a placement follows the chain, up to N cells per placement: hanging columns of upright logs are built top-down in the main pass. |
-| `MCB_CHAINR` | 1 | (noface probe 12-14) With MCB_CHAINRETRY: the put-off cells within this Manhattan distance of a placed block are retried (2: also the cell whose helper spot the new block anchors). |
+| `MCB_CHAINRETRY` | 256 | (noface 12-14; default on, owner 12-16, depot A/B huge33 BETTER ON BAD CELLS, dev130 guard OK; `off` or 0 = the plain 6-neighbour retry) The retry of put-off neighbours after a placement follows the chain, up to N cells per placement: hanging columns of upright logs are built top-down in the main pass. |
+| `MCB_CHAINR` | 2 | (noface 12-14; default 2, owner 12-16) With MCB_CHAINRETRY: the put-off cells within this Manhattan distance of a placed block are retried (2: also the cell whose helper spot the new block anchors). |
 | `MCB_BUDGETX` | 1 | (noface probe 12-14) Every route search's expansion budget (callers' caps and the distance rule) times k. |
 | `MCB_HELPEARLY` | off | `<mask>`, bit 1: in a build with pistons too, a cell with nothing to click on gets its chained helper as soon as the main pass has nothing else to do. (reach: gave nothing.) |
 
