@@ -671,6 +671,20 @@ public final class Job {
         return sb.append('.').toString();
     }
 
+    /** The place the way-out checks lead to must not lie where the build stands: its cell would have to stay empty to the end
+     *  (g3 at seed 10129: "missing 1" after 5,000 ticks). In the build's columns: the nearest cell beside them that can be stood on. */
+    private BlockPos outsideBox(BlockPos p) {
+        int x1 = ox + target.sx - 1, z1 = oz + target.sz - 1;
+        if (p.getX() < ox || p.getX() > x1 || p.getZ() < oz || p.getZ() > z1) return p;
+        BlockPos best = null;
+        for (int y = p.getY() - 3; y <= p.getY() + 3; y++) for (int z = oz - 3; z <= z1 + 3; z++) for (int x = ox - 3; x <= x1 + 3; x++) {
+            if (x >= ox && x <= x1 && z >= oz && z <= z1) continue;
+            BlockPos q = new BlockPos(x, y, z);
+            if (standable(mc.level, q) && (best == null || q.distSqr(p) < best.distSqr(p))) best = q;
+        }
+        return best == null ? p : best;
+    }
+
     private void addPlaceholders(Site s) {
         for (Container c : containers) {
             Site.Stock st = new Site.Stock(mcb.build.ItemInfo.AIR, 0, c.pos.getX(), c.pos.getY(), c.pos.getZ(), 0);
@@ -681,7 +695,7 @@ public final class Job {
         }
         if (containers.isEmpty()) {
             // inventory only: the start cell stands in for the supply place (the way-out checks go there)
-            BlockPos at = mc.player.blockPosition();
+            BlockPos at = outsideBox(mc.player.blockPosition());
             Site.Stock st = new Site.Stock(mcb.build.ItemInfo.AIR, 0, at.getX(), at.getY(), at.getZ(), 0);
             st.ax = at.getX(); st.ay = at.getY(); st.az = at.getZ(); st.px = at.getX() + 0.5; st.py = at.getY(); st.pz = at.getZ() + 0.5;
             s.stock.add(st);
