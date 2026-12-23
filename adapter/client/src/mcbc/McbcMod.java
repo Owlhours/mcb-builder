@@ -103,7 +103,12 @@ public final class McbcMod implements ClientModInitializer {
             .then(literal("judge").executes(McbcMod::judge))
             .then(literal("reload").executes(c -> { Config.load(FabricLoader.getInstance().getConfigDir()); say(c, "settings read from config/mcb-client.properties"); return 1; }))
             .then(literal("supply")
-                .then(literal("add").executes(McbcMod::supplyAdd))
+                .then(literal("add").executes(McbcMod::supplyAdd)
+                    .then(argument("x", IntegerArgumentType.integer()).then(argument("y", IntegerArgumentType.integer()).then(argument("z", IntegerArgumentType.integer())
+                        .executes(c -> supplyAt(c, xyz(c), true))))))
+                .then(literal("remove")
+                    .then(argument("x", IntegerArgumentType.integer()).then(argument("y", IntegerArgumentType.integer()).then(argument("z", IntegerArgumentType.integer())
+                        .executes(c -> supplyAt(c, xyz(c), false))))))
                 .then(literal("here").executes(c -> supplyHere(c, 4)).then(argument("r", IntegerArgumentType.integer(1, 8)).executes(c -> supplyHere(c, IntegerArgumentType.getInteger(c, "r")))))
                 .then(literal("list").executes(McbcMod::supplyList))
                 .then(literal("clear").executes(c -> { Driver.supplies.clear(); say(c, "no supply containers"); return 1; }))));
@@ -279,6 +284,38 @@ public final class McbcMod implements ClientModInitializer {
         if (!(h instanceof BlockHitResult b) || h.getType() != HitResult.Type.BLOCK) return fail(c, "look at a chest, barrel or shulker box");
         if (!addSupply(mc, b.getBlockPos())) return fail(c, "not a container, or already registered");
         say(c, "supply container at " + b.getBlockPos().toShortString() + " (" + Driver.supplies.size() + " in all)");
+        return 1;
+    }
+
+    private static BlockPos xyz(CommandContext<FabricClientCommandSource> c) {
+        return new BlockPos(IntegerArgumentType.getInteger(c, "x"), IntegerArgumentType.getInteger(c, "y"), IntegerArgumentType.getInteger(c, "z"));
+    }
+
+    /** The registered entry for the container at p: p itself, or the other half of its double chest; null if neither. */
+    static BlockPos registered(Minecraft mc, BlockPos p) {
+        if (Driver.supplies.contains(p)) return p;
+        BlockState s = mc.level.getBlockState(p);
+        if (s.getBlock() instanceof ChestBlock && s.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+            BlockPos other = p.relative(ChestBlock.getConnectedDirection(s));
+            if (Driver.supplies.contains(other)) return other;
+        }
+        return null;
+    }
+
+    /** /mcbc supply add|remove x y z: one container by position (a double chest counts once, either half names it). */
+    private static int supplyAt(CommandContext<FabricClientCommandSource> c, BlockPos p, boolean add) {
+        Minecraft mc = c.getSource().getClient();
+        if (Driver.job != null) return fail(c, "a build is running; the supply containers are fixed until it ends");
+        if (!add) {
+            BlockPos r = registered(mc, p);
+            if (r == null) return fail(c, "no supply container at " + p.toShortString());
+            Driver.supplies.remove(r);
+            say(c, "supply container at " + r.toShortString() + " removed (" + Driver.supplies.size() + " left)");
+            return 1;
+        }
+        if (!isContainer(mc.level.getBlockState(p))) return fail(c, "no chest, barrel or shulker box at " + p.toShortString());
+        if (!addSupply(mc, p)) return fail(c, "already a supply container: " + p.toShortString());
+        say(c, "supply container at " + p.toShortString() + " (" + Driver.supplies.size() + " in all)");
         return 1;
     }
 

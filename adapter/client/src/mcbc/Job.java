@@ -137,23 +137,28 @@ public final class Job {
         layoutProblem = problem;
     }
 
-    /** A cell beside the container to stand in (floor under it, two free cells), inside the grid, from which the
-     *  middle of the container is within reach. */
+    /** A cell near the container to stand in (floor under it, two free cells), inside the grid, from which the
+     *  container is within reach: as the core's stand search (Supplies.newStand), up to 3 below and 1 above the
+     *  container, 4.2 from the eye to the nearest point of its block. A player opens the top chest of a stack of four
+     *  from the ground, so the bot does too (the click is made on the block itself, MCB_CHESTDIRECT). Nearest first,
+     *  then beside it, then level with the bottom of the build. */
     private void findAccess(ClientLevel level, Container c) {
         BlockPos[] blocks = c.other == null ? new BlockPos[] {c.pos} : new BlockPos[] {c.pos, c.other};
         double best = Double.MAX_VALUE;
-        for (BlockPos b : blocks) for (Direction d : Direction.Plane.HORIZONTAL) for (int dy = -1; dy <= 0; dy++) {
-            BlockPos s = b.relative(d).above(dy);
+        for (BlockPos b : blocks) for (int dy = -3; dy <= 1; dy++) for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) {
+            if (dx == 0 && dz == 0) continue;
+            BlockPos s = b.offset(dx, dy, dz);
             if (s.getX() < gx0 || s.getX() > gx1 || s.getZ() < gz0 || s.getZ() > gz1 || s.getY() < oy - 1) continue;
-            if (!standable(level, s)) continue;
+            if (s.equals(c.pos) || s.equals(c.other) || !standable(level, s)) continue;
             double ex = s.getX() + 0.5, ey = s.getY() + 1.62, ez = s.getZ() + 0.5;
-            double px = b.getX() + 0.5, py = b.getY() + 0.45, pz = b.getZ() + 0.5;
-            double dist = Math.sqrt((ex - px) * (ex - px) + (ey - py) * (ey - py) + (ez - pz) * (ez - pz));
-            if (dist > 3.6) continue;
-            double score = dist + (dy != 0 ? 0.5 : 0) + (s.getY() != oy ? 0.2 : 0);
+            double nx = Math.max(b.getX(), Math.min(b.getX() + 1, ex)), ny = Math.max(b.getY(), Math.min(b.getY() + 1, ey)), nz = Math.max(b.getZ(), Math.min(b.getZ() + 1, ez));
+            double dist = Math.sqrt((ex - nx) * (ex - nx) + (ey - ny) * (ey - ny) + (ez - nz) * (ez - nz));
+            if (dist > 4.2) continue;
+            double score = dist + (Math.abs(dx) + Math.abs(dz) > 1 ? 0.3 : 0) + (s.getY() != oy ? 0.2 : 0);
             if (score < best) {
                 best = score;
-                c.ax = s.getX(); c.ay = s.getY(); c.az = s.getZ(); c.px = px; c.py = py; c.pz = pz; c.reachable = true;
+                c.ax = s.getX(); c.ay = s.getY(); c.az = s.getZ();
+                c.px = b.getX() + 0.5; c.py = b.getY() + 0.45; c.pz = b.getZ() + 0.5; c.reachable = true;
             }
         }
     }
