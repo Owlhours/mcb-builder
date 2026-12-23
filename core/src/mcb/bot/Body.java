@@ -1243,8 +1243,16 @@ public class Body {
             if (fh != null && t > 0) c.forceHit(fh);
             tick();
             if (g.get(x, y, z) == 0) { c.holdAttack(false); broken++; if (BREAK_LOG != null && g.in(x, y, z)) { int ti = g.tgt[g.idx(x, y, z)]; BREAK_LOG.merge((ti == 0 ? "air:" : mcb.build.StateInfo.block[ti] == mcb.build.StateInfo.block[before] ? "target:" : "other:") + mcb.build.StateInfo.name(before).replaceAll("\\[.*", ""), 1, Integer::sum); } return true; }
+            // (the crosshair has moved off the block: given up. Not for an ANYFACE break: its forced hit is what the
+            // attack goes at, every tick, and the crosshair rests on whatever hides that face - the check gave up every
+            // hidden break after 3 ticks, so grass, dirt and leaves the box clear could only reach from behind another
+            // block stayed, "could not be cleared" -> "occupied by another block" -> wrong cells)
+            // (ANYFACE, own world: the forced hit is what is attacked, so the crosshair on another block - the face is not
+            // in sight, a log's underside with the log below still standing - is no reason to stop; the tick limit ends
+            // it. A screen that opens takes the click away: stop)
             var hit = c.lastHit();
-            if (t > 2 && (hit == null || hit.x != x || hit.y != y || hit.z != z)) break;
+            if (t > 2 && (fh == null || !c.ownServer()) && (hit == null || hit.x != x || hit.y != y || hit.z != z)) break;
+            if (t > 2 && fh != null && c.screenOpen()) break;
         }
         c.holdAttack(false);
         tick();

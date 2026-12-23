@@ -270,6 +270,7 @@ public final class LocalClient implements mcb.game.Client {
     @Override public int count(int item) { return mcb.mc.Convert.count(player.getInventory(), item); }
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }
     @Override public boolean screenOpen() { return mc.gui.screen() != null; }
+    @Override public boolean ownServer() { return mc.getSingleplayerServer() != null; }
     /** The id of the container whose contents the server sent last (set on the game thread by the packet mixin). */
     public static volatile int contentsArrived = -1;
     /** A container's screen is open and its contents have arrived. The server sends the contents in a packet of

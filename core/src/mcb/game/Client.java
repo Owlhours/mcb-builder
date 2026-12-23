@@ -65,6 +65,9 @@ public interface Client {
     int selectedSlot();
     /** Any screen open (the bot's own inventory or a container). */
     boolean screenOpen();
+    /** False on a server that is not this game's own: a forced break then still stops after 3 ticks when the crosshair
+     *  is on another block, so that no slow break is finished out of sight where an anti-cheat may watch. */
+    default boolean ownServer() { return true; }
     /** A container's screen open (a chest, a barrel ...). */
     boolean containerOpen();
     /** Slots of the open screen (a double chest: 54 of its own, then the 36 of the player's inventory). */
