@@ -1352,17 +1352,19 @@ public class Body {
         if (!Ray.fullOutline(s)) {
             // a small or odd shape: aim at the middle of its boxes
             float[] b = Ray.outline(s);
+            // where the game draws it: plus the block's per-cell random offset (bamboo, flowers, dripstone ...)
+            double bx = x + mcb.build.StateInfo.offsetX(s, x, z), by = y + mcb.build.StateInfo.offsetY(s, x, z), bz = z + mcb.build.StateInfo.offsetZ(s, x, z);
             // (then at points just inside each of their faces: the middle may be hidden behind an edge)
             for (int pass = 0; pass < 7; pass++) {
                 for (int k = 0; k < b.length; k += 6) {
-                    double ax = x + (b[k] + b[k + 3]) / 2, ay = y + (b[k + 1] + b[k + 4]) / 2, az = z + (b[k + 2] + b[k + 5]) / 2;
+                    double ax = bx + (b[k] + b[k + 3]) / 2, ay = by + (b[k + 1] + b[k + 4]) / 2, az = bz + (b[k + 2] + b[k + 5]) / 2;
                     switch (pass) {
-                        case 1: ay = y + b[k + 4] - 0.01; break;
-                        case 2: ay = y + b[k + 1] + 0.01; break;
-                        case 3: ax = x + b[k] + 0.01; break;
-                        case 4: ax = x + b[k + 3] - 0.01; break;
-                        case 5: az = z + b[k + 2] + 0.01; break;
-                        case 6: az = z + b[k + 5] - 0.01; break;
+                        case 1: ay = by + b[k + 4] - 0.01; break;
+                        case 2: ay = by + b[k + 1] + 0.01; break;
+                        case 3: ax = bx + b[k] + 0.01; break;
+                        case 4: ax = bx + b[k + 3] - 0.01; break;
+                        case 5: az = bz + b[k + 2] + 0.01; break;
+                        case 6: az = bz + b[k + 5] - 0.01; break;
                         default: break;
                     }
                     double dx = ax - ex, dy = ay - ey, dz = az - ez;

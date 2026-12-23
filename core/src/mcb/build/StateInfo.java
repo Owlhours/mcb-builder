@@ -99,6 +99,10 @@ public final class StateInfo {
     public static byte[] anyTop, anyBottom;
     /** The outline shape (what the crosshair hits) as boxes in the cell, 6 floats each (min x y z, max x y z). */
     public static float[][] outline;
+    /** Blocks the game draws and hits at a per-position random offset (bamboo, flowers, pointed dripstone, ...): the
+     *  largest horizontal and vertical offset (Block.getMaxHorizontalOffset / getMaxVerticalOffset, 0 = none; vertical
+     *  only for the XYZ kind). {@link #outline} is stored without the offset; {@link #offsetX} etc. give it per cell. */
+    public static float[] offH, offV;
     /** Hardness ({@code < 0}: cannot be broken), and whether breaking it by hand drops nothing (takes longer). */
     public static float[] destroyTime;
     public static boolean[] needsTool;
@@ -178,7 +182,7 @@ public final class StateInfo {
         rung = new byte[n]; rungFacing = new byte[n]; leaves = new boolean[n]; climbable = new boolean[n]; interactive = new boolean[n];
         secondary = new boolean[n]; late = new boolean[n]; technical = new boolean[n];
         dewater = new char[n]; canon = new char[n]; loose = new char[n]; item = new int[n]; itemCount = new byte[n]; contentItem = new int[n];
-        colTop = new byte[n]; colBottom = new byte[n]; anyTop = new byte[n]; anyBottom = new byte[n]; outline = new float[n][];
+        colTop = new byte[n]; colBottom = new byte[n]; anyTop = new byte[n]; anyBottom = new byte[n]; outline = new float[n][]; offH = new float[n]; offV = new float[n];
         destroyTime = new float[n]; needsTool = new boolean[n]; firstState = new char[n];
         decorWide = new boolean[n]; gameMaster = new boolean[n];
         chest = new boolean[n]; door = new boolean[n]; handTrapdoor = new boolean[n]; fenceGate = new boolean[n]; pistonBase = new boolean[n];
@@ -204,4 +208,24 @@ public final class StateInfo {
     public static boolean gameMaster(int id) { return gameMaster[id]; }
 
     public static String name(int id) { return name[id]; }
+
+    /** The game's position seed for block offsets (Mth.getSeed(x, 0, z)). */
+    static long offsetSeed(int x, int z) {
+        long l = (long) (x * 3129871) ^ (long) z * 116129781L;
+        l = l * l * 42317861L + l * 11L;
+        return l >> 16;
+    }
+    /** The block's offset at (x, z), as BlockBehaviour's offset functions compute it (0 for blocks without one). */
+    public static double offsetX(int s, int x, int z) {
+        float m = offH[s]; if (m == 0) return 0;
+        return Math.max(-m, Math.min(m, ((offsetSeed(x, z) & 15L) / 15.0f - 0.5) * 0.5));
+    }
+    public static double offsetZ(int s, int x, int z) {
+        float m = offH[s]; if (m == 0) return 0;
+        return Math.max(-m, Math.min(m, ((offsetSeed(x, z) >> 8 & 15L) / 15.0f - 0.5) * 0.5));
+    }
+    public static double offsetY(int s, int x, int z) {
+        float m = offV[s]; if (m == 0) return 0;
+        return ((offsetSeed(x, z) >> 4 & 15L) / 15.0f - 1.0) * m;
+    }
 }

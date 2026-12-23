@@ -61,9 +61,11 @@ public final class Ray {
                     }
                     double best = Double.MAX_VALUE;
                     int bestFace = -1;
+                    // the block's per-cell random offset (bamboo, flowers ...): where the game's pick meets it
+                    double ox = x + StateInfo.offsetX(s, x, z), oy = y + StateInfo.offsetY(s, x, z), oz = z + StateInfo.offsetZ(s, x, z);
                     for (int k = 0; k < b.length; k += 6) {
                         // slab test against box k, in world coordinates
-                        double x1 = x + b[k], y1 = y + b[k + 1], z1 = z + b[k + 2], x2 = x + b[k + 3], y2 = y + b[k + 4], z2 = z + b[k + 5];
+                        double x1 = ox + b[k], y1 = oy + b[k + 1], z1 = oz + b[k + 2], x2 = ox + b[k + 3], y2 = oy + b[k + 4], z2 = oz + b[k + 5];
                         double tn = -Double.MAX_VALUE, tf = Double.MAX_VALUE;
                         int f = -1;
                         if (dx != 0) {

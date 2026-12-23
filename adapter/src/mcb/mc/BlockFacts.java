@@ -174,7 +174,25 @@ public final class BlockFacts {
             StateInfo.colTop[i] = (byte) Math.round(top * 16);
             StateInfo.colBottom[i] = (byte) (bottom > 90 ? 0 : Math.round(bottom * 16));
             // the outline (what the crosshair hits), as Ray tests it
-            var list = s.getShape(g, BlockPos.ZERO).toAabbs();
+            // stored without the block's random offset (the shape at BlockPos.ZERO has ZERO's offset in it: bamboo was
+            // aimed at as if it stood 0.25 west and north of where it was); Ray and findBreak add the offset per cell
+            var shape = s.getShape(g, BlockPos.ZERO);
+            // (only some blocks with an offset move their outline by it: flowers, bamboo, mangrove propagule, speleothems.
+            // Grass, ferns and tall flowers are drawn offset but their outline stays put)
+            if (s.hasOffsetFunction() && outlineMoves(s, g)) {
+                var o0 = s.getOffset(BlockPos.ZERO);
+                shape = shape.move(-o0.x, -o0.y, -o0.z);
+                // the largest offsets (Block.getMaxHorizontal/VerticalOffset are protected): the raw horizontal offset spans
+                // +-0.25 before the clamp and the vertical one reaches -max, so a sweep of cells finds both
+                double mh = 0, mv = 0;
+                for (int px = 0; px < 48; px++) for (int pz = 0; pz < 48; pz++) {
+                    var o = s.getOffset(new BlockPos(px, 0, pz));
+                    mh = Math.max(mh, Math.max(Math.abs(o.x), Math.abs(o.z))); mv = Math.max(mv, -o.y);
+                }
+                StateInfo.offH[i] = (float) mh;
+                StateInfo.offV[i] = (float) mv;
+            }
+            var list = shape.toAabbs();
             float[] ob = new float[list.size() * 6];
             int k = 0;
             for (AABB a : list) {
@@ -304,6 +322,19 @@ public final class BlockFacts {
         // (MCB_TOOLWORK set in the environment: every build, as in the headless runs; the client's own default is for builds that ask for it and
         // is read in Job: the client's defaults may not be asked for yet here)
         if (mcb.bot.Sw.given("MCB_TOOLWORK") && !"off".equals(System.getenv("MCB_TOOLWORK"))) StateInfo.toolWork(true);
+    }
+
+    /** Whether the outline sits where the block's offset puts it: it differs between two cells with different offsets. */
+    private static boolean outlineMoves(BlockState s, net.minecraft.world.level.BlockGetter g) {
+        var o0 = s.getOffset(BlockPos.ZERO);
+        var a = s.getShape(g, BlockPos.ZERO);
+        for (int x = 1; x < 16; x++) {
+            BlockPos p = new BlockPos(x, 0, 0);
+            var o = s.getOffset(p);
+            if (Math.abs(o.x - o0.x) > 0.05 || Math.abs(o.z - o0.z) > 0.05 || Math.abs(o.y - o0.y) > 0.05)
+                return !a.toAabbs().equals(s.getShape(g, p).toAabbs());
+        }
+        return false;
     }
 
     /** True if the block class (below BlockBehaviour) overrides either right-click hook. */
