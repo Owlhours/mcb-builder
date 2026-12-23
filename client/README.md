@@ -103,6 +103,9 @@ it starts again by itself once you are healthy and nothing hostile is near.
 - **Its picture of the world is what the server sent.** Anything unknown counts as solid.
 - **It breaks only inside the build box,** plus its own temporary blocks. It never breaks your containers or
   anything outside the box.
+- **It breaks with your best tool for the block,** and with silk touch when the block would not drop itself
+  otherwise (stone, glass) and the build uses it, so what it breaks out of the build comes back. Your tools stay
+  on the hotbar while other slots can make room for blocks, and never go into a supply container.
 - **Lockstep.** While the bot thinks, the game waits. After a long think the client doesn't catch up with a burst
   of ticks.
 

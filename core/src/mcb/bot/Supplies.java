@@ -86,6 +86,8 @@ abstract class Supplies extends Scaffolds {
         for (int st : looseStates) if (StateInfo.item[st] == it) return true;
         return false;
     }
+    /** (the player's own tools) the temporary blocks are worth getting back too */
+    @Override protected boolean wantBack(int x, int y, int z, int state) { return super.wantBack(x, y, z, state) || isLoose(StateInfo.item[state]); }
 
     /** THRIFT (client sites; threshold MCB_THRIFT_MIN, default 160): the loose temporary blocks
      *  the bot still has - carried and in the containers - are fewer than THRIFT_MIN. From then on what its breaking
@@ -865,7 +867,7 @@ abstract class Supplies extends Scaffolds {
         if (verbose) log("BOX break " + rel(x, y, z) + " -> " + br + " in " + (ticks - tb) + " tool=" + ItemInfo.name(pk));
         if (!br) return;   // (the box stays where it is; what it holds is still counted nowhere: logged as lost below)
         // the box must have a slot to go back into
-        if (freeSlots() == 0) for (int inv = 35; inv >= 9; inv--) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !tempItem(st.getItem()) && !keepItem(st.getItem())) { c.releaseKeys(); inventoryOpenByMe = true; c.openInventory(); tick(); c.clickSlot(inv, 1, SlotClick.THROW); tick(); c.closeScreen(); tick(); inventoryOpenByMe = false; break; } }
+        if (freeSlots() == 0) for (int inv = 35; inv >= 9; inv--) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !tempItem(st.getItem()) && !keepItem(st.getItem()) && !c.ownTool(inv)) { c.releaseKeys(); inventoryOpenByMe = true; c.openInventory(); tick(); c.clickSlot(inv, 1, SlotClick.THROW); tick(); c.closeScreen(); tick(); inventoryOpenByMe = false; break; } }
         // step onto the box's cell: the drop (up to ~1 block of drift, picked up from 10 ticks on) is in reach there
         boolean walked = false;
         if (BOX_WALK && sp[3] <= 1) {
@@ -1374,7 +1376,7 @@ abstract class Supplies extends Scaffolds {
             for (int inv = 0; inv < 36 && !tidied; inv++) {
                 Stack st = c.inventorySlot(inv);
                 if (st.isEmpty()) continue;
-                if (keepItem(st.getItem()) || keep.contains(st.getItem())) continue;   // (SHULKER: the boxes and the box tool stay with the bot)
+                if (keepItem(st.getItem()) || keep.contains(st.getItem()) || c.ownTool(inv) || ownFood(st.getItem(), need)) continue;   // (SHULKER: the boxes and the box tool stay with the bot; the player's own tools too)
                 Integer want = need.get(st.getItem());
                 if (want != null && count(st.getItem()) - st.getCount() < want) continue;
                 // (MCB_CATCH, where falls hurt: the catch's reserve stays carried; put back, the next fall had nothing to
@@ -1389,7 +1391,7 @@ abstract class Supplies extends Scaffolds {
             }
             // still crowded (the chest took nothing more)? then the tidying goes on at the next chest
             int unneeded = 0;
-            for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !need.containsKey(st.getItem()) && !keepItem(st.getItem()) || keep.contains(st.getItem())) unneeded++; }
+            for (int inv = 0; inv < 36; inv++) { Stack st = c.inventorySlot(inv); if (!st.isEmpty() && !need.containsKey(st.getItem()) && !keepItem(st.getItem()) && !c.ownTool(inv) && !ownFood(st.getItem(), need) || keep.contains(st.getItem())) unneeded++; }
             tidied = unneeded == 0 || freeSlots() >= 6;
             // everything on the list that this chest holds
             for (int j = k; j < todo.size(); j++) {
@@ -1414,7 +1416,7 @@ abstract class Supplies extends Scaffolds {
                     int victim = -1, worst = order.indexOf(s.item);
                     for (int inv = 0; inv < 36; inv++) {
                         Stack st = c.inventorySlot(inv);
-                        if (st.isEmpty() || st.getItem() == scaffoldItem || st.getItem() == towerItem || keepItem(st.getItem()) || keep.contains(st.getItem())) continue;
+                        if (st.isEmpty() || st.getItem() == scaffoldItem || st.getItem() == towerItem || keepItem(st.getItem()) || keep.contains(st.getItem()) || c.ownTool(inv) || ownFood(st.getItem(), need)) continue;
                         int pr = order.indexOf(st.getItem());
                         if (pr < 0) pr = Integer.MAX_VALUE;
                         if (pr > worst) { worst = pr; victim = inv; }

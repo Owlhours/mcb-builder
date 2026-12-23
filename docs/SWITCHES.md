@@ -32,7 +32,7 @@ The 19 entries of `Sw.DEFAULTS` that apply everywhere (the survival-world-only o
 | `MCB_CLIMBH` | 12 | Route search estimate: height still to go costs this much a level (climbing a standing column) instead of the new-column cost, so a standing column is found when the goal is high up; `1` = the climb cost. |
 | `MCB_CLIMBH_SCOPE` | 1 | `MCB_CLIMBH` applies only with a finite supply where falls do not hurt (the capped depot); off = everywhere. |
 | `MCB_EAT` | 1 | Eat when the food bar is down to 14 (or below 20 while hurt) and something to eat is carried. |
-| `MCB_TOOLS` | 1 | Break with the kit tool that fits the block, when it is carried (and the survival harness clears the box at that tool's speed). |
+| `MCB_TOOLS` | 1 | Break with the kit tool that fits the block, when it is carried (and the survival harness clears the box at that tool's speed). In the client (no kit): with the player's own best tool for the block, silk touch when the block drops itself only with it and the build uses it; the player's tools stay on the hotbar while other slots can make room, and never go into a supply container. |
 | `MCB_HUTNIGHT` | 1 | At nightfall into the supply hut, the doorway walled off from inside with two temporary blocks, the night waited out; in the morning the blocks come down and work goes on. |
 | `MCB_RECOVER` | 1 | Survival env: full item recovery after a death (off = walk back and pick up); items floating in water count as lying. |
 | `MCB_RECOVER_WAIT` | 1 | With `MCB_RECOVER`: before going back, wait in the hut while hostile mobs are near the death spot (as long as the despawn timer allows). |

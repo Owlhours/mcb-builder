@@ -949,26 +949,30 @@ public class Body {
         if (!mayOpenInventory) return false;
         for (int i = 9; i < 36; i++) {
             Stack s = c.inventorySlot(i);
-            if (!s.isEmpty() && s.getItem() == item) {
-                // least recently used hotbar slot (prefer an empty one)
-                int best = 0;
-                long bestStamp = Long.MAX_VALUE;
-                for (int h = 0; h < 9; h++) {
-                    long st = c.inventorySlot(h).isEmpty() ? -1 : hotbarStamp[h];
-                    if (st < bestStamp) { bestStamp = st; best = h; }
-                }
-                c.releaseKeys();
-                inventoryOpenByMe = true;
-                c.openInventory(); tick();
-                c.clickSlot(i, best, SlotClick.SWAP); tick();   // inventory screen: main slots keep their index 9..35
-                c.closeScreen(); tick();
-                inventoryOpenByMe = false;
-                c.selectSlot(best); hotbarStamp[best] = ++hotbarUse; tickSelect();
-                Stack now = c.inventorySlot(best);   // (the slot change itself takes effect with the next tick)
-                return !now.isEmpty() && now.getItem() == item;
-            }
+            if (!s.isEmpty() && s.getItem() == item) return swapToHand(i);
         }
         return false;
+    }
+
+    /** Main inventory slot i (9..35) into the least recently used hotbar slot, and that slot into the hand. */
+    private boolean swapToHand(int i) {
+        int item = c.inventorySlot(i).getItem();
+        // least recently used hotbar slot (prefer an empty one; the player's own tools only when nothing else is left)
+        int best = 0;
+        long bestStamp = Long.MAX_VALUE;
+        for (int h = 0; h < 9; h++) {
+            long st = c.inventorySlot(h).isEmpty() ? -1 : hotbarStamp[h] + (c.ownTool(h) ? 1L << 40 : 0);
+            if (st < bestStamp) { bestStamp = st; best = h; }
+        }
+        c.releaseKeys();
+        inventoryOpenByMe = true;
+        c.openInventory(); tick();
+        c.clickSlot(i, best, SlotClick.SWAP); tick();   // inventory screen: main slots keep their index 9..35
+        c.closeScreen(); tick();
+        inventoryOpenByMe = false;
+        c.selectSlot(best); hotbarStamp[best] = ++hotbarUse; tickSelect();
+        Stack now = c.inventorySlot(best);   // (the slot change itself takes effect with the next tick)
+        return !now.isEmpty() && now.getItem() == item;
     }
 
     /** The slot change takes effect at the start of the next client tick, before that tick's clicks; nothing to wait for. */
@@ -1228,6 +1232,7 @@ public class Body {
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
         if (FIGHT_HOOK && fightFooting() && fightHook()) { var e = c.eye(); Click cl = new Click(); if (findBreak(x, y, z, e.x, e.y, e.z, cl)) { ax = cl.ax; ay = cl.ay; az = cl.az; } else return false; }
         if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
+        else if (TOOLS) holdOwnTool(x, y, z, before);
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
         if (ATTACK_REL && screenSeen) { if (c.screenOpen()) c.closeScreen(); c.holdAttack(false); tick(); screenSeen = false; attackReleases++; }
@@ -1270,6 +1275,48 @@ public class Body {
         int item = tools[k - 1];
         if (heldItem() == item || count(item) == 0) return;
         if (hold(item, !c.sneaking() && c.onGround())) toolSwaps++;
+    }
+
+    /** (MCB_TOOLS, no kit: the client) The player's own best tool for the block ({@link mcb.game.Client#toolSlot}), a
+     *  silk-touch one when the block drops itself only with silk touch and the bot wants it back. A real player's
+     *  inventory may hold several pickaxes, one of them with silk touch, or none: stone broken without silk touch
+     *  comes back as cobblestone, and by hand not at all (a bot that shut itself in could not get out
+     *  without losing the build's stone). */
+    void holdOwnTool(int x, int y, int z, int state) {
+        int s = c.toolSlot(state, mcb.build.StateInfo.silk[state] && wantBack(x, y, z, state));
+        if (s < 0 || s == c.selectedSlot()) return;
+        if (s < 9) { c.selectSlot(s); hotbarStamp[s] = ++hotbarUse; tickSelect(); toolSwaps++; }
+        else if (!c.sneaking() && c.onGround() && swapToHand(s)) toolSwaps++;
+    }
+    /** Kinds of item the build's cells want (for wantBack). */
+    private java.util.Set<Integer> buildItems;
+    /** (the player's own tools) Is the block's own item worth getting back: one the bot put down itself, or a kind the
+     *  build uses. (Grass broken for dirt is not: silk touch would give a grass block.) */
+    protected boolean wantBack(int x, int y, int z, int state) {
+        if (bdOwned(x, y, z)) return true;
+        if (buildItems == null) { buildItems = new java.util.HashSet<>(); for (char t : g.tgt) if (t != 0) buildItems.add(mcb.build.StateInfo.item[t]); }
+        return buildItems.contains(mcb.build.StateInfo.item[state]);
+    }
+
+    private static final java.util.List<String> WORK_TIERS = java.util.List.of("wooden", "golden", "stone", "copper", "iron", "diamond", "netherite");
+
+    /** (MCB_TOOLWORK) The item id of a tool of the given kind (StateInfo.tool numbering: 3 shovel, 4 hoe) the bot carries:
+     *  the survival kit's, else any hoe / shovel in the inventory, the cheapest first (a player's worn diamond one is not used up);
+     *  {@link ItemInfo#NONE} if none. */
+    public int workToolItem(int kind) {
+        if (tools != null && kind >= 1 && kind <= tools.length && count(tools[kind - 1]) > 0) return tools[kind - 1];
+        String suffix = kind == 4 ? "_hoe" : kind == 3 ? "_shovel" : null;
+        if (suffix == null) return ItemInfo.NONE;
+        int best = ItemInfo.NONE, rank = Integer.MAX_VALUE;
+        for (int slot = 0; slot < 36; slot++) {
+            Stack s = c.inventorySlot(slot);
+            if (s.isEmpty()) continue;
+            String n = ItemInfo.name(s.getItem());
+            if (!n.endsWith(suffix)) continue;
+            int r = WORK_TIERS.indexOf(n.substring(0, n.length() - suffix.length()));
+            if (r < rank) { rank = r; best = s.getItem(); }
+        }
+        return best;
     }
 
     /** ANYFACE: the hit for breaking block (x,y,z) at aim point (ax,ay,az): the face is the side of the cell the point is

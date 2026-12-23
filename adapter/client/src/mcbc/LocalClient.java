@@ -177,6 +177,32 @@ public final class LocalClient implements mcb.game.Client {
         if (st.isEmpty() || !st.isDamageableItem()) return new int[] {0, 0};
         return new int[] {st.getDamageValue(), st.getMaxDamage()};
     }
+    /** (MCB_TOOLS) The player's own tools, as the game rates them for the block: drops something first (stone wants a
+     *  pickaxe), then silk touch as asked (only for blocks that drop something else without it), then speed. Hotbar
+     *  slots before the inventory; a tool about to break (10 uses left) is left alone. */
+    @Override public int toolSlot(int state, boolean silk) {
+        BlockState bs = Block.stateById(state);
+        var inv = player.getInventory();
+        int best = -1;
+        double bestScore = toolScore(ItemStack.EMPTY, bs, state, silk);
+        int sel = inv.getSelectedSlot();
+        for (int k = -1; k < 36; k++) {
+            int i = k < 0 ? sel : k;   // (the hand first: it keeps a tie)
+            ItemStack st = inv.getItem(i);
+            if (st.isEmpty() || st.isDamageableItem() && st.getMaxDamage() - st.getDamageValue() <= 10) continue;
+            double sc = toolScore(st, bs, state, silk);
+            if (sc > bestScore) { best = i; bestScore = sc; }
+        }
+        return best;
+    }
+    private static double toolScore(ItemStack st, BlockState bs, int state, boolean silk) {
+        boolean drops = !bs.requiresCorrectToolForDrops() || st.isCorrectToolForDrops(bs);
+        boolean hasSilk = false;
+        for (var e : st.getEnchantments().keySet()) if (e.is(net.minecraft.world.item.enchantment.Enchantments.SILK_TOUCH)) hasSilk = true;
+        boolean silkRight = !mcb.build.StateInfo.silk[state] || hasSilk == silk;
+        return (drops ? 1e6 : 0) + (drops && silkRight ? 1e5 : 0) + st.getDestroySpeed(bs);
+    }
+    @Override public boolean ownTool(int slot) { ItemStack st = player.getInventory().getItem(slot); return !st.isEmpty() && st.isDamageableItem(); }
     @Override public long dayTime() { return Math.floorMod(mc.level.getOverworldClockTime(), 24000L); }
     @Override public boolean thunder() { return mc.level.isThundering(); }
     @Override public boolean sleeping() { return player.isSleeping(); }

@@ -147,6 +147,13 @@ public interface Client {
     /** (survival3, MCB_REPAIR) Damage taken / max damage of the item in inventory slot i (0..35, 36..39 armour, 40 off hand); {0, 0}
      *  for unbreakable or empty. */
     default int[] durability(int slot) { return new int[] {0, 0}; }
+    /** (MCB_TOOLS, the player's own tools: envs without a kit) The inventory slot (0..35) of the carried item that breaks
+     *  this block state best: one the block drops something with, then the fastest. With silk set, a silk-touch tool
+     *  that drops the block comes first. -1: nothing carried beats the hand (or the env does not know). */
+    default int toolSlot(int state, boolean silk) { return -1; }
+    /** (the player's own tools) Inventory slot i holds one of the player's tools or weapons: {@code Body.hold} swaps
+     *  every other hotbar slot out before it, and it is never put back into a supply container. */
+    default boolean ownTool(int slot) { return false; }
     /** What the bot is doing, for a status display. */
     default void note(String what) { }
 }
