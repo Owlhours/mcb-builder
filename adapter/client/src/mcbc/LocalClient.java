@@ -347,9 +347,14 @@ public final class LocalClient implements mcb.game.Client {
     private long waitStart;
     /** For waits on the server (a screen to open ...): true while the wait that began at w == 0 is under 2 seconds. */
     @Override public boolean waitingForServer(int w) {
+        if (answersLate > 0) return true;   // (step clock: the callers' tick limits count, not a server busy for 2 s of wall time)
         if (w == 0) waitStart = System.currentTimeMillis();
         return System.currentTimeMillis() - waitStart < 2000;
     }
+
+    /** Client ticks an answer of the server is seen later than at 1x; 0 unless a part that runs the client on another clock sets it, at start-up. */
+    static int answersLate;
+    @Override public int answerTicks(int n) { return n + answersLate; }
 
     private void fill(Frame f, boolean clicks, boolean moveKeys) {
         f.yaw = yaw; f.pitch = pitch;
@@ -403,7 +408,7 @@ public final class LocalClient implements mcb.game.Client {
         if ((usedThisTick || brokeThisTick) && pendingPredictions != null) {
             long t0 = System.currentTimeMillis();
             int n = 0;
-            while (pendingPredictions.applyAsInt(mc.level) > 0 && n < 200 && System.currentTimeMillis() - t0 < 3000) {
+            while (pendingPredictions.applyAsInt(mc.level) > 0 && n < 200 && (answersLate > 0 || System.currentTimeMillis() - t0 < 3000)) {
                 fill(frame, false, false);
                 usedThisTick = brokeThisTick = false;
                 handOff();

@@ -257,7 +257,7 @@ abstract class Supplies extends Scaffolds {
                 int x = li[best], y = li[best + 1], z = li[best + 2];
                 int had = looseCarried() + count(towerItem);
                 boolean ok = search(x, y, z, 6000) && travel();
-                for (int w = 0; w < 3; w++) tick();
+                for (int w = 0; w < 3 || w < c.answerTicks(3) && ok && looseCarried() + count(towerItem) <= had; w++) tick();
                 if (!ok || looseCarried() + count(towerItem) <= had) collectFailed.put(g.idx(x, y, z), ticks);
             }
         } finally { noScaffoldNav = nsn; activity = old; }
@@ -320,7 +320,7 @@ abstract class Supplies extends Scaffolds {
                     }
                     ok = ok && travel();
                 } finally { noScaffoldNav = false; }
-                for (int w = 0; w < 3; w++) tick();
+                for (int w = 0; w < 3 || w < c.answerTicks(3) && ok && looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) <= had; w++) tick();
                 collectWalks++;
                 if (!ok || looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) <= had) collectFailed.put(g.idx(x, y, z), ticks);
                 if (wantItem && count(want) > 0) break;
@@ -417,7 +417,7 @@ abstract class Supplies extends Scaffolds {
                 int ix = li[best], iy = li[best + 1], iz = li[best + 2];
                 int had = carriedItems();
                 boolean ok = (cx() == ix && cy() == iy && cz() == iz) || (search(ix, iy, iz, 100000) && travel());
-                for (int w = 0; w < 12 && ok && carriedItems() <= had; w++) tick();   // (an item can be picked up only after a moment)
+                for (int w = 0; w < c.answerTicks(12) && ok && carriedItems() <= had; w++) tick();   // (an item can be picked up only after a moment)
                 collectWalks++;
                 if (!ok || carriedItems() <= had) {
                     failed.addTo(g.idx(ix, iy, iz), ok ? 1 : 2);
@@ -837,7 +837,7 @@ abstract class Supplies extends Scaffolds {
             lookAt(px, y + 0.5, pz);
             c.forceHit(new Hit(px, y + 0.5, pz, f, x, y, z, false));
             c.clickUse(); tick();
-            for (int w = 0; w < 12 && !c.containerOpen() && c.waitingForServer(w); w++) tick();
+            for (int w = 0; w < c.answerTicks(12) && !c.containerOpen() && c.waitingForServer(w); w++) tick();
         }
         if (!c.containerOpen()) { boxNoOpen++; if (Trace.sink != null) Trace.sink.event(ticks, "box_no_open", x, y, z, ""); inventoryOpenByMe = false; if (verbose) log("BOX did not open at " + rel(x, y, z) + " above=" + StateInfo.name(c.blockAt(x, y + 1, z)) + " " + c.debugBlock(x, y, z)); breakPickBox(sp); return null; }
         return sp;
@@ -877,7 +877,7 @@ abstract class Supplies extends Scaffolds {
             if (cn != null) { boxSafeCorner++; middle(cn[0], cn[1]); }   // (MCB_BOXSAFE) round the corner, not into it
             middle(x, z);
         }
-        for (int w = 0; w < 16 && c.count(ItemInfo.SHULKER_BOX) <= had; w++) tick();
+        for (int w = 0; w < c.answerTicks(16) && c.count(ItemInfo.SHULKER_BOX) <= had; w++) tick();
         if (c.count(ItemInfo.SHULKER_BOX) > had && walked) boxWalkPicks++;
         for (int round = 0; round < 6 && c.count(ItemInfo.SHULKER_BOX) <= had; round++) {
             int[] li = c.lyingItems(round < 3 ? 8 : 24);

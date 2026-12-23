@@ -110,6 +110,9 @@ public interface Client {
     // ---------------------------------------------------------------- a real connection
     /** True while it is worth waiting another tick for the server to answer (the w-th wait). In process: never. */
     default boolean waitingForServer(int w) { return false; }
+    /** How long a wait of {@code n} ticks for something the server sends (an item picked up, a screen) has to be here:
+     *  n, and more where one frame runs many ticks. Only for waits that end as soon as it is seen. */
+    default int answerTicks(int n) { return n; }
     /** Items lying on the ground within r blocks of the player, as {x, y, z, item, count} per item entity (x, y, z the
      *  cell it lies in). Empty where broken blocks drop nothing, or where this client cannot see them. */
     default int[] lyingItems(double r) { return new int[0]; }
