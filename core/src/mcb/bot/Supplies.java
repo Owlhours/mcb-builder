@@ -63,6 +63,7 @@ abstract class Supplies extends Scaffolds {
             Stack st = c.inventorySlot(inv);
             if (st.isEmpty() || isLoose(st.getItem()) || st.getItem() == towerItem || st.getItem() == mustFetch) continue;
             int it = st.getItem();
+            if (ownFood(it, need)) continue;
             long left = need.containsKey(it) ? Math.max(0, need.get(it) - (count(it) - st.getCount())) : 0;
             // what is carried beyond the need first, then the least needed
             long score = left <= 0 ? 1_000_000L + st.getCount() : -left;
@@ -1118,6 +1119,11 @@ abstract class Supplies extends Scaffolds {
             if (!left || freeSlots() >= 6) break;
         }
     }
+
+    /** What the bot eats and this load does not call for: it stays carried (put in the chest it was never fetched again, and the run
+     *  ended hungry). Depot and capped runs register no foods: unchanged. In
+     *  survival runs the food was on the keep list already, but {@link #swapIn} did not look at that: there it now stays too. */
+    private boolean ownFood(int it, Map<Integer, Integer> need) { return isFood(it) && !need.containsKey(it); }
 
     void restock0Impl(int fromLayer) {
         putSpare();
