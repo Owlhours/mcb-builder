@@ -1,0 +1,12 @@
+{
+  "description": " Tactical View (key Z): an RTS-style camera to place schematics, pick supply chests and run area jobs.",
+  "authors": ["Owlhours"],
+  "entrypoints": {
+    "client": ["mcbc.tactical.TacticalMod"],
+    "meteor": ["mcbc.meteor.McbcMeteorAddon"]
+  },
+  "mixins": ["mcb-tactical.mixins.json"],
+  "depends": { "fabric-lifecycle-events-v1": "*" },
+  "suggests": { "meteor-client": "*", "baritone-meteor": "*" },
+  "custom": { "meteor-client:color": "79,227,211" }
+}

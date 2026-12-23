@@ -17,7 +17,8 @@ player nearby, lava or fire nearby, a fall, a burst of server setbacks, or any k
 ## Install
 
 Put `mcb-client-<version>.jar` in the `mods` folder of a Minecraft 26.2 instance with Fabric Loader 0.19.5 or
-newer and **Fabric API**. Java 25 is required. Meteor, Baritone and Litematica are optional; see below.
+newer and **Fabric API**. Java 25 is required. Meteor Client, Baritone (Meteor's build, `baritone-meteor`) and
+Litematica are optional: the same jar works with or without them; see below.
 
 Put your schematics (`.schem`, `.litematic`, `.nbt`, `.schematic`) in `.minecraft/schematics/`.
 
@@ -75,6 +76,55 @@ to where you died and picks up what you dropped there, also up on the build or p
 are still lying there (about 280 s after the death); only then does it read the containers, and it tells you if
 something is still short. With `autoResumeAfterDeath` on,
 it starts again by itself once you are healthy and nothing hostile is near.
+
+## Tactical View
+
+Press **Z** in a world (rebind it under Options > Controls > Key Binds > Miscellaneous, "MCB Builder: Tactical
+View"). The camera leaves the player and the mouse is free: an RTS-style view to place schematics, pick supply
+chests and run area jobs. Press Z or Esc to close it. With Meteor Client installed it is also the `tactical-view`
+module (Render category), and Meteor's Freecam is switched off while it is open and back on afterwards.
+
+**Camera**
+
+- Left-drag rotates around the pivot, right-drag pans, the wheel zooms (Ctrl+wheel: move speed). Middle-drag on a
+  block makes it the pivot.
+- WASD or the arrow keys move, E/Q up and down, Shift 4x faster. R recentres on the player.
+- 1, 2 and 3 select top-down, side and orbit views. The view cube (top right) turns the camera to a face when
+  clicked; right-click it to choose its block.
+- 4 is a free camera: fly with the movement keys and the mouse (sprint = faster, wheel = speed). 1, 2 or 3 go back
+  to Tactical View; Esc closes it.
+
+**Panels** (the rail on the left; each key toggles its panel)
+
+| key | panel | what |
+|---|---|---|
+| V | Camera | view presets, move speed, what right-click does (radial menu or move at once) |
+| T | Area | area operations: pick one (1-7), left-drag its area on the ground, Confirm (Enter) |
+| J | Jobs | area-job queue and history: progress, details, Pause/Resume, Cancel, Start |
+| K | Schematic | pick a schematic, place it with the gizmo, choose supply containers, start the build |
+| H | Help | every control |
+
+- **Schematic:** pick one from `schematics/`; it is shown translucent where it will go. Drag an arrow of the gizmo
+  to move it along that axis, a square to move it in that plane, or the ghost itself over the ground; the arrow keys
+  nudge it, PgUp/PgDn raise or lower it, G drops it onto the ground. Click a chest, barrel or shulker box in the
+  world to make it a supply container (click again to drop it). Start building runs the dry run; press it again
+  within 60 s to start. Every action is the matching `/mcbc` command, so the builder's checks are the same.
+- **Right-click** a block for a radial menu: Move here, Orbit this block, Place schematic here, Start an area here,
+  Set/Unset as supply.
+- **Watching:** while a build or an area job runs, Tactical View keeps its camera and panels but hands the player
+  to the bot; Esc pauses it and gives you the controls back.
+- **One thing drives the player at a time:** a build, an area job or a move order. A new one is refused while
+  another runs (a move order in progress is cancelled by a new build or job, and it says so).
+
+**Area operations** (Mine, Flatten, Chop Trees, Dig Path, Create Farm, Build, Clear) run on your player in
+survival with the tools and blocks you carry, one job at a time. They and move orders use Baritone; without
+it they are greyed out ("needs Baritone"). Schematic building needs neither Baritone nor Meteor. While a job
+runs, nothing outside its area is broken: a mixin refuses any block break outside the box. Jobs are kept in
+`config/mcb-client/area-jobs.json`; a job that was running when the game closed comes back queued and waits
+for Start.
+
+**Settings** are kept in `config/mcb-client-tactical.properties` (view mode, distances, move speed, zoom step,
+right-click mode, ghost opacity, view-cube block...), written when the view closes.
 
 ## Settings (`config/mcb-client.properties`)
 
@@ -155,17 +205,23 @@ cd client
 
 You need a JDK 25, `curl`, `unzip` and `python3`. The script downloads into `.deps/` at the top of the repository
 the vanilla 26.2 client jar and its libraries from Mojang, plus Fabric Loader, Mixin and Fabric API from the
-Fabric Maven. It checks each against a pinned SHA-1 (`adapter/versions/26.2.env`). None of those files are in this
-repository.
+Fabric Maven, and Meteor Client, Meteor's Baritone and Orbit from maven.meteordev.org (compile-only, for the
+optional integrations; none of them is packed into the jar). It checks each against a pinned SHA-1
+(`adapter/versions/26.2.env`). None of those files are in this repository.
 
 | path | what |
 |---|---|
 | `../core/` | the planner, the same code as the singleplayer mod's; the client's world is described by `mcb.bot.Rules.client` (fall-damage-safe drops, only its own blocks broken outside the box, the world re-read, the timed climb out of scaffolding) and its registered containers by `Site` |
 | `../adapter/src/mcb/mc` | the bridge to the game both mods share |
 | `../adapter/client/src/mcbc/` | the client mod: `LocalClient` and `ClientOracle` (the planner's body and oracle on your own player), commands, safety checks, the lockstep driver, mixins |
+| `../adapter/client/src/mcbc/tactical/` | Tactical View: camera, GUI, schematic placement, area jobs (`ops/` holds the Baritone executors, loaded only when Baritone is installed) |
+| `../adapter/client/src/mcbc/meteor/` | the `meteor` entrypoint (Tactical View as a Meteor module); loaded only by Meteor |
+| `../adapter/client/src/mcbc/testhooks/` | a loopback HTTP API for automated tests; off unless the JVM is started with `-Dmcbc.testhooks=true` |
 
 The client planner's behaviour is checked headless, without a Minecraft client, by `../tools/client-check.sh`.
 
 ## License
 
-MIT. See [LICENSE](../LICENSE).
+MIT. See [LICENSE](../LICENSE). The bundled Noto Sans and Noto Sans Mono fonts
+(`adapter/client/resources/assets/mcb-client/font/`) are under the SIL Open Font License 1.1 (`ofl.txt` there).
+Meteor Client (GPL-3.0) and Baritone (LGPL-3.0) are not bundled; the mod only calls them when they are installed.

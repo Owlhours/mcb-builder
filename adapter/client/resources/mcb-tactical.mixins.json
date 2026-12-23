@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "mcbc.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["TacticalCameraMixin", "AreaFenceMixin", "TacticalRenderMixin", "TacticalHudMixin", "TacticalInputMixin", "TacticalMouseMixin", "TacticalLeaveMixin", "TacticalLevelMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

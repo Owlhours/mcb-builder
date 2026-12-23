@@ -1,0 +1,3 @@
+noto_sans.ttf and noto_sans_mono.ttf are Noto Sans and Noto Sans Mono, Copyright 2022 The Noto Project
+Authors (https://github.com/notofonts/latin-greek-cyrillic), licensed under the SIL Open Font License,
+Version 1.1 (https://openfontlicense.org; full text in ofl.txt next to this file). Copied unmodified from the Ubuntu fonts-noto-core package.

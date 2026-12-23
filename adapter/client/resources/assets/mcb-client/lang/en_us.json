@@ -1,1 +1,4 @@
-{ "key.mcb-client.pause": "MCB Builder: pause / resume" }
+{
+  "key.mcb-client.pause": "MCB Builder: pause / resume",
+  "key.mcb-client.tactical": "MCB Builder: Tactical View"
+}
