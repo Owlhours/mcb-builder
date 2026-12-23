@@ -17,6 +17,13 @@ public final class Sw {
     static final Map<String, String> DEFAULTS = Map.ofEntries(
         // scaffold experiment 2026-12-03: no sight requirement for a placement (owner question open)
         Map.entry("MCB_ANYFACE", "1"),
+        // faults of builds without supply chests: the way out ends beside the build and not in
+        // it; glass is broken only when a spare one is carried; a block the build
+        // waits for is first looked for where it lies about, on the roof too. =off turns each off.
+        Map.entry("MCB_RETURNCELL", "1"), Map.entry("MCB_OWNRESERVE", "1"), Map.entry("MCB_OWNDROPS", "1"),
+        // The repair first makes its way without taking a finished block out (a leaf before a door). MCB_STRIPTRAP (a gathering
+        // bot stuck beside the base digs its way out) stays off: worse at one place.
+        Map.entry("MCB_REPAIRTWICE", "1"),
         // bridging experiment 2026-12-04: build hanging cells outward from structure (owner question open)
         Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"),
         // deaths experiment 2026-12-05 (int2 REPORT): a scaffolding block placed under a fall that would hurt (client

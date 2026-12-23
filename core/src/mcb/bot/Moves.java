@@ -527,7 +527,30 @@ abstract class Moves extends BuildState {
             for (int[] v : spares.values()) v[0] = Math.max(4, v[0] / 20) / 2;
         }
         int[] v = spares.get(it);
-        return v == null ? 0 : v[0];
+        if (v == null) return 0;
+        // without chests nothing lies in reserve: of a block that does not drop itself (glass) only what is carried beyond what the build still
+        // wants (seen: it left through its own window with no pane to put back, "missing 2")
+        return OWN_RESERVE && v[0] > 0 && !depot && supplyBlocks.isEmpty() ? Math.min(v[0], carriedSpare(it)) : v[0];
+    }
+
+    private static final boolean OWN_RESERVE = Sw.env("MCB_OWNRESERVE") != null;
+    private final java.util.HashMap<Integer, Integer> carriedSpares = new java.util.HashMap<>();
+    private long carriedSparesAt = -1, carriedSparesOf;
+    /** Carried beyond what is still missing in the build, for a kind that is lost when broken; no limit for the others. (Asked for every cell of a
+     *  search, during which the build stands still: worked out once a search.) */
+    private int carriedSpare(int it) {
+        if (carriedSparesAt != ticks || carriedSparesOf != nav.searches) { carriedSpares.clear(); carriedSparesAt = ticks; carriedSparesOf = nav.searches; }
+        return carriedSpares.computeIfAbsent(it, k -> {
+            boolean lost = false;
+            int want = 0;
+            for (int i = 0; i < g.tgt.length; i++) {
+                int t = g.tgt[i];
+                if (t == 0 || StateInfo.item[t] != k) continue;
+                lost |= StateInfo.silk[t];
+                if (g.cur[i] == 0 || StateInfo.item[g.cur[i]] != k) want += StateInfo.itemCount[t];
+            }
+            return lost ? count(k) - want : Integer.MAX_VALUE;
+        });
     }
 
     void spent(int state) {

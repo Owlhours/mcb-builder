@@ -19,6 +19,7 @@ import mcb.game.Oracle;
 
 /** Trips to the supply chests: what to carry for the work ahead, what to put back, in which order to fetch. */
 abstract class Supplies extends Scaffolds {
+    static final boolean OWN_DROPS = Sw.env("MCB_OWNDROPS") != null;
     /** (FLOOD_SEAL) Builder.unstrand. */
     boolean unstrand() { return false; }
     /** (survival env) Items the bot carries for itself (tools, food, the kit): never put back into a chest to make room. */
@@ -312,7 +313,7 @@ abstract class Supplies extends Scaffolds {
                     // walking reach - most of what is lost lies on its upper floors - is climbed to with the usual ways,
                     // which it takes in again (and picks up) after; only with loose blocks enough to climb, and not from
                     // its own way up
-                    if (!ok && pick && !onRope && looseCarried() >= 16 && lyingAt(li, x, y, z) >= PICK_CLIMB_MIN) {
+                    if (!ok && pick && !onRope && looseCarried() >= 16 && (OWN_DROPS && wantItem || lyingAt(li, x, y, z) >= PICK_CLIMB_MIN)) {   // (wantItem: the build waits for it)
                         noScaffoldNav = false;
                         ok = search(x, y, z, 20000);
                         if (ok) pickClimbs++;

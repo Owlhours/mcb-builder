@@ -25,6 +25,7 @@ import mcb.game.Oracle;
  * them, anything in the way of the build is removed before it would be covered, and what is left goes at the end.
  */
 public final class Builder extends Supplies {
+    private static final boolean REPAIR_TWICE = Sw.env("MCB_REPAIRTWICE") != null;
     /** A builder for the headless runs' and the singleplayer mod's world ({@link Rules#headless()}). */
     public Builder(Client c, Grid g, Site site, Oracle oracle) { this(c, g, site, oracle, Rules.headless()); }
 
@@ -1345,8 +1346,12 @@ public final class Builder extends Supplies {
         undoRope();
         unreachable.clear();
         badStand.clear();
-        boolean[] done = new boolean[cells.length];
+        boolean[] mended = new boolean[cells.length];
         int fixed = 0;
+        // twice over them: first only with shafts that take no finished block (a leaf that hangs before a door: the bot went through its
+        // own lintel and window instead), then with any
+        for (int pass = REPAIR_TWICE ? 0 : 1; pass < 2; pass++) {
+        boolean[] done = mended.clone();
         for (int n = 0; n < cells.length && n < 300; n++) {
             if (timeShort()) break;
             int bx = cx(), by = cy(), bz = cz(), k = -1;
@@ -1360,12 +1365,17 @@ public final class Builder extends Supplies {
             done[k] = true;
             int i = cells[k];
             if (badKind(i) == 0) continue;
-            if (tryCell(i)) { fixed++; continue; }
+            if (tryCell(i)) { fixed++; mended[k] = true; continue; }
             // a shaft only helps where the trouble is getting at the cell
             String why = String.valueOf(deferWhy);
             if (!(why.startsWith("no face") || why.startsWith("no way") || why.startsWith("could not get") || why.startsWith("click failed") || why.startsWith("would shut") || why.startsWith("the wrong block"))) continue;
             boolean ok = false;
             for (int[] shaft : shaftsFor(i, 4)) {
+                if (pass == 0) {
+                    boolean finished = false;
+                    for (int v : shaft) finished |= g.tgt[v] != 0 && matches(g.cur[v], g.tgt[v]);
+                    if (finished) continue;
+                }
                 // only what can be put back (one of the item for each block taken out, and one for the cell)
                 java.util.HashMap<Integer, Integer> need = new java.util.HashMap<>();
                 for (int v : shaft) if (g.cur[v] != 0 && g.tgt[v] != 0) need.merge(StateInfo.item[g.tgt[v]], 1, Integer::sum);
@@ -1392,7 +1402,8 @@ public final class Builder extends Supplies {
                 undoRope();
                 if (ok) break;
             }
-            if (ok) fixed++;
+            if (ok) { fixed++; mended[k] = true; }
+        }
         }
         undoRope();
         reconcile();
@@ -2882,6 +2893,8 @@ public final class Builder extends Supplies {
             if (count(sp.item) == 0 && shulkerOn() && boxSlotWith(sp.item) >= 0) { unpack(sp.item); boxAtDepot++; }
             // (the client mod) nothing of it in the containers any more: the owner is asked for more (the build waits), then
             // the containers are read again
+            // (first what the bot itself broke and what lies about: seen waiting for a slab that lay on its own roof)
+            if (OWN_DROPS && count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && shortage != null) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(sp.item); }
             if (count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && shortage != null && shortage.test(sp.item)) {
                 survey();
                 mustFetch = sp.item;

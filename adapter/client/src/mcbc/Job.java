@@ -773,7 +773,7 @@ public final class Job {
         }
         if (containers.isEmpty()) {
             // inventory only: the start cell stands in for the supply place (the way-out checks go there)
-            BlockPos at = outsideBox(mc.player.blockPosition());
+            BlockPos at = RETURN_CELL ? outsideBox(mc.player.blockPosition()) : mc.player.blockPosition();
             Site.Stock st = new Site.Stock(mcb.build.ItemInfo.AIR, 0, at.getX(), at.getY(), at.getZ(), 0);
             st.ax = at.getX(); st.ay = at.getY(); st.az = at.getZ(); st.px = at.getX() + 0.5; st.py = at.getY(); st.pz = at.getZ() + 0.5;
             s.stock.add(st);

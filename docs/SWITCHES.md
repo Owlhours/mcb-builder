@@ -93,7 +93,12 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 | `MCB_EAT_HP` | 18 | With `MCB_EAT`: eat (food under 20) whenever health is under this (14 when off). |
 | `MCB_TILL` | 1 | Farmland cells: dirt is placed, then tilled with the kit hoe. |
 | `MCB_HARVEST` | 1 | Out of stock of a natural block the build needs (dirt, grass, sand, ...): it is dug from the ground round the site, clear of the build and the containers, with the silk-touch tool. |
-| `MCB_GRASSDIRT` | 1 | The bot treats grass under a block that kills grass as satisfied by dirt, as the judge does (owner 12-06). |
+| `MCB_TOOLWORK` | off; 1 in the client mod for builds that ask for it (`BuildSetup.toolWork`; `/mcbc build` does not; `off` turns it off) | Farmland and dirt paths are built as dirt, then a hoe or shovel is used on them, instead of placed from the farmland and path items no survival player has. Survival has `MCB_TILL` for farmland. |
+| `MCB_GRASSDIRT` | 1 (survival; in the client mod only for builds that ask for it: `BuildSetup.grassDirt`) | The bot treats grass under a block that kills grass as satisfied by dirt, as the judge does. |
+| `MCB_RETURNCELL` | 1 | Client mod, builds without supply chests: the cell the way-out checks lead to lies beside the build when the player stands in it; before, that cell of the build stayed empty ("missing 1"). |
+| `MCB_OWNRESERVE` | 1 | Builds without supply chests: of a block that is lost when broken (glass, panes) only what is carried beyond the build's need counts as reserve for breaking one's way out. |
+| `MCB_OWNDROPS` | 1 | Out of a block, client mod: the bot first picks up what of it lies about, climbing with temporary blocks if need be, and only then asks the player and waits. |
+| `MCB_REPAIRTWICE` | 1 | The repair at the end goes over the bad cells twice: first only with ways that take no finished block out (a leaf before a door's opening), then with any, as before. |
 | `MCB_LEVEL` | 4 | Before building, the dips under the footprint up to this deep are filled with the loose block (cut first); see `MCB_LEVEL_MAX`, `_KEEP`, `_CARRY`. |
 
 ## Switches under test (off by default)
@@ -307,7 +312,7 @@ Read by the harness or by measurement code; none of them changes a bot decision.
 
 ## Read outside this repository
 
-Read by the mcb-sim harness (its run and build scripts), not by code in this repository.
+Read by the mcb-sim harness (its run and build scripts) or, where the line says "Gather run", by mcb-gather; not by code in this repository.
 
 | switch | default | what it does |
 |---|---|---|
@@ -317,3 +322,7 @@ Read by the mcb-sim harness (its run and build scripts), not by code in this rep
 | `MCB_BUILDER` | ../mcb-builder | The checkout of this repository the harness builds from. |
 | `MCB_OOSMEMO` | 1 (survival only; owner Q13 12-12) | (survmid) A restock trip for an item that came back without it is not made again while the bot's own picture of the chests still shows none of it (doCell); the cell is skipped "out of stock" at once. Row `oos_memo_skips`; trace event `oos_memo` (first 50). |
 | `MCB_FIGHTSTALE` | 1 (survival only; owner Q13 12-12) | (survmid) The no-attack time of back-to-back fights (a new one within 200 ticks) against the same mob adds up, so the fight give-up (60 ticks without an attack -> the mob is ignored for a while) is reached (005a5c50 s1: a creeper out of reach above held the bot in 1,563 ten-tick fights until it starved). Row `stale_give_ups`. |
+| `MCB_STRIPTRAP` | off | (`1` turns it on; off until the place it makes worse is understood) Gather run: having stood still for 5 s within 2 blocks of the base on the way out of it or home, the bot may break and place there until it is out. |
+| `MCB_DIRTONCE` | 1 | Gather run: after ONE failed search for dirt it builds with the dirt it carries, if that is enough (24); before, after three. |
+| `MCB_SUPPLYAGAIN` | 1 | Gather run: a build that does not start for want of what a registered supply chest was to give: the run takes it from the chest itself (or gathers it, if it never stood at that chest) and tries once more. |
+| `MCB_CHESTONCE` | off | (`1` turns it on; off: with it a chest behind fire is given up as "no way" before the fire is seen, SurveyHazardTest) Survey: a chest without a way to it is given up at once when the bot has not moved since it last asked; before, after five searches. |
