@@ -225,6 +225,20 @@ abstract class BuildState extends Body {
      *  temporary blocks. */
     /** (survmid, MCB_TREEFELL) the natural logs of the tree being felled: may be broken outside the box too. */
     protected it.unimi.dsi.fastutil.ints.IntOpenHashSet treeAllow;
+
+    private static final boolean HOT_STAND = Sw.env("MCB_HOTFLOOR") != null, DECAY_STAND = Sw.env("MCB_DECAYSTAND") != null;
+    private static boolean[] shaky;
+    /** A floor not to stand on for long: magma (MCB_HOTFLOOR; sneaking helps on the way over it only), and natural leaves cut off from their log
+     *  (MCB_DECAYSTAND): they decay, and what stood on them falls. */
+    static boolean shaky(int s) {
+        if (shaky == null) {
+            boolean[] b = new boolean[StateInfo.N];
+            for (int i = 0; i < b.length; i++) b[i] = HOT_STAND && StateInfo.hot[i]
+                || DECAY_STAND && StateInfo.leaves[i] && StateInfo.name(i).contains("distance=7") && StateInfo.name(i).contains("persistent=false");
+            shaky = b;
+        }
+        return shaky[s];
+    }
     @Override protected boolean mayBreak(int x, int y, int z) {
         if (bdOwned(x, y, z)) return true;   // (MCB_BLOCKDOWN: a block the descend put there itself)
         if (!rules.ownBlocksOnly) return true;

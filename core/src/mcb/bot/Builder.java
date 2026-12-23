@@ -630,7 +630,7 @@ public final class Builder extends Supplies {
             if (!c.onGround()) settle();
             var e = c.eye();
             clearWhy = "no face in reach";
-            if (findBreak(x, y, z, e.x, e.y, e.z, click)) {
+            if (!shaky(g.get(cx(), cy() - 1, cz())) && findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z)) * 2))) { clearBroke = true; settle(); return true; }
                 clearWhy = breakRefusal != null ? "break refused (" + breakRefusal + ")" : "break failed";
                 // (LEFTCLEAR) refused because the bot stands where the break would drop it: not this stand again

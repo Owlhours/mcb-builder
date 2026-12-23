@@ -186,7 +186,8 @@ default in a survival world are in the table above).
 | `MCB_SLEEP` | off | At night go to the bed and sleep; if it cannot be used, wait beside it until day. |
 | `MCB_RECOVER_JUDGE` | off | With `MCB_RECOVER`: `kit` = kit items replaced from the spare-kit chest count as recovered; default (strict): every item must come back by pickup. |
 | `MCB_ROPENIGHT` | off | Before a hut night, the bot's own rope is taken down first, and a hut trip whose way failed is tried again 100 ticks later. Left off (owner 12-08: no gain). |
-| `MCB_HOTFLOOR` | off | A stand on magma, or with cactus, fire or a lit campfire beside the feet or head, costs `MCB_HOTFLOOR_COST` more; the walk sneaks over magma. |
+| `MCB_HOTFLOOR` | off; 1 in the client mod | A stand on magma, or with cactus, fire or a lit campfire beside the feet or head, costs `MCB_HOTFLOOR_COST` more; the walk sneaks over magma. It does not stand on magma for its work either. |
+| `MCB_DECAYSTAND` | off; 1 in the client mod | The bot does not stand for its work on natural leaves cut off from their log (distance 7): they decay, and it would fall. With these two, also: in the client mod grown sweet berry bushes count as a hazard (JVM setting `-Dmcbc.berryHurt=off` turns that off). |
 | `MCB_HOTFLOOR_COST` | 12 | `MCB_HOTFLOOR`: the route cost added. |
 | `MCB_REPAIR` | off | With breakable tools (`MCB_SURV_BREAKABLE`): a tool worn past `MCB_REPAIR_AT` goes to the off hand and experience bottles are thrown at the feet until it is mended. |
 | `MCB_REPAIR_AT` | 0.75 | `MCB_REPAIR`: the wear (damage / max) at which a tool is mended. |

@@ -93,6 +93,7 @@ abstract class Stances extends Placing {
                 if (nx == x && nz == z && (ny == y || ny == y - 1)) continue;
                 int h = g.stand16(nx, ny, nz);
                 if (h < 0 || badStand.contains(g.idx(nx, ny, nz))) continue;
+                if (shaky(g.get(nx, ny - 1, nz))) continue;
                 dbgStand++;
                 double ex = nx + 0.5, ey = ny + h / 16.0 + 1.62, ez = nz + 0.5;
                 if (!stanceDirOk(x, z, ex, ez)) continue;
