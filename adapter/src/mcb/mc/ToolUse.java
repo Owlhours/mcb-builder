@@ -2,9 +2,8 @@ package mcb.mc;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.item.HoeItem;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ShovelItem;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -26,13 +25,14 @@ public final class ToolUse {
         BlockPos p = hit.getBlockPos();
         BlockState s = level.getBlockState(p);
         boolean airAbove = level.getBlockState(p.above()).isAir();
-        if (item instanceof HoeItem) {
+        String id = BuiltInRegistries.ITEM.getKey(item).getPath();   // by name: 26.3 has no HoeItem or ShovelItem class
+        if (id.endsWith("_hoe")) {
             if (s.is(Blocks.DIRT) || s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.DIRT_PATH)) return airAbove ? Block.getId(Blocks.FARMLAND.defaultBlockState()) : 0;
             if (s.is(Blocks.COARSE_DIRT)) return airAbove ? Block.getId(Blocks.DIRT.defaultBlockState()) : 0;
             if (s.is(Blocks.ROOTED_DIRT)) return Block.getId(Blocks.DIRT.defaultBlockState());
             return 0;
         }
-        if (item instanceof ShovelItem) {
+        if (id.endsWith("_shovel")) {
             boolean flat = s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.DIRT) || s.is(Blocks.PODZOL) || s.is(Blocks.COARSE_DIRT) || s.is(Blocks.MYCELIUM) || s.is(Blocks.ROOTED_DIRT);
             return flat && airAbove ? Block.getId(Blocks.DIRT_PATH.defaultBlockState()) : 0;
         }
