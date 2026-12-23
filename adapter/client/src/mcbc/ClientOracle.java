@@ -128,7 +128,12 @@ public final class ClientOracle extends mcb.game.Oracle {
         return true;
     }
 
-    private void put(BlockPos p, BlockState s) { client.level().setBlock(p, s, 2 | 16); }
+    /** Straight into the chunk section: Level.setBlock also marks the section for re-rendering, and this is the bot
+     *  thread (Sodium throws on that). The scratch block is only read back by the placement code, never drawn. */
+    private void put(BlockPos p, BlockState s) {
+        var chunk = client.level().getChunkAt(p);
+        chunk.getSection(chunk.getSectionIndex(p.getY())).setBlockState(p.getX() & 15, p.getY() & 15, p.getZ() & 15, s, false);
+    }
 
     private byte[] floats;
 
