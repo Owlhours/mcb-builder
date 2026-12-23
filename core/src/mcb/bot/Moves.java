@@ -805,7 +805,9 @@ abstract class Moves extends BuildState {
         } finally { nav.towersOn = on; nav.mine = mineWas; }
     }
 
+    String goToWhy = "";
     boolean goTo(Stance st) {
+        goToWhy = "";
         endLean();
         int gy = st.cap ? st.y - 1 : st.y;   // with a cap: first to the top of the scaffolding column
         if (st.cap && cx() == st.x && cy() == st.y && cz() == st.z && c.onGround() && scaffold.contains(g.idx(st.x, st.y - 1, st.z)) && !g.isTower(st.x, st.y - 1, st.z)) gy = st.y;
@@ -848,7 +850,7 @@ abstract class Moves extends BuildState {
             boolean nsnWas = noScaffoldNav;
             if (plainOnly) noScaffoldNav = true;
             try {
-            if (!route(st.x, gy, st.z, 20000)) return false;
+            if (!route(st.x, gy, st.z, 20000)) { goToWhy = "no route"; return false; }
             // (hugefix: QUARRY) the climb needs more loose blocks than carried and the containers have none: dig some
             if (nav.scaffoldMoves > 0 && count(scaffoldItem) < nav.scaffoldMoves + 4 && !restockWorthwhile() && quarryCheck(nav.scaffoldMoves + 8)) {
                 if (!route(st.x, gy, st.z, 20000)) return false;
@@ -865,7 +867,7 @@ abstract class Moves extends BuildState {
                 boolean out = !oneWay || wayOut(st.x, gy, st.z, acceptTraps);
                 if (!out) { trapsAvoided++; return false; }
             }
-            if (!travel()) return false;
+            if (!travel()) { goToWhy = "travel failed"; return false; }
             } finally { towersOff = false; nav.extraEffort = 0; noScaffoldNav = nsnWas; }
         }
         if (st.cap && cy() == st.y - 1) {

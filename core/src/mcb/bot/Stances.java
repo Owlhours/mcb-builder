@@ -137,6 +137,7 @@ abstract class Stances extends Placing {
     }
 
     /** planStance step 1: the first of the collected spots that can be reached, nearest to the bot first; or null. */
+    private int nfRouteLogs;
     private Stance naturalPick(int x, int y, int z, boolean breaking, int nc) {
         Stance best = null;
         for (int tries = 0; tries < 4 && tries < nc && best == null; tries++) {
@@ -159,7 +160,7 @@ abstract class Stances extends Placing {
             }
             // (clean-up: not from a spot that what is being taken away is the only way out of)
             if (breaking && goingAway != null && !safeAfterRemoval(candX[k], candY[k], candZ[k])) { if (dbgUnsafe++ < 8) tries--; continue; }
-            if (!route(candX[k], candY[k], candZ[k], 6000)) continue;
+            if (!route(candX[k], candY[k], candZ[k], 6000)) { if (verbose && nfRouteLogs++ < 40) log("(nf) stance " + rel(candX[k], candY[k], candZ[k]) + " for " + rel(x, y, z) + ": no route from " + rel(cx(), cy(), cz())); continue; }
             dbgNav++;
             best = new Stance(); best.x = candX[k]; best.y = candY[k]; best.z = candZ[k]; best.cost = nav.goalCost;
         }

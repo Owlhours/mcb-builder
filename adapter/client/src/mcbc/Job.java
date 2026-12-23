@@ -209,6 +209,13 @@ public final class Job {
         return false;
     }
 
+    /** " (3 oak_leaves, 2 birch_log)": what notCleared holds, by kind. */
+    private String clearedKinds() {
+        Map<String, Integer> m = new java.util.TreeMap<>();
+        for (int[] c : notCleared) m.merge(mcb.build.StateInfo.name(c[3]).replaceAll("\\[.*", "").replace("minecraft:", ""), 1, Integer::sum);
+        return m.isEmpty() ? "" : " (" + m.toString().replaceAll("[{}]", "").replace("=", " x") + ")";
+    }
+
     static int breakTicks(int state) {
         float h = mcb.mc.BlockFacts.state(state).getBlock().defaultDestroyTime();
         if (h < 0) return -1;

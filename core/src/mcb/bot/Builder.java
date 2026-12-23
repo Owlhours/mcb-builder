@@ -3047,10 +3047,11 @@ public final class Builder extends Supplies {
                     for (int d = 0; d < 6; d++) sb.append(' ').append(StateInfo.name(g.get(x + DX[d], y + DY[d], z + DZ[d])));
                     sb.append(" | dbg standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick);
                     log(sb.toString());
-                    if (sp.table != null && dbgClick == 0 && clickDbgLogs++ < 1) {
+                    if (sp.table != null && dbgClick == 0 && clickDbgLogs++ < 6) {
                         for (int dz = -1; dz <= 1; dz += 2) {
                             int h = g.stand16(x, y, z + dz);
                             System.out.println("  stance " + rel(x, y, z + dz) + " stand=" + h);
+                            System.out.println("   (nf) cells at " + rel(x, y, z + dz) + ": feet " + StateInfo.name(g.get(x, y, z + dz)) + " head " + StateInfo.name(g.get(x, y + 1, z + dz)) + " under " + StateInfo.name(g.get(x, y - 1, z + dz)) + " target feet " + StateInfo.name(g.tgt[g.idx(x, y, z + dz)]) + " under " + StateInfo.name(g.tgt[g.idx(x, y - 1, z + dz)]));
                             if (h < 0) continue;
                             debugClick = true;
                             findClick(x, y, z, sp.first, sp.table, x + 0.5, y + h / 16.0 + 1.62, z + dz + 0.5, false, 0x3f, click);
