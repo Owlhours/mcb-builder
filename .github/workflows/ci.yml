@@ -38,6 +38,8 @@ jobs:
       - name: Build the singleplayer mod
         run: builder/build.sh
       - name: Build the client mod
+        # (26.2 only for now: Tactical View uses GLFW and Meteor Client, which 26.3 does not have)
+        if: matrix.mc == '26.2'
         run: client/build.sh
       - name: Regression gate (the generated test builds, in the headless game)
         run: gate/gate.sh
@@ -48,7 +50,8 @@ jobs:
       - name: Checksums
         run: |
           mkdir -p dist
-          cp builder/build/mcb-builder-*.jar client/build/mcb-client-*.jar dist/
+          cp builder/build/mcb-builder-*.jar dist/
+          if [ -d client/build ]; then cp client/build/mcb-client-*.jar dist/; fi
           (cd dist && sha256sum *.jar | tee SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

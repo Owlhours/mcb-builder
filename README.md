@@ -73,9 +73,10 @@ use them only to compile. They are never committed or redistributed. Every push 
 [GitHub Actions](.github/workflows/ci.yml), which also runs `tools/check-public-tree.sh`: it fails if game files,
 schematics or compiled code are anywhere in the repository or its history.
 
-**Minecraft 26.3:** `MC=26.3 builder/build.sh` and `MC=26.3 client/build.sh` build the same mods for 26.3. Only the
-adapter knows the difference ([adapter/versions/](adapter/versions/README.md)); the regression gate passes on 26.3
-with its own expected results. The 26.3 jars have not yet been tried in a real game, and the released jars and every
+**Minecraft 26.3:** `MC=26.3 builder/build.sh` builds the singleplayer mod for 26.3. The client mod does not build for 26.3 at
+the moment (Tactical View needs GLFW and Meteor Client).
+Only the adapter knows the difference between the versions ([adapter/versions/](adapter/versions/README.md)); the
+regression gate passes on 26.3 with its own expected results. The 26.3 jar has not yet been tried in a real game, and the released jars and every
 measured number above are for 26.2.
 
 ## For developers
