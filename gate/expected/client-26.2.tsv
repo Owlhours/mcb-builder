@@ -23,7 +23,7 @@ platform	PASS	done	56	388	63	1	0	0	0	0	7	0	1	0	0	0	false	11ad9b81e93d8ccd
 pyramid	PASS	done	286	713	286	0	0	0	0	0	0	0	1	0	0	0	false	6f8e253e730ba14a
 rubble	PASS	done	174	973	180	4	0	0	0	0	6	0	1	0	0	0	false	378b2f505d9454b6
 slabs	PASS	done	140	2116	222	44	0	0	0	0	55	0	1	0	0	0	false	d2780b8188d77b11
-spire	PASS	done	560	7119	652	66	0	0	0	0	86	0	2	0	8	0	false	fd45792f1f04cdb6
+spire	PASS	done	560	7431	674	63	0	0	0	0	109	0	2	0	8	0	false	ea406da22f7af06f
 stairs	PASS	done	168	1274	182	10	0	0	0	0	14	0	1	0	0	0	false	f6c65995983a094c
 tower	PASS	done	235	1401	263	16	0	0	0	0	28	0	2	0	2	0	false	9d93975d40e0c617
 trapdoors	PASS	done	52	1242	77	20	0	0	0	0	25	0	1	0	0	0	false	87535ae5064b5ecd
