@@ -20,8 +20,9 @@ public final class SimplePalette {
     // states (ids)
     public static final int AIR = 0, STONE = 1, DIRT = 2, GRASS = 3, BEDROCK = 4, PLANKS = 5, GLASS = 6,
         SLAB_BOTTOM = 7, SLAB_TOP = 8, SLAB_DOUBLE = 9, LADDER_NORTH = 10, LADDER_SOUTH = 11, SCAFFOLDING = 12,
-        TORCH = 13, WATER = 14, LANTERN = 15, MOSS = 16, CHEST = 17;
-    private static final int N = 18;
+        TORCH = 13, WATER = 14, LANTERN = 15, MOSS = 16, CHEST = 17,
+        DOOR_SHUT = 18, DOOR_OPEN = 19, IRON_DOOR_SHUT = 20, GATE_SHUT = 21, GATE_OPEN = 22, HATCH_SHUT = 23, HATCH_OPEN = 24;
+    private static final int N = 25;
     // items
     public static final int I_AIR = 0, I_STONE = 1, I_DIRT = 2, I_GRASS = 3, I_PLANKS = 4, I_GLASS = 5, I_SLAB = 6,
         I_LADDER = 7, I_SCAFFOLDING = 8, I_TORCH = 9, I_LANTERN = 10, I_MOSS = 11, I_CHEST = 12;
@@ -78,6 +79,23 @@ public final class SimplePalette {
         // a single chest
         state(CHEST, "chest[type=single]", "chest", I_CHEST, 14, 0);
         StateInfo.chest[CHEST] = true; StateInfo.chestSingle[CHEST] = (char) CHEST; StateInfo.interactive[CHEST] = true;
+        // doors (either half): the leaf on the west side, open on the north side; a fence gate; a trapdoor in the top of its cell, over LADDER_NORTH
+        for (int s : new int[] {DOOR_SHUT, DOOR_OPEN, IRON_DOOR_SHUT}) {
+            state(s, s == DOOR_SHUT ? "door[open=false]" : s == DOOR_OPEN ? "door[open=true]" : "iron_door[open=false]", s == IRON_DOOR_SHUT ? "iron_door" : "door", I_AIR, 16, 0);
+            StateInfo.door[s] = true; StateInfo.walkThrough[s] = true; StateInfo.handDoor[s] = s != IRON_DOOR_SHUT;
+            StateInfo.doorEdges[s] = (byte) (s == DOOR_OPEN ? 8 : 2);
+            StateInfo.outline[s] = s == DOOR_OPEN ? new float[] {0, 0, 0, 1, 1, 0.1875f} : new float[] {0, 0, 0, 0.1875f, 1, 1};
+        }
+        for (int s : new int[] {GATE_SHUT, GATE_OPEN}) {
+            state(s, s == GATE_SHUT ? "fence_gate[open=false]" : "fence_gate[open=true]", "fence_gate", I_AIR, s == GATE_SHUT ? 24 : 0, 0);
+            StateInfo.fenceGate[s] = true; StateInfo.handDoor[s] = true; StateInfo.closedGate[s] = s == GATE_SHUT;
+            StateInfo.outline[s] = new float[] {0.375f, 0, 0, 0.625f, 1, 1};
+        }
+        for (int s : new int[] {HATCH_SHUT, HATCH_OPEN}) {
+            state(s, s == HATCH_SHUT ? "trapdoor[open=false,half=top]" : "trapdoor[open=true,half=top]", "trapdoor", I_AIR, 16, s == HATCH_SHUT ? 13 : 0);
+            StateInfo.handTrapdoor[s] = true; StateInfo.rung[s] = (byte) (s == HATCH_SHUT ? 3 : 2); StateInfo.rungFacing[s] = StateInfo.rungFacing[LADDER_NORTH];
+            StateInfo.outline[s] = s == HATCH_SHUT ? new float[] {0, 0.8125f, 0, 1, 1, 1} : new float[] {0, 0, 0.8125f, 1, 1, 1};
+        }
     }
 
     private static void cube(int s, String name, int item) {

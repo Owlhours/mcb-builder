@@ -237,7 +237,7 @@ public final class Grid {
         // (MCB_FLUIDS) no stand in poured water or lava: feet in a fluid float, and the bot cannot step out of it
         if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[get(x, y + 1, z)])) return -1;
         // (survival) SWIM: no wading along the bottom with the head under water
-        if (SWIM && StateInfo.water[a] && StateInfo.water[get(x, y + 1, z)]) return -1;
+        if (swimOn && StateInfo.water[a] && StateInfo.water[get(x, y + 1, z)]) return -1;
         int h = footH(a, b);
         if (h < 0) return -1;
         // head room: the body occupies [h, h + 28.8] sixteenths above the cell bottom; anything solid in those cells is in the way
@@ -302,7 +302,7 @@ public final class Grid {
         int a = getAt(colIn, idx, x, y, z, 0), b = getAt(colIn, idx, x, y, z, -1);
         if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
-        if (SWIM && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) return -1;
+        if (swimOn && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) return -1;
         if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[getAt(colIn, idx, x, y, z, 1)])) return -1;   // (idea-fluids)
         int h = footH(a, b);
         if (h < 0) return -1;
@@ -386,6 +386,8 @@ public final class Grid {
 
     /** (survival) MCB_SWIM: water is swum through at its surface (Nav.SWIM). */
     public static final boolean SWIM = Sw.env("MCB_SWIM") != null;
+    /** Whether routes over this grid swim: SWIM unless its owner sets it. */
+    public boolean swimOn = SWIM;
     /** (SWIM) A cell to swim in at the surface: water in it, air (no water, nothing solid) above, nowhere to wade. */
     public boolean swimCell(int x, int y, int z) {
         int a = get(x, y, z);

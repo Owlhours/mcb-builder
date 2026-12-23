@@ -176,7 +176,7 @@ default in a survival world are in the table above).
 
 | switch | default | what it does |
 |---|---|---|
-| `MCB_SWIMUP` | off | With swimming: also exits onto a bank one block up (the jump out of water falls short in 26.2). |
+| `MCB_SWIMUP` | off | With swimming: also exits onto a bank one block up (off until a live check: an old one saw the jump fall short, 26.2's own player movement makes it at surface levels 0-3). |
 | `MCB_FLOODGUARD` | off | Survival harness box clearing: a cell the target leaves empty, with water beside or above it, is not opened. |
 | `MCB_SNOWDIG_COST` | 6 | `MCB_SNOWDIG`: route cost per powder-snow cell broken. |
 | `MCB_SNOWDIG_PIT` | 30 | `MCB_SNOWDIG`: extra cost for going down into a pit. |

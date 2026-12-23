@@ -52,6 +52,12 @@ public final class Nav {
     }
     public static final int C_SWIM = 14;
     static final boolean SWIM_UP = Sw.env("MCB_SWIMUP") != null;
+    /** Out of the water onto a bank one block up (the water jump), per search: as MCB_SWIMUP. */
+    public boolean swimUp;
+    /** Up a ladder / vine column from the ground at its foot, per search. */
+    public boolean climbFromGround;
+    /** On from the cell of a closed fence gate (a GATE step into it asks for a full floor), per search; off, such a gate is a dead end. */
+    public boolean throughGates;
     /** BUDGET_X (noface probe 12-14, MCB_BUDGETX=k, off = 1): every route search's expansion budget (the callers' caps
      *  and the distance rule alike) times k. */
     static final int BUDGET_X = Integer.parseInt(System.getenv().getOrDefault("MCB_BUDGETX", "1"));
@@ -84,6 +90,12 @@ public final class Nav {
     /** Multiplier on the search effort allowed per route (routes that must break through things need more). */
     public int effort = 1;
     public static final int C_MINE = 400;
+    /** What a cell broken costs on top of its ticks, per search. C_MINE: a block of the build is a last resort. */
+    public int mineCost = C_MINE;
+    /** What entering a cell (grid index) costs on top of the step, or null: for cells to go round when that is not far. */
+    public byte[] cellCost;
+    /** Set when a search met such a cell. */
+    public boolean cellCostMet;
     /** Cost per scaffold block broken to walk through where it stood. */
     public static final int C_CLEAR = 12;
     /** No limit on planned drops: the headless runs and the singleplayer mod, where fall damage is off. */
@@ -307,6 +319,7 @@ public final class Nav {
     }
     private void relaxAt(int from, int i, int x, int y, int z, int c, byte h) {
         if (DRY && dryRec) { if (dryProbe) { dryProbeTarget(i, h); return; } dryTried(i, h); }
+        if (cellCost != null && cellCost[i] != 0) { c += cellCost[i]; cellCostMet = true; }
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;
         stamp[i] = epoch; cost[i] = c; parent[i] = from; how[i] = h;
@@ -1595,8 +1608,12 @@ public final class Nav {
         int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[gAt(true, i, x, y, z, -1)] - 16) : s16(x, y, z);
         if (DRY && dryRec && !dryProbe) dryExpanded(i, how[i], i == start && h < 0 && startH >= 0);
         if (i == start && h < 0 && startH >= 0) h = startH;
-        if (h < 0 && Grid.SWIM && !virtualStand && g.swimCell(x, y, z)) { swimMoves(i, x, y, z, c); return; }
+        // (throughGates) in a fence gate opened on the way: the grid still shows it shut, a cell nobody stands in, and the route ended there
+        if (throughGates && h < 0 && how[i] == GATE) h = 0;
+        if (h < 0 && g.swimOn && !virtualStand && g.swimCell(x, y, z)) { swimMoves(i, x, y, z, c); return; }
         if (h < 0 && hangs(x, y, z)) { ladderMoves(i, x, y, z, c); return; }
+        // (climbFromGround) standing at the foot of a ladder / vine column: up onto the rung above (off, only from a rung the bot hangs on)
+        if (climbFromGround && h >= 0 && h <= 8 && hangs(x, y + 1, z)) relax(i, x, y + 1, z, c + C_CLIMB, LADDER);
         if (h < 0) { fallMoves(i, x, y, z, c); return; }
         boolean headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)] || (dug && StateInfo.walkThrough[gAt(true, i, x, y, z, 3)] && false);
         if (dug) headUp = true;
@@ -1699,7 +1716,7 @@ public final class Nav {
                            boolean sideIn, int ni, int nx, int nz, boolean wingOn, boolean stiltOn, CellRule scaffoldOk) {
         boolean stepDown = false;
         // (SWIM) into the water beside or below: the first cell down the column that is not air
-        if (Grid.SWIM && !virtualStand) {
+        if (g.swimOn && !virtualStand) {
             for (int ty = y; ty >= g.y0 && y - ty <= 40; ty--) {
                 if (g.swimCell(nx, ty, nz)) { relax(i, nx, ty, nz, c + C_WALK + C_SWIM + (y - ty) / 2 + leave, SWIM); break; }
                 if (!g.isAir(nx, ty, nz)) break;
@@ -1778,7 +1795,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -1789,7 +1806,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -1800,7 +1817,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 1; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if (ty + 1 < y && (y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + C_MINE, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if (ty + 1 < y && (y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -2058,7 +2075,7 @@ public final class Nav {
             if (g.passable(x, yy, z)) continue;
             int t = mineAt(x, yy, z);
             if (t < 0) return false;
-            cost += t + C_MINE;
+            cost += t + mineCost;
         }
         if (cost == 0) return false;
         relax(from, x, y, z, c + C_WALK + cost, MINE);
