@@ -225,6 +225,7 @@ public final class McbcMod implements ClientModInitializer {
             }
             if (k > 12) sb.append("... ").append(k - 12).append(" more kinds, ");
             say(c, "Materials: " + sb + "plus temporary blocks (32+ moss/dirt/netherrack/cobblestone) and 16+ scaffolding.");
+            if (plan.leftOut != null) say(c, "Left out: " + plan.leftOut + "." + (!job.containers.isEmpty() && SupplyStock.stock().unknown() > 0 ? Preview.Plan.UNREAD : ""));
             if (plan.unloadedChunks > 0) say(c, "Warning: " + plan.unloadedChunks + " chunks of the site are not loaded: come closer or raise the render distance.");
             say(c, "Safety: it stops on damage, a hostile mob within " + (int) Config.hostileRadius + ", a player within " + (int) Config.playerRadius + ", lava or fire within " + Config.hazardRadius + ", low food, a fall, any key you press (and K). Timer: " + Compat.timerState() + ".");
             if (AutoFill.allowed(mc) && !job.containers.isEmpty()) say(c, "Singleplayer with commands: the supply containers are filled for you when it starts.");

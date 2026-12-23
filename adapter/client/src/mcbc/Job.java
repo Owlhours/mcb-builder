@@ -10,6 +10,7 @@ import mcb.bot.ModView;
 import mcb.bot.Nav;
 import mcb.bot.Rules;
 import mcb.build.Judge;
+import mcb.build.LeftOut;
 import mcb.build.Site;
 import mcb.build.StateInfo;
 import mcb.build.Target;
@@ -40,7 +41,11 @@ public final class Job {
 
     final Minecraft mc;
     final String name;
+    /** The whole target (what the result is judged against), and what the build works from: less what it leaves out ({@link LeftOut}). */
     final Target target;
+    Target wanted;
+    /** The cells the builder's grid wants: {@link LeftOut#gridIds}. */
+    private char[] gridIds;
     final int ox, oy, oz;
     // the grid (the bot's whole site), inclusive bounds
     final int gx0, gz0, gx1, gz1, gy1;
@@ -120,7 +125,8 @@ public final class Job {
         this.supplies = new ArrayList<>(supplies);
         this.dimension = mc.level.dimension();
         this.startLevel = mc.level;
-        this.target = new Target(schem);
+        this.target = wanted = new Target(schem);
+        gridIds = target.ids;
         this.ox = ox; this.oy = oy; this.oz = oz;
         ClientLevel level = mc.level;
         int x0 = ox, z0 = oz, x1 = ox + target.sx - 1, z1 = oz + target.sz - 1;
@@ -190,17 +196,39 @@ public final class Job {
         return "(" + gx0 + " " + (oy - 1) + " " + gz0 + ") to (" + gx1 + " " + gy1 + " " + gz1 + ")";
     }
 
-    /** What is in the box now that the target does not want: count, and those too hard to break by hand. */
-    Preview.Plan plan() {
+    /** The supply containers hold some of the item as far as this client knows, or are filled with it at the start. */
+    private boolean supplied(int item) {
+        if (containers.isEmpty()) return false;
+        return setup.autoFill() && AutoFill.allowed(mc) || SupplyStock.stock().count(mcb.mc.BlockFacts.item(item)) > 0;
+    }
+
+    /** What the build leaves out, the box as it is now: {@code had} says which items the player has any of. */
+    private LeftOut leftOut(net.minecraft.world.level.Level level, java.util.function.IntPredicate had) {
+        return LeftOut.of(work(level), new Site(target, ox, oy, oz, null).snapshot(mcb.mc.Convert.view(level)), had, new mcb.mc.GameSurvival(level));
+    }
+
+    /** What a build that takes dirt there ({@link BuildSetup#grassDirt}) is built from: {@code t} with dirt for the grass that turns to dirt anyway (MCB_GRASSDIRT). */
+    static Target work(Target t, char[] now) { return GRASS_DIRT ? t.withDirtForCoveredGrass(now) : t; }
+    /** With what stands there now: grass already in such a cell stays. */
+    Target work(net.minecraft.world.level.Level level) { return setup.grassDirt() ? work(target, new Site(target, ox, oy, oz, null).snapshot(mcb.mc.Convert.view(level))) : target; }
+
+    Preview.Plan plan() { return plan(this::supplied); }
+
+    /** What is in the box now that the target does not want: count, and those too hard to break by hand; and what the build
+     *  needs, less what it leaves out ({@code stored}: which items the player has somewhere, besides those carried). */
+    Preview.Plan plan(java.util.function.IntPredicate stored) {
         ClientLevel level = mc.level;
         Preview.Plan p = new Preview.Plan();
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+        Map<Integer, Integer> carried = carried();
+        LeftOut out = leftOut(level, it -> carried.containsKey(it) || stored.test(it));
+        p.leftOut = out.text(Job::itemName);
         int i = 0;
         for (int y = 0; y < target.sy; y++) for (int z = 0; z < target.sz; z++) for (int x = 0; x < target.sx; x++, i++) {
             q.set(ox + x, oy + y, oz + z);
             if (!LocalClient.loaded(level, q.getX(), q.getZ())) { p.unloaded++; continue; }
             BlockState s = level.getBlockState(q);
-            int w = Block.getId(s), t = target.ids[i];
+            int w = Block.getId(s), t = out.gridIds()[i];
             if (StateInfo.air[w]) continue;
             if (t != 0 && (Judge.rightCell(t, w) || StateInfo.loose[w] == StateInfo.loose[t])) { if (Judge.rightCell(t, w)) p.alreadyRight++; continue; }
             if (!s.getFluidState().isEmpty() && s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) { p.fluids.add(q.immutable()); continue; }
@@ -211,8 +239,9 @@ public final class Job {
             else p.toBreak.add(q.immutable());
         }
         // what the build still needs, against what the player carries (the containers are read at the start)
-        Map<Integer, Integer> need = new Site(target, ox, oy, oz, null).stillNeeded(mcb.mc.Convert.view(level));
-        Map<Integer, Integer> carried = carried();
+        Site site = new Site(out.target, ox, oy, oz, null);
+        Map<Integer, Integer> need = site.stillNeeded(mcb.mc.Convert.view(level));
+        p.toolCells = site.toolCells(mcb.mc.Convert.view(level));
         for (var e : need.entrySet()) {
             int have = carried.getOrDefault(e.getKey(), 0);
             p.need.put(e.getKey(), e.getValue());
@@ -563,7 +592,7 @@ public final class Job {
         int x0 = gx0 - extra, z0 = gz0 - extra, x1 = gx1 + extra, z1 = gz1 + extra;
         int nx = x1 - x0 + 1, nz = z1 - z0 + 1, ny = gy1 - (oy - 1) + 1;
         int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        Grid gr = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, x0, z0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
+        Grid gr = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, gridIds, x0, z0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
         gr.outside = (x, y, z) -> {
             if (!LocalClient.loaded(level, x, z)) return stone;
             int id = Block.getId(level.getBlockState(new BlockPos(x, y, z)));
@@ -608,10 +637,15 @@ public final class Job {
         }
         Map<Integer, Integer> have;
         List<String> shortList;
+        LeftOut out;
         for (int attempt = 0; ; attempt++) {
             have = carried();
             for (Site.Stock s : site0.stock) if (s.count > 0) have.merge(s.item, s.count, Integer::sum);
-            site = new Site(target, ox, oy, oz, have);
+            // (what still lies where the player died is the player's: short of it, the bot climbs to it below)
+            out = leftOut(level, LeftOut.had(have, diedAt == null ? new int[0] : client.lyingItems(96), diedAt, DEATH_R));
+            wanted = out.target;
+            gridIds = out.gridIds();
+            site = new Site(wanted, ox, oy, oz, have);
             site.stock.addAll(site0.stock);
             site.containerBlocks.addAll(site0.containerBlocks);
 
@@ -640,8 +674,8 @@ public final class Job {
             if (got == 0) break;
             Driver.say("picked up " + got + " more of the items dropped at the death");
         }
-        if (diedAt != null && reader != null) {
-            // (the reader moved about on a grid of its own: the build's grid is read afresh)
+        if (diedAt != null && reader != null || out.cells > 0 || gridIds != target.ids) {
+            // (the reader moved about on a grid of its own, or the grid still wants the cells left out: read afresh)
             grid = readGrid(level, 0);
             client.clearChanges();
             client.takeLoadedChunks();
@@ -651,6 +685,7 @@ public final class Job {
             phase = "short of materials";
             return;
         }
+        if (out.cells > 0) Driver.say("left out of the build: " + out.text(Job::itemName));
 
         builder = new Builder(client, grid, site, oracle, Rules.client(Config.maxFall16));
         builder.maxTicks = Long.MAX_VALUE;

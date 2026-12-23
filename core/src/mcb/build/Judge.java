@@ -79,6 +79,10 @@ public final class Judge {
         }
     }
 
+    /** The state has an item, but no survival player gets it: the kinds above and the operator's blocks. The judge
+     *  counts no such cell; a client build without the item leaves them out ({@link LeftOut}). */
+    public static boolean noSurvivalItem(int a) { return StateInfo.item[a] != ItemInfo.AIR && (notInSurvival(blockName(a)) || StateInfo.gameMaster(a)); }
+
     static String blockName(int id) { return StateInfo.blockName[id]; }
 
     /** (owner 2026-12-06, "accept dirt") Target cell i (layer y) is a grass block that the target's block above kills
@@ -121,13 +125,24 @@ public final class Judge {
      * @param survival the game's survival rule (null: every block can stay where it is)
      */
     public static String[] impossibleCells(Target t, Survival survival) {
+        String[] cls = cannotStand(t, survival, null);
+        for (int i = 0; i < cls.length; i++) {
+            int a = t.ids[i];
+            if (cls[i] != null && (StateInfo.decorative(a) || StateInfo.gameMaster(a))) cls[i] = null;
+        }
+        return cls;
+    }
+
+    /** {@link #impossibleCells} with the decoration and game-master blocks still in it. {@code there} (or null): cells taken
+     *  to stand whatever their kind ({@link LeftOut} asks what leans on them). */
+    static String[] cannotStand(Target t, Survival survival, java.util.BitSet there) {
         StateInfo.init();
-        final int sx = t.sx, sy = t.sy, sz = t.sz, oy = GROUND_TOP + 1;
+        final int sx = t.sx, sy = t.sy, sz = t.sz;
         final char[] w = t.ids.clone();
         String[] cls = new String[t.ids.length];
         for (int i = 0; i < t.ids.length; i++) {
             int a = t.ids[i];
-            if (a == 0) continue;
+            if (a == 0 || there != null && there.get(i)) continue;
             String name = blockName(a);
             if (StateInfo.item[a] == ItemInfo.AIR) cls[i] = "no item";
             else if (notInSurvival(name)) cls[i] = "no item in survival";
@@ -135,35 +150,15 @@ public final class Judge {
         }
         // (the owner's rule of 2026-11-20, second part: the operator's blocks are exempt and no player puts them up, so they
         // come out of the test world as well, and what hangs from them falls with them; the final filter keeps them out)
-        for (int i = 0; i < t.ids.length; i++) { int a = t.ids[i]; if (a != 0 && cls[i] == null && StateInfo.gameMaster(a)) cls[i] = "game master"; }
+        for (int i = 0; i < t.ids.length; i++) { int a = t.ids[i]; if (a != 0 && cls[i] == null && StateInfo.gameMaster(a) && (there == null || !there.get(i))) cls[i] = "game master"; }
         for (int i = 0; i < cls.length; i++) if (cls[i] != null) w[i] = 0;
-        final int air = StateInfo.defaultState("air"), grass = StateInfo.defaultState("grass_block"), dirt = StateInfo.defaultState("dirt"),
-            bedrock = StateInfo.defaultState("bedrock");
-        BlockView at = (x, qy, z) -> {
-            int y = qy - oy;
-            if (x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz) return w[(y * sz + z) * sx + x];
-            if (qy > GROUND_TOP) return air;
-            if (qy == GROUND_TOP) return grass;
-            if (qy >= GROUND_TOP - 2) return dirt;
-            if (qy == GROUND_TOP - 3) return bedrock;
-            return air;
-        };
+        BlockView at = onGround(t, w);
         while (true) {
             IntArrayListLite gone = new IntArrayListLite();
             for (int i = 0; i < t.ids.length; i++) {
                 int a = t.ids[i];
-                if (a == 0 || cls[i] != null) continue;
-                int x = i % sx, y = i / (sx * sz), z = (i / sx) % sz;
-                boolean falls = false;
-                if (StateInfo.gravity[a]) {
-                    int b = at.stateAt(x, oy + y - 1, z);
-                    falls = b == 0 || StateInfo.air[b] || StateInfo.replaceable[b];
-                }
-                boolean ok;
-                if (falls) ok = false;
-                else if (survival == null) ok = true;
-                else { try { ok = survival.canSurvive(a, x, oy + y, z, at); } catch (RuntimeException e) { ok = true; } }
-                if (!ok) gone.add(i);
+                if (a == 0 || cls[i] != null || there != null && there.get(i)) continue;
+                if (!stays(t, a, i, at, survival)) gone.add(i);
             }
             if (gone.n != 0) { for (int k = 0; k < gone.n; k++) { cls[gone.a[k]] = "cannot stay"; w[gone.a[k]] = 0; } continue; }
             // A chain stays anywhere once placed, but is placed only against a block along its axis: it is possible when,
@@ -203,11 +198,34 @@ public final class Judge {
             for (int i = 0; i < n; i++) if (doomed[i]) { cls[i] = "hangs from nothing"; w[i] = 0; any = true; }
             if (!any) break;
         }
-        for (int i = 0; i < cls.length; i++) {
-            int a = t.ids[i];
-            if (cls[i] != null && (StateInfo.decorative(a) || StateInfo.gameMaster(a))) cls[i] = null;
-        }
         return cls;
+    }
+
+    /** The box with the states {@code w} (as t.ids; read as it is when asked), standing on the judge's flat ground. */
+    static BlockView onGround(Target t, char[] w) {
+        final int sx = t.sx, sy = t.sy, sz = t.sz, oy = GROUND_TOP + 1;
+        final int air = StateInfo.defaultState("air"), grass = StateInfo.defaultState("grass_block"), dirt = StateInfo.defaultState("dirt"),
+            bedrock = StateInfo.defaultState("bedrock");
+        return (x, qy, z) -> {
+            int y = qy - oy;
+            if (x >= 0 && y >= 0 && z >= 0 && x < sx && y < sy && z < sz) return w[(y * sz + z) * sx + x];
+            if (qy > GROUND_TOP) return air;
+            if (qy == GROUND_TOP) return grass;
+            if (qy >= GROUND_TOP - 2) return dirt;
+            if (qy == GROUND_TOP - 3) return bedrock;
+            return air;
+        };
+    }
+
+    /** State a can stay in cell i of {@code at} ({@link #onGround}): a falling block on something, any other by the game's rule. */
+    static boolean stays(Target t, int a, int i, BlockView at, Survival survival) {
+        int x = i % t.sx, y = GROUND_TOP + 1 + i / (t.sx * t.sz), z = (i / t.sx) % t.sz;
+        if (StateInfo.gravity[a]) {
+            int b = at.stateAt(x, y - 1, z);
+            if (b == 0 || StateInfo.air[b] || StateInfo.replaceable[b]) return false;
+        }
+        if (survival == null) return true;
+        try { return survival.canSurvive(a, x, y, z, at); } catch (RuntimeException e) { return true; }
     }
 
     /** The sim's Kind::ChainBlock: the block class is exactly ChainBlock (the kinds table is by class name). */

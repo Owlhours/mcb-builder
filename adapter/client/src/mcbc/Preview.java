@@ -19,6 +19,12 @@ public final class Preview {
         public final List<BlockPos> toBreak = new ArrayList<>(), tooHard = new ArrayList<>(), fluids = new ArrayList<>();
         public int alreadyRight, unloaded, unloadedChunks, containersInBox;
         public final Map<Integer, Integer> need = new LinkedHashMap<>(), carried = new LinkedHashMap<>();
+        /** (MCB_TOOLWORK) Cells a shovel [3] or hoe [4] has to be used on ({@link mcb.build.Site#toolCells}). */
+        public int[] toolCells = new int[5];
+        /** What the build leaves out, for the player; null when nothing. */
+        public String leftOut;
+        /** Said after it when a supply container has not been looked into. */
+        static final String UNREAD = " A supply container has not been looked into yet: if it holds any of these, the build needs all of that kind. Open it first to be sure.";
     }
 
     final Job job;

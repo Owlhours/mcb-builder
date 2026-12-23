@@ -1,0 +1,193 @@
+package mcb.build;
+
+import static mcb.build.SimplePalette.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntPredicate;
+import mcb.schem.Schem;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/** What a client build leaves out: the cells no player has the item for, and what can't stay without them.
+ *  Here bedrock has an item, as in the game (the palette's has none), and glass stands in for a command block. */
+public class LeftOutTest {
+    /** The items of bedrock and of the "command block" in these tests. */
+    public static final int I_BEDROCK = I_CHEST, I_COMMAND = I_GLASS;
+    /** A torch and a lantern need a full block under them; everything else can stay anywhere. */
+    public static final Survival SURVIVAL = (s, x, y, z, w) -> (s != TORCH && s != LANTERN) || StateInfo.fullCube[w.stateAt(x, y - 1, z)];
+    static final IntPredicate NOTHING = it -> false;
+    private static final String[][] LOOSE = {Site.LOOSE, Site.DEPOT_LOOSE};
+    private static final java.util.List<String> ADDED = new java.util.ArrayList<>();
+
+    @BeforeAll public static void tables() {
+        SimplePalette.install();
+        StateInfo.item[BEDROCK] = I_BEDROCK; StateInfo.itemCount[BEDROCK] = 1; StateInfo.gameMaster[GLASS] = true;
+        for (String[] l : LOOSE) for (String b : l) if (StateInfo.defaults.putIfAbsent(b, MOSS) == null) ADDED.add(b);   // (Site looks these up; the palette has moss and dirt)
+    }
+    @AfterAll public static void restore() {
+        ADDED.forEach(StateInfo.defaults::remove); ADDED.clear();
+        StateInfo.item[BEDROCK] = I_AIR; StateInfo.itemCount[BEDROCK] = 0; StateInfo.gameMaster[GLASS] = false;
+    }
+
+    /** A one-deep wall, given as its layers from the bottom up. */
+    public static Target wall(int[]... layers) {
+        int sx = layers[0].length;
+        char[] ids = new char[sx * layers.length];
+        for (int y = 0; y < layers.length; y++) for (int x = 0; x < sx; x++) ids[y * sx + x] = (char) layers[y][x];
+        return new Target(new Schem(sx, layers.length, 1, ids));
+    }
+
+    /** What the client still needs for the target in a world that holds {@code now} in the box. */
+    static Map<Integer, Integer> bill(Target t, char[] now) {
+        return new Site(t, 0, 0, 0, Map.of()).stillNeeded((x, y, z) -> now[t.index(x, y, z)]);
+    }
+
+    @Test void blocksNoPlayerCanGetAreNotOnTheBill() {
+        Target t = wall(new int[] {PLANKS, BEDROCK, GLASS, BEDROCK});
+        LeftOut o = LeftOut.of(t, new char[4], NOTHING, SURVIVAL);
+        assertEquals(Map.of(I_PLANKS, 1), bill(o.target, new char[4]));
+        assertEquals(3, o.cells);
+        assertEquals(Map.of(I_BEDROCK, 2, I_COMMAND, 1), o.items);
+        assertTrue(o.leaning.isEmpty());
+    }
+
+    /** As the judge treats them: a lantern or torch on a left-out cell can't stay, so it goes too; planks above one only
+     *  need a face to be placed against, so they stay; a lantern over plain air is not this rule's business. */
+    @Test void whatCannotStayWithoutThemIsLeftOutToo() {
+        Target t = wall(new int[] {BEDROCK, BEDROCK, PLANKS, BEDROCK, AIR}, new int[] {LANTERN, TORCH, TORCH, PLANKS, LANTERN});
+        LeftOut o = LeftOut.of(t, new char[10], NOTHING, SURVIVAL);
+        assertEquals(Map.of(I_PLANKS, 2, I_TORCH, 1, I_LANTERN, 1), bill(o.target, new char[10]));
+        assertEquals(Map.of(I_LANTERN, 1, I_TORCH, 1), o.leaning);
+        assertEquals(5, o.cells);
+        assertEquals("3 item12 (no player gets these in survival, and you have none); can't stay without them: 1 item10, 1 item9", o.text(it -> "item" + it));
+        // the judge asks for none of it: the target as left stands exactly right, cell by cell
+        Judge.Result r = Judge.judge(t, o.target.ids.clone(), SURVIVAL);
+        assertTrue(r.passStrict, r.firstBad);
+        assertEquals(t.blocks - o.cells, o.target.blocks);
+    }
+
+    /** Carried or in the supplies: today's bill, that kind's cells and what leans on them included. */
+    @Test void aKindThePlayerHasStays() {
+        Target t = wall(new int[] {BEDROCK, GLASS}, new int[] {LANTERN, LANTERN});
+        LeftOut all = LeftOut.of(t, new char[4], it -> true, SURVIVAL);
+        assertEquals(0, all.cells);
+        assertTrue(all.target == t);
+        LeftOut o = LeftOut.of(t, new char[4], it -> it == I_BEDROCK, SURVIVAL);
+        assertEquals(Map.of(I_BEDROCK, 1, I_LANTERN, 1), bill(o.target, new char[4]));
+        assertEquals(Map.of(I_COMMAND, 1), o.items);
+        assertEquals(Map.of(I_LANTERN, 1), o.leaning);
+    }
+
+    /** What stands right already stays in the target: a cell taken out of it would be cleared as not wanted. */
+    @Test void whatAlreadyStandsStays() {
+        Target t = wall(new int[] {BEDROCK, BEDROCK}, new int[] {LANTERN, LANTERN});
+        char[] now = {(char) BEDROCK, 0, 0, 0};
+        LeftOut o = LeftOut.of(t, now, NOTHING, SURVIVAL);
+        assertEquals(BEDROCK, o.target.get(0, 0, 0));
+        assertEquals(Map.of(I_LANTERN, 1), bill(o.target, now));
+        assertEquals(2, o.cells);
+    }
+
+    /** A player's own block in a left-out cell with a lantern hung on it: the judge takes any block there, so it stays, and
+     *  the lantern with it. A block there that holds nothing up is cleared like any other. */
+    @Test void aStandInThatHoldsSomethingUpStays() {
+        Target t = wall(new int[] {BEDROCK, BEDROCK, BEDROCK}, new int[] {LANTERN, LANTERN, PLANKS});
+        char[] now = {(char) STONE, (char) STONE, (char) STONE, (char) LANTERN, 0, (char) PLANKS};
+        LeftOut o = LeftOut.of(t, now, NOTHING, SURVIVAL);
+        assertEquals(LANTERN, o.target.get(0, 1, 0));
+        assertEquals(List.of(STONE, 0, 0, LANTERN, 0, PLANKS), ints(o.gridIds()));
+        assertEquals(Map.of(), bill(o.target, now));
+        assertEquals(4, o.cells);
+    }
+
+    /** Stand-ins one on the other (the lantern's own cell is left out too): the lower one, which holds the upper one that
+     *  holds the torch, stays as well. */
+    @Test void aStandInUnderAStandInStays() {
+        Survival s = (a, x, y, z, w) -> (a != TORCH && a != GRASS) || StateInfo.fullCube[w.stateAt(x, y - 1, z)];
+        Target t = wall(new int[] {BEDROCK, STONE}, new int[] {GLASS, STONE}, new int[] {TORCH, STONE});
+        char[] now = {(char) STONE, 0, (char) GRASS, 0, (char) TORCH, 0};
+        assertEquals(List.of(STONE, STONE, GRASS, STONE, TORCH, STONE), ints(LeftOut.of(t, now, NOTHING, s).gridIds()));
+    }
+
+    /** After a death the player still has what lies where it died: its cells stay on the bill, so the bot climbs for it. */
+    @Test void whatLiesWhereThePlayerDiedIsHad() {
+        int[] at = {10, 70, 10}, lying = {12, 75, 10, I_BEDROCK, 1, 60, 70, 10, I_COMMAND, 1};
+        IntPredicate had = LeftOut.had(Map.of(I_PLANKS, 3), lying, at, 18);
+        assertTrue(had.test(I_PLANKS));
+        assertTrue(had.test(I_BEDROCK), "lies 5 above the spot");
+        assertFalse(had.test(I_COMMAND), "lies 50 blocks away");
+        assertFalse(had.test(I_TORCH));
+        assertFalse(LeftOut.had(Map.of(), lying, null, 18).test(I_BEDROCK), "no death");
+        Target t = wall(new int[] {BEDROCK}, new int[] {LANTERN});
+        assertEquals(Map.of(I_BEDROCK, 1, I_LANTERN, 1), bill(LeftOut.of(t, new char[2], had, SURVIVAL).target, new char[2]));
+    }
+
+    /** A two-part block (a door) on a left-out cell goes whole and is named once. */
+    @Test void aDoorCountsOnce() {
+        Survival s = (a, x, y, z, w) -> a == SLAB_BOTTOM ? StateInfo.fullCube[w.stateAt(x, y - 1, z)] : a != SLAB_TOP || w.stateAt(x, y - 1, z) == SLAB_BOTTOM;
+        StateInfo.secondary[SLAB_TOP] = true;
+        try {
+            LeftOut o = LeftOut.of(wall(new int[] {BEDROCK}, new int[] {SLAB_BOTTOM}, new int[] {SLAB_TOP}), new char[3], NOTHING, s);
+            assertEquals(3, o.cells);
+            assertEquals(Map.of(I_SLAB, 1), o.leaning);
+        } finally { StateInfo.secondary[SLAB_TOP] = false; }
+    }
+
+    /** A block that is there but set otherwise (a repeater's delay, an open door) needs no item: it stays wanted. */
+    @Test void onlySetOtherwiseStays() {
+        Survival s = (a, x, y, z, w) -> a != SLAB_BOTTOM && a != SLAB_TOP || StateInfo.fullCube[w.stateAt(x, y - 1, z)];
+        StateInfo.loose[SLAB_TOP] = (char) SLAB_BOTTOM;
+        try {
+            LeftOut o = LeftOut.of(wall(new int[] {BEDROCK}, new int[] {SLAB_BOTTOM}), new char[] {(char) STONE, (char) SLAB_TOP}, NOTHING, s);
+            assertEquals(SLAB_BOTTOM, o.target.get(0, 1, 0));
+            assertEquals(1, o.cells);
+        } finally { StateInfo.loose[SLAB_TOP] = (char) SLAB_TOP; }
+    }
+
+    /** A left-out block that could not even stay itself (a chorus plant on stone) still takes what leans on it along. */
+    @Test void whatLeansOnOneThatCannotStayItself() {
+        Survival s = (a, x, y, z, w) -> a != BEDROCK && SURVIVAL.canSurvive(a, x, y, z, w);
+        LeftOut o = LeftOut.of(wall(new int[] {BEDROCK}, new int[] {LANTERN}), new char[2], NOTHING, s);
+        assertEquals(Map.of(I_LANTERN, 1), o.leaning);
+    }
+
+    /** (MCB_FLUIDS) No water is poured into a left-out cell whose block was waterlogged; other water stays. */
+    @Test void aLeftOutCellIsNotWaterlogged() throws Exception {
+        Target t = wall(new int[] {BEDROCK, SLAB_BOTTOM, AIR});
+        var f = Target.class.getDeclaredField("fluid");   // (filled only with the switch on, which is read once a process)
+        f.setAccessible(true);
+        f.set(t, new char[] {(char) BEDROCK, (char) SLAB_BOTTOM, (char) WATER});
+        t.waterlogged = 2; t.waterSources = 1;
+        Target o = LeftOut.of(t, new char[3], NOTHING, SURVIVAL).target;
+        assertEquals(List.of(0, SLAB_BOTTOM, WATER), ints(o.fluid));
+        assertEquals(1, o.waterlogged);
+        assertEquals(1, o.waterSources);
+        assertEquals(BEDROCK, t.fluid[0]);
+    }
+
+    /** The judge's own list keeps decoration and operator blocks out (it exempts them before it looks here). */
+    @Test void impossibleCellsNamesNoDecoration() {
+        Target t = wall(new int[] {BEDROCK, BEDROCK, GLASS}, new int[] {LANTERN, TORCH, PLANKS});
+        assertEquals(java.util.Arrays.asList("no item in survival", "no item in survival", null, "cannot stay", null, null),
+            java.util.Arrays.asList(Judge.impossibleCells(t, SURVIVAL)));
+    }
+
+    static List<Integer> ints(char[] a) { return new String(a).chars().boxed().toList(); }
+
+    /** Blocks the judge does require are never left out, and the depot's and the survival runner's bill (requirements)
+     *  still holds everything. */
+    @Test void nothingTheJudgeRequires() {
+        for (String b : new String[] {"player_head", "player_wall_head", "farmland", "dirt_path", "stripped_oak_log", "stripped_oak_wood"})
+            assertFalse(Judge.notInSurvival(b), b);
+        Target t = wall(new int[] {STONE, BEDROCK, CHEST, GRASS, SLAB_DOUBLE});
+        LeftOut o = LeftOut.of(t, new char[5], NOTHING, SURVIVAL);
+        for (int x : new int[] {0, 2, 3, 4}) assertEquals(t.get(x, 0, 0), o.target.get(x, 0, 0));
+        assertEquals(1, o.cells);
+        assertEquals(1 + 1, new Site(t, 0, 0, 0).requirements().get(I_BEDROCK));   // (bedrock and the chest share an item id here)
+    }
+}

@@ -43,6 +43,10 @@ Put your schematics (`.schem`, `.litematic`, `.nbt`, `.schematic`) in `.minecraf
 
    In chat it lists what's in the box, the materials needed against what you have, unloaded chunks, the safety
    settings and the Timer state. `/mcbc preview <name> [x y z]` does only this.
+
+   Blocks no player gets in survival (bedrock, barriers, spawners, command blocks ...) are left out of the build
+   when you have none, with what can't stay without them (a torch on a spawner). The chat names them before the
+   start, and the verdict doesn't count them. If you have some, all of that kind are needed, as for any other block.
 5. **Run the same `/mcbc build` again within 60 s to start.** The bot reads each container, checks that it has
    everything (if not, it says what's missing and doesn't start), clears what's in the way inside the box, and
    builds. At the end it judges the box and says PASS or FAIL.

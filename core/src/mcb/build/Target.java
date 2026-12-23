@@ -61,6 +61,35 @@ public final class Target {
         }
     }
 
+    /** This target with the given cells (indices into {@link #ids}) empty: see {@link LeftOut}. */
+    Target without(java.util.BitSet gone) { return new Target(this, gone); }
+    private Target(Target t, java.util.BitSet gone) {
+        sx = t.sx; sy = t.sy; sz = t.sz;
+        ids = t.ids.clone();
+        fluid = t.fluid == null ? null : t.fluid.clone();
+        wet = t.wet;
+        fluidCells = t.fluidCells; floatingGravityCells = t.floatingGravityCells; technicalCells = t.technicalCells; blocks = t.blocks;
+        waterSources = t.waterSources; lavaSources = t.lavaSources; waterlogged = t.waterlogged;
+        for (int i = gone.nextSetBit(0); i >= 0; i = gone.nextSetBit(i + 1)) {
+            if (ids[i] != 0) blocks--;
+            ids[i] = 0;
+            if (fluid != null && fluid[i] != 0) { fluid[i] = 0; waterlogged--; }   // (a cell with a block has only its own waterlogging here)
+        }
+    }
+
+    /** (MCB_GRASSDIRT) This target with dirt for the grass blocks the block above turns to dirt anyway: the judge takes dirt there
+     *  ({@link Judge#grassAsDirt}), and grass is had only with silk touch. A cell that has its
+     *  grass already ({@code now}: what stands there, null: not known) keeps it. This one if there are none. */
+    public Target withDirtForCoveredGrass(char[] now) {
+        int dirt = StateInfo.defaultState("dirt");
+        java.util.BitSet cells = new java.util.BitSet();
+        for (int i = 0; i < ids.length; i++) if (ids[i] != 0 && Judge.grassAsDirt(this, i, i / (sx * sz), ids[i], dirt) && (now == null || StateInfo.block[now[i]] != StateInfo.block[ids[i]])) cells.set(i);
+        if (cells.isEmpty()) return this;
+        Target t = new Target(this, new java.util.BitSet());
+        for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit(i + 1)) t.ids[i] = (char) dirt;
+        return t;
+    }
+
     public int index(int x, int y, int z) { return (y * sz + z) * sx + x; }
     public int get(int x, int y, int z) {
         if (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz) return 0;
