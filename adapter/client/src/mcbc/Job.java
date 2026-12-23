@@ -1,6 +1,5 @@
 package mcbc;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,7 +63,7 @@ public final class Job {
      *  again after a death - where the player died and when: what it dropped there is picked up first. */
     double aliveX = Double.NaN, aliveY, aliveZ;
     int[] diedAt;
-    long diedMs, deathMs;
+    mcb.game.GameTimers.Drops dropped, dropsNow;
 
     volatile State state = State.NEW;
     LocalClient client;
@@ -82,7 +81,7 @@ public final class Job {
     List<String> meteorSwitchedOff = new ArrayList<>();
     float appliedYaw = Float.NaN, appliedPitch = Float.NaN;
     boolean serverMoved;
-    final ArrayDeque<Long> setbackTimes = new ArrayDeque<>();
+    final mcb.game.GameTimers.Setbacks setbackTimes = new mcb.game.GameTimers.Setbacks(GameTime.CLOCK);
     long setbacks, rejected;
     long startMs, endMs;
     Judge.Result result;
@@ -309,9 +308,7 @@ public final class Job {
     }
 
     long recentSetbacks() {
-        long now = System.currentTimeMillis();
-        while (!setbackTimes.isEmpty() && now - setbackTimes.peekFirst() > 60_000) setbackTimes.pollFirst();
-        return setbackTimes.size();
+        return setbackTimes.recent();
     }
 
     /** The last frames applied (for the log when the server moves the player). */
@@ -344,7 +341,7 @@ public final class Job {
             McbcMod.event(sb.toString());
         }
         serverMoved = true;
-        if (state == State.RUNNING || state == State.PAUSED) { setbacks++; setbackTimes.add(System.currentTimeMillis()); McbcMod.event("server moved the player (setback or teleport) at " + mc.player.position()); }
+        if (state == State.RUNNING || state == State.PAUSED) { setbacks++; setbackTimes.add(); McbcMod.event("server moved the player (setback or teleport) at " + mc.player.position()); }
     }
 
     /** A new player in the build's dimension came from a death: one seen (the death screen, or the old player dead),
@@ -476,7 +473,7 @@ public final class Job {
             waitingAfterDeath = true;
             deaths++;
             ticksSinceRespawn = 0;
-            deathMs = System.currentTimeMillis();
+            dropsNow = new mcb.game.GameTimers.Drops(GameTime.CLOCK);
             if (client != null) {
                 client.stopAsked = true;
                 if (thread != null && thread.isAlive()) {
@@ -507,7 +504,7 @@ public final class Job {
         if (next.layoutProblem != null) { Driver.say("cannot start again: " + next.layoutProblem); return; }
         if (next.plan().unloadedChunks > 0) { Driver.say("cannot start again yet: parts of the site are not loaded; come closer, then /mcbc resume"); return; }
         next.deaths = deaths;
-        if (!Double.isNaN(aliveX)) { next.diedAt = new int[] { (int) Math.floor(aliveX), (int) Math.floor(aliveY), (int) Math.floor(aliveZ) }; next.diedMs = deathMs; }
+        if (!Double.isNaN(aliveX)) { next.diedAt = new int[] { (int) Math.floor(aliveX), (int) Math.floor(aliveY), (int) Math.floor(aliveZ) }; next.dropped = dropsNow; }
         Compat.meteorOn(meteorSwitchedOff);   // (the new run switches them off again, and back on at its end)
         endText = "ended by a death; started again";
         state = State.DONE;
@@ -573,12 +570,12 @@ public final class Job {
         addPlaceholders(site0);
         Builder reader = null;
         // started again after a death: first what the player dropped where it died (items vanish after 5 minutes)
-        if (diedAt != null && System.currentTimeMillis() - diedMs < 280_000) {
+        if (diedAt != null && dropped.worthWalking()) {
             phase = "picking up what was dropped at the death";
             reader = new Builder(client, readGrid(level, DEATH_MARGIN), site0, oracle, Rules.client(Config.maxFall16));
             client.clearChanges();
             reader.maxTicks = Long.MAX_VALUE;
-            int got = reader.pickUpAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R, Math.max(200, (280_000 - (System.currentTimeMillis() - diedMs)) / 50));
+            int got = reader.pickUpAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R, dropped.ticksLeft());
             McbcMod.event("after the death: picked up " + got + " items near " + diedAt[0] + " " + diedAt[1] + " " + diedAt[2]);
             if (got > 0) Driver.say("picked up " + got + " of the items dropped at the death");
         }
@@ -608,10 +605,10 @@ public final class Job {
             if (loose < 32) shortList.add((32 - loose) + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
             if (tower < 16) shortList.add((16 - tower) + " scaffolding");
             // short, and some of what was dropped still lies there (up on the build, out of walking reach): climb to it
-            if (shortList.isEmpty() || attempt > 0 || reader == null || diedAt == null || System.currentTimeMillis() - diedMs >= 270_000) break;
+            if (shortList.isEmpty() || attempt > 0 || reader == null || diedAt == null || !dropped.worthClimbing()) break;
             if (reader.lyingAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R) == 0) break;
             phase = "climbing to what was dropped at the death";
-            int got = reader.pickUpAroundClimbing(diedAt[0], diedAt[1], diedAt[2], DEATH_R, Math.max(200, (280_000 - (System.currentTimeMillis() - diedMs)) / 50));
+            int got = reader.pickUpAroundClimbing(diedAt[0], diedAt[1], diedAt[2], DEATH_R, dropped.ticksLeft());
             McbcMod.event("after the death: climbed to and picked up " + got + " more items near " + diedAt[0] + " " + diedAt[1] + " " + diedAt[2]);
             if (got == 0) break;
             Driver.say("picked up " + got + " more of the items dropped at the death");

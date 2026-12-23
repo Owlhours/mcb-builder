@@ -25,6 +25,7 @@ public final class Driver {
 
     /** Minecraft.tick HEAD: queued packets are handled; the world is as the bot will see it. */
     public static void preTick(Minecraft mc) {
+        GameTime.tick(mc);
         if (preview != null) preview.tick(mc);
         McbcMod.pollKey();
         Dev.tick(mc);
@@ -81,7 +82,7 @@ public final class Driver {
         }
         if (f.attackClick) {
             // (too soon after the last break: the held attack begins it once the gap has passed)
-            if (System.currentTimeMillis() - lastBreakEndMs < BREAK_GAP_MS) j.client.breakHolds++;
+            if (!PACE.mayStart()) j.client.breakHolds++;
             else if (hitMatches(mc, f)) instant = acc.mcbc$startAttack();
             else j.client.droppedClicks++;
         }
@@ -135,12 +136,9 @@ public final class Driver {
         McbcMod.event("the server corrected " + pos.toShortString() + ": " + predicted + " -> " + server);
     }
 
-    // ---- break pacing (what Grim's FastBreak and the vanilla server's destroy check measure, in wall time) ----
-    /** When the last block broke (finished or instantly), and when the current break started / how long it must take. */
-    private static long lastBreakEndMs, breakStartMs, breakNeedMs;
-    /** No new break sooner than this after the last one (Grim counts starts within 275 ms of a finish; vanilla's own
-     *  delay between held breaks is 5 ticks = 250 ms). */
-    static final long BREAK_GAP_MS = 320;
+    // ---- break pacing (what Grim's FastBreak and the vanilla server's destroy check measure, in wall time, or by
+    // the game's ticks: GameTime) ----
+    private static final mcb.game.GameTimers.BreakPace PACE = new mcb.game.GameTimers.BreakPace(GameTime.CLOCK);
 
     /** MultiPlayerGameMode.startDestroyBlock returned: a break that takes time began. */
     public static void breakStarted(net.minecraft.client.multiplayer.MultiPlayerGameMode gm, BlockPos pos) {
@@ -148,31 +146,29 @@ public final class Driver {
         if (j == null || !gm.isDestroying()) return;
         Minecraft mc = Minecraft.getInstance();
         float dmg = mc.level.getBlockState(pos).getDestroyProgress(mc.player, mc.level, pos);
-        breakStartMs = System.currentTimeMillis();
-        breakNeedMs = dmg <= 0 ? Long.MAX_VALUE / 4 : (long) (Math.ceil(1.0 / dmg) * 50);
+        PACE.started(dmg <= 0 ? Long.MAX_VALUE / 4 : (long) (Math.ceil(1.0 / dmg) * 50));
     }
 
     /** Minecraft.continueAttack HEAD: true = skip this tick's continue. While the bot runs: a break is not finished
-     *  sooner in wall time than it takes at 20 ticks a second (Timer, catch-up ticks), and no new break is begun within
-     *  BREAK_GAP_MS of the last one. */
+     *  sooner than it takes at 20 ticks a second (Timer, catch-up ticks), and no new break is begun within
+     *  BreakPace.GAP_MS of the last one; both in the bot's own time (GameTime). */
     public static boolean holdBreak(Minecraft mc, boolean down) {
         Job j = job;
         if (j == null || !j.running() || !down || mc.gameMode == null) return false;
-        long now = System.currentTimeMillis();
         if (mc.gameMode.isDestroying()) {
             var acc = (mcbc.mixin.GameModeAccessor) mc.gameMode;
             BlockPos pos = acc.mcbc$pos();
             float next = acc.mcbc$progress() + mc.level.getBlockState(pos).getDestroyProgress(mc.player, mc.level, pos);
-            if (next >= 1.0f && now - breakStartMs < breakNeedMs + 30) { j.client.breakHolds++; return true; }
+            if (next >= 1.0f && !PACE.mayFinish()) { j.client.breakHolds++; return true; }
             return false;
         }
-        if (now - lastBreakEndMs < BREAK_GAP_MS) { j.client.breakHolds++; return true; }
+        if (!PACE.mayStart()) { j.client.breakHolds++; return true; }
         return false;
     }
 
     /** MultiPlayerGameMode.destroyBlock: a block broke on the client. */
     public static void destroyed() {
-        lastBreakEndMs = System.currentTimeMillis();
+        PACE.ended();
         Job j = job;
         if (j != null && j.client != null) j.client.brokeThisTick = true;
     }
