@@ -87,6 +87,41 @@ public final class Nav {
     public interface MineRule { int ticks(int x, int y, int z); }
     /** When set, routes may break through blocks of the build itself (a last resort; they are put back later). */
     public MineRule mine;
+    /**
+     * More steps that break blocks, offered beside mineThrough's and mineMoves'. Asked only in a search that may break
+     * through ({@link #mine} set), at fixed places of it: of two ways into a cell that cost the same, the one offered first stays.
+     * What an implementation may use of the search: grid, cameFrom, stepKind, isScaffoldCell, mineTicksAt, offer (below)
+     * and the public settings and costs. It is asked for every cell looked at: it must be cheap and must not allocate there.
+     */
+    interface ExtraSteps {
+        /** A search begins at node {@code start}; what was kept of the last one is void. */
+        void start(Nav nav, int start);
+        /** A step of kind {@code h} from node {@code from} into node {@code i} at (x,y,z) is about to be taken into the search, as
+         *  the best way there so far. False refuses it. True: it is taken (the place to note what the new way to i has broken). */
+        boolean allows(Nav nav, int from, int i, int x, int y, int z, byte h);
+        /** Node {@code i} at height y is a cell the bot has dug or cleared: whether what is over the head there is still in
+         *  the way of a step up (false: it counts as open). */
+        boolean headShut(Nav nav, int i, int y);
+        /** The steps from node {@code i} at (x,y,z), reached at cost c, into the column (nx,nz) beside it: from the ground on a
+         *  full floor, where no plain step goes there and mineThrough has been asked, or {@code afloat} from a swim cell (with
+         *  {@link #swimUp}), where the bank is no swim cell, not level and not to be jumped onto. Whether one was offered
+         *  (then no step off the edge or over it is). */
+        boolean side(Nav nav, int i, int x, int y, int z, int nx, int nz, int c, boolean afloat);
+    }
+    /** More steps for the next searches; null, the default: none. */
+    ExtraSteps extra;
+    // (for ExtraSteps: the search as it stands)
+    Grid grid() { return g; }
+    /** The node the way to node i comes from, -1 at the start. */
+    int cameFrom(int i) { return parent[i]; }
+    /** The kind of step that reaches node i (WALK ...). */
+    byte stepKind(int i) { return how[i]; }
+    /** Whether cell i holds one of the bot's own temporary blocks. */
+    boolean isScaffoldCell(int i) { return scafHas(i); }
+    /** The mine rule's answer for the cell, as this search remembers it: ticks to break it, or -1. */
+    int mineTicksAt(int x, int y, int z) { return mineAt(x, y, z); }
+    /** Offers a step of kind h from node {@code from} into (x,y,z), reached at cost c in all. */
+    void offer(int from, int x, int y, int z, int c, byte h) { relax(from, x, y, z, c, h); }
     /** Multiplier on the search effort allowed per route (routes that must break through things need more). */
     public int effort = 1;
     public static final int C_MINE = 400;
@@ -322,6 +357,7 @@ public final class Nav {
         if (cellCost != null && cellCost[i] != 0) { c += cellCost[i]; cellCostMet = true; }
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;
+        if (extra != null && mine != null && !extra.allows(this, from, i, x, y, z, h)) return;
         stamp[i] = epoch; cost[i] = c; parent[i] = from; how[i] = h;
         push((once ? 0 : c) + heuristic(x, y, z), i);
     }
@@ -1530,6 +1566,7 @@ public final class Nav {
         if (kept != null && !resume) kept.nClosed = 0;
         if (!resume) {
             stamp[start] = epoch; cost[start] = 0; parent[start] = -1; how[start] = WALK;
+            if (extra != null && mine != null) extra.start(this, start);
             push(heuristic(sx, sy, sz), start);
         }
         boolean found = false;
@@ -1616,7 +1653,7 @@ public final class Nav {
         if (climbFromGround && h >= 0 && h <= 8 && hangs(x, y + 1, z)) relax(i, x, y + 1, z, c + C_CLIMB, LADDER);
         if (h < 0) { fallMoves(i, x, y, z, c); return; }
         boolean headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)] || (dug && StateInfo.walkThrough[gAt(true, i, x, y, z, 3)] && false);
-        if (dug) headUp = true;
+        if (dug && !(extra != null && extra.headShut(this, i, y))) headUp = true;
         // (SNOW: only what is dug is open; powder snow above the head stays)
         if (how[i] == SNOW) headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)];
         // (FLOOD_SEAL) no jump up a block while the feet are in water deeper than a thin film (26.2: the jump in
@@ -1702,7 +1739,7 @@ public final class Nav {
                 relax(i, nx, y, nz, c + C_WALK + n * C_CLEAR, CLEAR);
             } else if (snowOn && h == 0 && snowMoves(i, x, y, z, nx, nz, c, floorTower, scaffoldOk)) {
                 // (relaxed inside)
-            } else if (mine != null && mineThrough(i, nx, y, nz, c)) {
+            } else if (mine != null && (mineThrough(i, nx, y, nz, c) | (extra != null && h == 0 && extra.side(this, i, x, y, z, nx, nz, c, false)))) {
                 // (relaxed inside)
             } else if (StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 0)] && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] && headClear(nx, y, nz, h)) {
                 edgeMoves(i, x, y, z, c, h, dug, onTower, floorTower, leave, sideIn, ni, nx, nz, wingOn, stiltOn, scaffoldOk);
@@ -1860,9 +1897,10 @@ public final class Nav {
             if (!g.in(nx, y, nz)) continue;
             if (g.swimCell(nx, y, nz)) { relax(i, nx, y, nz, c + C_SWIM, SWIM); continue; }
             if (s16(nx, y, nz) >= 0 && s16(nx, y, nz) <= 9) { relax(i, nx, y, nz, c + C_SWIM, SWIM); continue; }
-            // (no exit onto a bank one block up: in 26.2 the jump-out-of-water boost ends 0.1-0.27 short of its top -
-            // live check ans-1; only with MCB_SWIMUP, the old behaviour)
-            if (SWIM_UP && g.passable(x, y + 2, z) && s16(nx, y + 1, nz) == 0) relax(i, nx, y + 1, nz, c + C_SWIM + C_JUMP, SWIM);
+            // (out onto a bank one block up only with MCB_SWIMUP or swimUp: a live check saw the jump end 0.1-0.27 short of its top, but
+            // 26.2's own player movement makes it from 2-4 deep water with a surface level of 0-3; thin flowing water, 6-7, does not)
+            if ((SWIM_UP || swimUp) && g.passable(x, y + 2, z) && s16(nx, y + 1, nz) == 0) relax(i, nx, y + 1, nz, c + C_SWIM + C_JUMP, SWIM);
+            else if (swimUp && extra != null && mine != null) extra.side(this, i, x, y, z, nx, nz, c, true);
         }
     }
 
