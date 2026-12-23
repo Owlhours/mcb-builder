@@ -6,7 +6,10 @@
 #   fabric_cp                  -> $FABRIC_CP: Fabric Loader and Sponge Mixin
 #   client_cp                  -> $CLIENT_CP: the vanilla client jar and its libraries, plus Fabric API modules
 #   fastutil_cp                -> $FASTUTIL_CP: fastutil, the planner's only library (core/ without the game)
+#   optional_cp                -> $OPTIONAL_CP: what parts of the client mod compile against and no jar holds (empty when
+#                                 no part has such pins: adapter/versions/<version>+<part>.env)
 #   junit_cp                   -> $JUNIT_CP: the JUnit console launcher (tests only)
+#   asm_cp                     -> $ASM_CP: ASM, which Fabric Loader needs to run (tools/test-client-knot.sh only)
 #
 #   version_src side...        -> prints the version's source overlays for these sides (see below)
 #
@@ -23,6 +26,11 @@ VERSION_ENV="$ROOT/adapter/versions/$MC.env"
 [ -f "$VERSION_ENV" ] || { echo "no pins for Minecraft $MC ($VERSION_ENV)" >&2; exit 1; }
 # shellcheck disable=SC1090
 . "$VERSION_ENV"
+OPTIONAL=()   # "url sha1" each, added by the parts' own pins
+for f in "$ROOT/adapter/versions/$MC+"*.env; do
+    # shellcheck disable=SC1090
+    if [ -f "$f" ]; then . "$f"; fi
+done
 
 fetch() {  # url file sha1
     if [ ! -f "$2" ] || ! echo "$3  $2" | sha1sum -c --status; then
@@ -86,8 +94,15 @@ for lib in json.load(open(sys.argv[1]))["libraries"]:
         print(os.path.join(sys.argv[2], a["path"]))
 EOF
 )
-    for m in fabric-command-api-v2 fabric-key-mapping-api-v1 fabric-api-base; do
+    for m in fabric-command-api-v2 fabric-key-mapping-api-v1 fabric-api-base fabric-lifecycle-events-v1; do
         CLIENT_CP="$CLIENT_CP:$(ls "$F"/META-INF/jars/$m-*.jar | head -1)"
+    done
+}
+
+optional_cp() {
+    local e f; OPTIONAL_CP=
+    for e in "${OPTIONAL[@]}"; do
+        f="$DEPS/$(basename "${e% *}")"; fetch "${e% *}" "$f" "${e#* }"; OPTIONAL_CP="$OPTIONAL_CP${OPTIONAL_CP:+:}$f"
     done
 }
 
@@ -100,6 +115,20 @@ junit_cp() {
     fetch "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/$JUNIT/junit-platform-console-standalone-$JUNIT.jar" \
           "$DEPS/junit-platform-console-standalone-$JUNIT.jar" "$JUNIT_SHA1"
     JUNIT_CP="$DEPS/junit-platform-console-standalone-$JUNIT.jar"
+}
+
+asm_cp() {   # the pins are the loader's own (fabric-installer.json in its jar): the same for every Minecraft version here
+    local m sha; ASM_CP=
+    while read -r m sha; do
+        fetch "https://maven.fabricmc.net/org/ow2/asm/$m/9.10.1/$m-9.10.1.jar" "$DEPS/$m-9.10.1.jar" "$sha"
+        ASM_CP="$ASM_CP${ASM_CP:+:}$DEPS/$m-9.10.1.jar"
+    done <<'EOF'
+asm ada2141c0cc52ee8f5c48cd5fa4ce0e794f22236
+asm-analysis 8d49f14d51f632cb1d87c88d1ceaf50db0d8af1b
+asm-commons 4229e4c55fd8e01c23f9fe9884075cc628aacc50
+asm-tree e244332a17564c1d1572449399a842de35881be2
+asm-util 7bb9d450e8d4cbf9f9e04096c44bbfe7fba80b15
+EOF
 }
 
 # The source overlays of Minecraft $MC that exist: adapter/versions/$MC/src, then adapter/versions/$MC/<side>/src for

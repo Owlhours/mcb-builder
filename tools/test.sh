@@ -17,6 +17,8 @@ SUITES=(
     "core|core/src core/examples|core/test/mcb/build core/test/mcb/bot core/test/mcb/game"
     "b2p|core/src/mcb/b2p|core/test/mcb/b2p"
 )
+# (what is built on the core brings its suites in tools/*.suites: one line each, as above)
+for f in tools/*.suites; do [ ! -f "$f" ] || mapfile -t -O "${#SUITES[@]}" SUITES < "$f"; done
 . tools/deps.sh
 junit_cp
 fastutil_cp

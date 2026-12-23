@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Runs the client mod's own tests (adapter/client/test-knot): on the real client classes, loaded the way the game loads them
+# (Fabric Loader's class loader, all mixins applied: this mod's, Fabric API's and those of the mods it is built against), with no window and no world.
+#
+#   tools/test-client-knot.sh                     build the client, run all tests
+#   tools/test-client-knot.sh HooksTest      only these classes (names without the package, all under mcbc.*)
+#
+# A run is ended after TEST_LIMIT seconds (default 900) and when it runs out of memory (the server's workers die then, and it would wait for ever).
+#
+# Needs: what client/build.sh needs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. tools/deps.sh
+client_cp; fabric_cp; optional_cp; junit_cp; asm_cp
+W=build/test-client-knot; rm -rf "$W"; mkdir -p "$W/mod" "$W/test" "$W/game"
+# shellcheck disable=SC2046
+compile "$W/mod" "$CLIENT_CP:$FABRIC_CP${OPTIONAL_CP:+:$OPTIONAL_CP}" core/src adapter/src adapter/client/src $(version_src client)
+python3 tools/modjson.py adapter/client/resources 0-test "$MC" > "$W/mod/fabric.mod.json"
+cp adapter/client/resources/*.mixins.json "$W/mod/"; cp -r adapter/client/resources/assets "$W/mod/"
+(cd "$W/mod" && jar --create --file ../mod.jar .)
+compile "$W/test" "$W/mod:$CLIENT_CP:$FABRIC_CP${OPTIONAL_CP:+:$OPTIONAL_CP}:$JUNIT_CP:$ASM_CP" adapter/client/test-knot
+want=" $* "; classes=()
+while IFS= read -r c; do
+    if [ $# -eq 0 ] || [[ "$want" == *" ${c##*.} "* ]]; then classes+=("$c"); fi
+done < <(cd "$W/test" && find . -name '*Test.class' | sed 's|^\./||; s|\.class$||; s|/|.|g' | sort)
+# (the ones with the fake Baritone in a JVM of their own: it takes the place of a final field, which compiled code keeps for good)
+# (and the ones that start the mod: what it declares then may not have been read before)
+fake=(); start=(); rest=(); for c in "${classes[@]}"; do if [[ $c == *EntrypointTest ]]; then start+=("$c"); elif grep -q "FakeBaritone" "adapter/client/test-knot/${c//.//}.java"; then fake+=("$c"); else rest+=("$c"); fi; done
+[ ${#classes[@]} -gt 0 ] || { echo "no such test: $*" >&2; exit 2; }
+WITH=${BARITONE_URL:+$DEPS/$(basename "$BARITONE_URL")}   # (a mod some part is built against and its tests run with: pinned by that part)
+GAME_LWJGL=$(ls "$DEPS"/lwjgl-3*.jar 2>/dev/null | tr '\n' ':')   # (the game's own, with its natives, if somebody put it there: *EntrypointTest then starts Tactical View too)
+ROOTDIR=$PWD; cd "$W/game"   # (the game writes its logs where it is started)
+# (ownWalk, ownMine: of the gathering part, whose tests watch Baritone walk)
+run() { [ $# -gt 0 ] || return 0
+nice timeout "${TEST_LIMIT:-900}" java -Dmcbc.ownWalk=${OWN_WALK:-off} -Dmcbc.ownMine=${OWN_MINE:-off} -Xmx1500m -XX:+ExitOnOutOfMemoryError -Djava.awt.headless=true -Dfabric.development=true -Dfabric.log.level=warn \
+    -Dmixin.debug.export=true "-Dmixin.debug.export.filter=net.minecraft.client.**" \
+    -Dfabric.gameJarPath.client="$DEPS/client-$MC.jar" \
+    -Dfabric.addMods="$ROOTDIR/$W/mod.jar:$DEPS/fabric-api-$FABRIC_API.jar${WITH:+:$WITH}" \
+    -cp "$ROOTDIR/$W/test:$ASM_CP:$FABRIC_CP:$JUNIT_CP:$GAME_LWJGL$CLIENT_CP" KnotTests . "$@"
+}
+rc=0; run "${fake[@]}" || rc=1; run "${start[@]}" || rc=1; run "${rest[@]}" || rc=1; exit $rc
