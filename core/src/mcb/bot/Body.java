@@ -1205,8 +1205,11 @@ public class Body {
     /** (survival) MCB_FLOODSEAL: before a block that holds water back is broken, the water cells beside and above it get
      *  a loose block each (Builder.beforeBreak), so that opening it does not let the water run in; ice is broken with the
      *  silk-touch axe (it drops itself instead of turning to water); water in a cell the target wants filled is placed
-     *  into (water is replaceable). */
-    public static final boolean FLOOD_SEAL = Sw.env("MCB_FLOODSEAL") != null;
+     *  into (water is replaceable). `place` (the client's default): only that last part, {@link #WATER_PLACE}. */
+    private static final String FLOOD = Sw.env("MCB_FLOODSEAL");
+    public static final boolean WATER_PLACE = FLOOD != null, FLOOD_SEAL = WATER_PLACE && !"place".equals(FLOOD);
+    /** WATER_PLACE: a cell with w in it is placed into. (`place`: not kelp, which is water here but takes no click.) */
+    static boolean placeInto(int w) { return WATER_PLACE && StateInfo.water[w] && (FLOOD_SEAL || StateInfo.replaceable[w]); }
     protected void beforeBreak(int x, int y, int z, int before) { }
     /** (survival) MCB_ATTACKREL: a screen (a chest, the inventory for a tool swap) sets the client's attack delay to
      *  10000, and it is only cleared by a tick with the attack key up - a break started with the key held right after a

@@ -422,9 +422,10 @@ public final class Nav {
         return r;
     }
     private boolean searchQ(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
-        if (DRY && dryAsk && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && (g.outside == null || DRY_OUT) && g.cur.length < (1 << 30)
+        // (Grid.dryOnly: no memory is asked or kept: what they hold is for the usual footing)
+        if (DRY && dryAsk && !g.dryOnly && scaffoldOk == null && mine == null && goalAny == null && kept == null && !snowOn && (g.outside == null || DRY_OUT) && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return drySearch(sx, sy, sz, gx, gy, gz, maxExpand);
-        if ((RPL || (QM && q2memo)) && stopAt == null && goalAny == null && mine == null && kept == null && !snowOn && g.cur.length < (1 << 30)
+        if ((RPL || (QM && q2memo)) && !g.dryOnly && stopAt == null && goalAny == null && mine == null && kept == null && !snowOn && g.cur.length < (1 << 30)
             && g.in(sx, sy, sz) && g.in(gx, gy, gz)) return rplSearch(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
         return search1(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
     }

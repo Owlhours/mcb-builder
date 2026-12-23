@@ -274,7 +274,7 @@ abstract class Placing extends Moves {
             if (sneak) c.sneak(true);
             tick();
             int now = g.get(x, y, z);
-            if (now == 0 || (FLOOD_SEAL && StateInfo.water[now])) { failedClicks++; continue; }
+            if (now == 0 || placeInto(now)) { failedClicks++; continue; }
             placed++;
             if (freeClick) {
                 freeLookClicks++;

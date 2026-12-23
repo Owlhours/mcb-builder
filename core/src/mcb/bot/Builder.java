@@ -2674,7 +2674,20 @@ public final class Builder extends Supplies {
     }
 
     int doCellT(int i) {
-        int r = doCell0(i);
+        int r;
+        try { r = doCell0(i); }
+        finally { if (g.dryOnly) { g.dryOnly = false; unreachable.clear(); } }   // (not reached dry: other cells may still ask)
+        // (TOOLWORK) the dirt went in but the tool could not be used on it from where it was placed (out of reach): a stance
+        // for the use now, before the column goes on (a cell left as dirt here waited for good: no change around it)
+        if (r == PLACED && TOOLWORK && g.tgt[i] != 0) {
+            Spec sp = spec(g.tgt[i]);
+            int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+            if (sp.tool != 0 && !matches(g.get(x, y, z), g.tgt[i]) && workable(g.get(x, y, z), g.tgt[i], sp) && !workSoil(x, y, z, g.tgt[i], sp, true)) {
+                deferWhy = workToolItem(sp.tool) == ItemInfo.NONE ? "no " + (sp.tool == 4 ? "hoe" : "shovel") : "tool use failed";
+                r = DEFER;
+                deferred.add(i);   // (to the end of the queue at once: tried again there, from a stance, then skipped)
+            }
+        }
         if (r == PLACED) cellsPlaced++;
         if (Trace.sink != null) Trace.sink.cellResult(ticks, g.xOf(i), g.yOf(i), g.zOf(i), r, r == PLACED ? "" : r == SKIP ? lastSkipWhy : deferWhy);
         return r;
@@ -2799,7 +2812,7 @@ public final class Builder extends Supplies {
             else floodFillFails++;
         }
         int w = g.cur[i];
-        if (w != 0 && !(FLOOD_SEAL && StateInfo.water[w])) {
+        if (w != 0 && !placeInto(w)) {
             if (scaffold.contains(i)) { long kept = keptForExit; if (!removeScaffold(i)) { if (keptForExit > kept) { deferWhy = "own way out stands in the cell"; return DEFER; } skip(i, "scaffold in the way"); if (!depot) skipScaffold.add(i); return SKIP; } }
             else if (sp.multi && StateInfo.block[w] == StateInfo.block[t]) { deferWhy = "top-up failed"; return topUp(x, y, z, t, sp) ? PLACED : DEFER; }
             else if (sp.content != ItemInfo.NONE && w == sp.first) { fillPot(x, y, z, t, sp); if (matches(g.get(x, y, z), t)) return PLACED; skip(i, "pot could not be filled"); return SKIP; }
@@ -2926,6 +2939,8 @@ public final class Builder extends Supplies {
             if (StateInfo.block[g.get(x, y, z)] == StateInfo.block[t]) return PLACED;
             deferWhy = "till failed"; return DEFER;
         }
+        // (WATER_PLACE without the rest of MCB_FLOODSEAL: a client) a cell under water is placed from dry stands only
+        g.dryOnly = WATER_PLACE && !FLOOD_SEAL && StateInfo.water[g.cur[i]];
         int r = attempt(x, y, z, t, sp, true);
         if (gateCell && r == DEFER) {
             // (from beside a gate against a wall only a spot off the middle of a block will do)

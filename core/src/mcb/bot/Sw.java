@@ -134,11 +134,20 @@ public final class Sw {
      *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
     static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(
         "MCB_SUPPLYFIX", "MCB_SUPPLYWAITCAP", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER");
+    /** Survival-only switches of which a client world takes a part: their default there. MCB_FLOODSEAL=place:
+     *  a target cell that holds water is placed into, and nothing else of the switch (Body.WATER_PLACE). */
+    static final Map<String, String> CLIENT_DEFAULTS = Map.of("MCB_FLOODSEAL", "place",
+        // farmland and dirt paths made with a hoe or shovel, and dirt for grass the block above kills: only for a build that
+        // asks for it (the client mod's BuildSetup; /mcbc build does not)
+        "MCB_TOOLWORK", "1", "MCB_GRASSDIRT", "1",
+        // the client mod pauses a build that hurts the player: magma is gone round where it can be (the walk sneaks over it), and it
+        // stands for its work neither on magma nor on leaves that are about to decay
+        "MCB_HOTFLOOR", "1", "MCB_DECAYSTAND", "1");
     private static volatile boolean client;
-    /** (owner Q5) This process runs a client world (ClientRun, the client mod): the CLIENT_TOO switches take their
-     *  defaults from here on. Fails if one of them was already read (its reader would keep the off value). */
+    /** This process runs a client world (ClientRun, the client mod): the CLIENT_TOO and CLIENT_DEFAULTS
+     *  switches take their defaults from here on. Fails if one of them was already read (its reader would keep the off value). */
     public static void clientWorld() {
-        for (String n : CLIENT_TOO) if (readOutside.contains(n)) throw new IllegalStateException("client-world switch defaults read before the client world: " + n);
+        for (String n : readOutside) if (CLIENT_TOO.contains(n) || CLIENT_DEFAULTS.containsKey(n)) throw new IllegalStateException("client-world switch defaults read before the client world: " + n);
         client = true;
     }
     private static volatile boolean survival;
@@ -148,7 +157,7 @@ public final class Sw {
     /** (default3) This process runs a survival world: survival3's set (SURVIVAL_ONLY) takes its defaults from here on.
      *  Fails if one of them was already read (its reader would keep the non-survival value). */
     public static void survivalWorld() {
-        if (!readOutside.isEmpty()) throw new IllegalStateException("survival-only switch defaults read before the survival world: " + readOutside);
+        if (!SURVIVAL_ONLY.stream().noneMatch(readOutside::contains)) throw new IllegalStateException("survival-only switch defaults read before the survival world: " + readOutside);
         survival = true;
     }
     public static boolean survival() { return survival; }
@@ -163,9 +172,9 @@ public final class Sw {
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
         String set = System.getenv(name);
-        boolean world = survival || (client && CLIENT_TOO.contains(name));
-        if (set == null && !STOCK && !world && SURVIVAL_ONLY.contains(name)) readOutside.add(name);
-        return resolve(name, set, STOCK, world);
+        boolean world = survival || (client && (CLIENT_TOO.contains(name) || CLIENT_DEFAULTS.containsKey(name)));
+        if (set == null && !STOCK && !world && (SURVIVAL_ONLY.contains(name) || CLIENT_DEFAULTS.containsKey(name))) readOutside.add(name);
+        return client && !survival ? resolveClient(name, set, STOCK) : resolve(name, set, STOCK, survival);
     }
 
     /** {@link #env}'s rule, without the process environment: `set` = the variable's value (null = not set), `stock` =
@@ -176,6 +185,11 @@ public final class Sw {
         if (set != null) return "off".equals(set) ? null : set;
         if (!survival && SURVIVAL_ONLY.contains(name)) return null;
         return stock ? null : DEFAULTS.get(name);
+    }
+
+    /** As above, in a client world ({@link #CLIENT_TOO}, {@link #CLIENT_DEFAULTS}). */
+    static String resolveClient(String name, String set, boolean stock) {
+        return set == null && !stock && CLIENT_DEFAULTS.containsKey(name) ? CLIENT_DEFAULTS.get(name) : resolve(name, set, stock, CLIENT_TOO.contains(name));
     }
 
     /** (survival3) A numeric switch value; d when unset or empty. */

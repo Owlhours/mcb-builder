@@ -103,6 +103,28 @@ class SwTest {
             assertNull(Sw.resolve(off, null, false), off + " should be off by default");
     }
 
+    /** A client world takes only the placing into water of MCB_FLOODSEAL (value `place`), and no other
+     *  survival-only switch beyond the six of CLIENT_TOO: which more it should have is an open question. */
+    @Test void clientDefaults() {
+        assertEquals("place", Sw.resolveClient("MCB_FLOODSEAL", null, false));
+        assertNull(Sw.resolveClient("MCB_FLOODSEAL", "off", false));
+        assertNull(Sw.resolveClient("MCB_FLOODSEAL", null, true));
+        assertEquals("1", Sw.resolveClient("MCB_FLOODSEAL", "1", false));   // (set: the whole switch, as before)
+        assertEquals("1", Sw.resolve("MCB_FLOODSEAL", null, false, true));   // survival keeps all of it
+        for (String k : Sw.SURVIVAL_ONLY) {
+            if (Sw.CLIENT_DEFAULTS.containsKey(k)) continue;
+            assertEquals(Sw.CLIENT_TOO.contains(k) ? Sw.DEFAULTS.get(k) : null, Sw.resolveClient(k, null, false), k);
+        }
+        assertEquals(6, Sw.CLIENT_TOO.size());
+        // MCB_HOTFLOOR, MCB_DECAYSTAND: on in the client mod, with -Dmcbc.berryHurt.
+        assertEquals(java.util.Set.of("MCB_FLOODSEAL", "MCB_TOOLWORK", "MCB_GRASSDIRT", "MCB_HOTFLOOR", "MCB_DECAYSTAND"), Sw.CLIENT_DEFAULTS.keySet());
+        assertEquals("1", Sw.resolveClient("MCB_TOOLWORK", null, false));   // (the client uses both only for builds that ask for it)
+        assertNull(Sw.resolveClient("MCB_TOOLWORK", "off", false));
+        assertNull(Sw.resolve("MCB_TOOLWORK", null, false, true));   // survival has MCB_TILL
+        assertNull(Sw.resolveClient("MCB_TILL", null, false));
+        assertNotNull(Sw.resolveClient("MCB_ANYFACE", null, false));
+    }
+
     @Test void defaultsAreWellFormed() {
         for (var e : Sw.DEFAULTS.entrySet()) {
             assertTrue(e.getKey().matches("MCB_[A-Z0-9_]+"), e.getKey());

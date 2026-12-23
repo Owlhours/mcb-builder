@@ -84,7 +84,7 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 | `MCB_LAVAGUARD` | 1 | Lava is an obstacle with a one-cell margin: no stand with lava beside the feet, the head or the floor. |
 | `MCB_SNOWGUARD` | 1 | Powder snow is an obstacle (not walked into, not stood in). |
 | `MCB_SWIM` | 1 | Water is swum through at its surface. |
-| `MCB_FLOODSEAL` | 1 | Water-bearing neighbours are sealed with a loose block before a break opens them; ice is broken with silk touch; water in a target cell is placed into. |
+| `MCB_FLOODSEAL` | 1; `place` in the client env and the client mod | Water-bearing neighbours are sealed with a loose block before a break opens them; ice is broken with silk touch; water in a target cell is placed into. `place`: only that last part, and only from stands reached without wading (the client mod pauses when the player is in water). |
 | `MCB_SNOWDIG` | last | Powder snow in the way is dug out with the shovel (route steps); `last` = snow steps only in a second search after one without them found no way. |
 | `MCB_CELLCLEAR` | 1 | A target cell held by another block breakable by hand in reasonable time is cleared and then placed, instead of skipped. |
 | `MCB_CLEARSTOCK` | 1 | A trip to the containers before clearing the box, so the clearing has temporary blocks at hand to climb back out. |

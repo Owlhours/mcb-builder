@@ -236,6 +236,7 @@ public final class Grid {
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
         // (MCB_FLUIDS) no stand in poured water or lava: feet in a fluid float, and the bot cannot step out of it
         if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[get(x, y + 1, z)])) return -1;
+        if (dryOnly && (wet(a) || wet(get(x, y + 1, z)))) return -1;
         // (survival) SWIM: no wading along the bottom with the head under water
         if (swimOn && StateInfo.water[a] && StateInfo.water[get(x, y + 1, z)]) return -1;
         int h = footH(a, b);
@@ -274,6 +275,11 @@ public final class Grid {
 
     /** MCB_FLUIDS: the bot pours water and lava; it never stands in them. */
     static final boolean NO_WADE = mcb.build.Target.FLUIDS;
+    /** The same while a client goes about a target cell that holds water (Builder.doCell0): the mod pauses the
+     *  job as soon as the player is in water, so neither the stand for that cell nor the way there is in it. */
+    boolean dryOnly;
+    /** A fluid, or a waterlogged block: the feet on a slab in water are in the water too (the game's isInWater). */
+    private static boolean wet(int s) { return StateInfo.fluid[s] || StateInfo.dewater[s] != s; }
     // ------------------------------------------------------------------ MCBX_PFCELL
     /** MCBX_PFCELL: the route search reads cells of a column it knows to be inside the grid by index (idx = idx(x, y, z)
      *  of that column at level y; colIn: the column is inside), not through get()'s bounds tests and index arithmetic;
@@ -304,6 +310,7 @@ public final class Grid {
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
         if (swimOn && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) return -1;
         if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[getAt(colIn, idx, x, y, z, 1)])) return -1;   // (idea-fluids)
+        if (dryOnly && (wet(a) || wet(getAt(colIn, idx, x, y, z, 1)))) return -1;
         int h = footH(a, b);
         if (h < 0) return -1;
         int top = h + 29;
