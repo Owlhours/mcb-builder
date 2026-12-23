@@ -853,6 +853,7 @@ abstract class Placing extends Moves {
     private boolean closeSneak;
     private int closeSx, closeSy, closeSz;
     private boolean closePit;
+    public long crouchPlaced;
 
     /**
      * Is there a spot right beside the cell - not just the middle of a block, and sneaking or not - from which some
@@ -863,7 +864,124 @@ abstract class Placing extends Moves {
     /** The fine search is made afresh for the cell (its surroundings have a helper block now). */
     void forgetCloseFailed(int cell) { closeFailed.remove(cell); }
 
+    /** MCB_CROUCH (off): a spot whose head room only a sneaking body fits (Grid.stand16Crouch)
+     *  is taken by the close placement when no ordinary spot gives the click; the bot walks in sneaking from the open side and out again.
+     *  Only where the caller sets crouchHere for the build. */
+    static final boolean CROUCH = Sw.env("MCB_CROUCH") != null;
+    public boolean crouchHere;
+    private boolean closeCrouch;
+    private int[] closePath;
+
     private boolean planClose(int x, int y, int z, Spec sp) {
+        closeCrouch = false;
+        if (planClose0(x, y, z, sp)) return true;
+        return CROUCH && crouchHere && planCrouch(x, y, z, sp);
+    }
+
+    /** The crouch pass of planClose: spots standable only sneaking, with a way in from an ordinary stand. */
+    private boolean planCrouch(int x, int y, int z, Spec sp) {
+        int nCr = 0, nAim = 0, nEnt = 0;
+        for (int sy = y + 1; sy >= y - 3; sy--) for (int ox = -2; ox <= 2; ox++) for (int oz = -2; oz <= 2; oz++) {
+            if (ox == 0 && oz == 0) continue;
+            int sx = x + ox, sz = z + oz;
+            if (g.stand16(sx, sy, sz) >= 0) continue;   // (the ordinary pass had it)
+            int h = g.stand16Crouch(sx, sy, sz);
+            if (h < 0 || g.isTower(sx, sy - 1, sz) || badStand.contains(g.idx(sx, sy, sz))) continue;
+            nCr++;
+            for (double px : NEAR) for (double pz : NEAR) {
+                double ex = sx + 0.5 + px, ey = sy + h / 16.0 + 1.27, ez = sz + 0.5 + pz;
+                if (!closeAim(x, y, z, sp, ex, ey, ez, true, false)) continue;
+                nAim++;
+                if (verbose && crouchLogs < 30 && px == 0 && pz == 0) {
+                    StringBuilder sb = new StringBuilder("crouch spot " + rel(sx, sy, sz) + " h=" + h + " nbrs:");
+                    for (int d = 0; d < 4; d++) { int nx = sx + DXH[d], nz = sz + DZH[d]; sb.append(" [" + rel(nx, sy, nz) + " st=" + g.stand16(nx, sy, nz) + " cr=" + g.stand16Crouch(nx, sy, nz) + " " + StateInfo.name(g.get(nx, sy, nz)).replaceAll("\\[.*", "") + "/" + StateInfo.name(g.get(nx, sy + 1, nz)).replaceAll("\\[.*", "") + "/" + StateInfo.name(g.get(nx, sy - 1, nz)).replaceAll("\\[.*", "") + "]"); }
+                    log(sb.toString());
+                }
+                int[] path = crouchEntry(sx, sy, sz, h);
+                if (path == null) continue;
+                nEnt++;
+                closeSx = sx; closeSy = sy; closeSz = sz; closeX = ex; closeZ = ez; closeSneak = true; closePit = false;
+                closeCrouch = true; closePath = path;
+                return true;
+            }
+        }
+        if (verbose && crouchLogs++ < 30) log("crouch plan for " + rel(x, y, z) + ": crouch spots " + nCr + ", with a click " + nAim + ", with a way in " + nEnt + " ");
+        return false;
+    }
+    private int crouchLogs;
+
+    /** Cells (x,y,z triples) from an ordinary stand E (first) to the crouch spot (last): same level, same floor height,
+     *  through cells only a sneaking body fits; null if there is none within 14 cells. */
+    private int[] crouchEntry(int sx, int sy, int sz, int h) {
+        java.util.ArrayDeque<int[]> q = new java.util.ArrayDeque<>();
+        java.util.HashMap<Long, long[]> from = new java.util.HashMap<>();
+        long k0 = ((long) sx << 40) ^ ((long) sz & 0xFFFFFFFFL);
+        from.put(k0, new long[] {Long.MIN_VALUE, sx, sz});
+        q.add(new int[] {sx, sz, 0});
+        while (!q.isEmpty()) {
+            int[] cur = q.poll();
+            if (cur[2] >= 14) continue;
+            for (int d = 0; d < 4; d++) {
+                int nx = cur[0] + DXH[d], nz = cur[1] + DZH[d];
+                long k = ((long) nx << 40) ^ ((long) nz & 0xFFFFFFFFL);
+                if (from.containsKey(k)) continue;
+                if (g.stand16(nx, sy, nz) >= 0 && Math.abs(g.stand16(nx, sy, nz) - h) <= 8 && !g.isTower(nx, sy - 1, nz) && !badStand.contains(g.idx(nx, sy, nz))) {
+                    // an ordinary stand beside the crouch cell cur: the way in starts here
+                    java.util.ArrayList<int[]> cells = new java.util.ArrayList<>();
+                    cells.add(new int[] {nx, sy, nz});
+                    int cx0 = cur[0], cz0 = cur[1];
+                    while (true) {
+                        cells.add(new int[] {cx0, sy, cz0});
+                        long[] f = from.get(((long) cx0 << 40) ^ ((long) cz0 & 0xFFFFFFFFL));
+                        if (f[0] == Long.MIN_VALUE) break;
+                        cx0 = (int) (f[0] >> 32); cz0 = (int) f[0];
+                    }
+                    // cells run from E towards the start of the search: the spot is where the search began, so reverse the tail
+                    int n = cells.size();
+                    int[] out = new int[3 * n];
+                    out[0] = cells.get(0)[0]; out[1] = sy; out[2] = cells.get(0)[2];
+                    for (int i = 1; i < n; i++) { int[] c2 = cells.get(i); out[3 * i] = c2[0]; out[3 * i + 1] = sy; out[3 * i + 2] = c2[2]; }
+                    return out;
+                }
+                if (g.stand16Crouch(nx, sy, nz) >= 0 && Math.abs(g.stand16Crouch(nx, sy, nz) - h) <= 8) { from.put(k, new long[] {((long) cur[0] << 32) | (cur[1] & 0xFFFFFFFFL), nx, nz}); q.add(new int[] {nx, nz, cur[2] + 1}); }
+            }
+        }
+        return null;
+    }
+
+    /** At the crouch spot: the last tenths of a block to the planned eye place, sneaking, then the click. */
+    private boolean closeAimAt(int x, int y, int z, int t, Spec sp, int sx, int sy, int sz) {
+        if (!hold(sp.item)) return false;
+        for (int n = 0; n < 40; n++) {
+            double dx = closeX - c.x(), dz = closeZ - c.z(), dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 0.05) break;
+            c.look(yawTo(dx, dz), c.pitch());
+            c.keys(hspeed() < dist, false, false, false, false, true, false);
+            tick();
+        }
+        c.keys(false, false, false, false, false, true, false);
+        for (int n = 0; n < 6 && (hspeed() > 0.003 || !c.sneaking()); n++) tick();
+        tick();
+        var e = c.eye();
+        return cx() == sx && cy() == sy && cz() == sz && closeAim(x, y, z, sp, e.x, e.y, e.z, c.sneaking(), true);
+    }
+
+    /** Sneak-walk to the middle of cell (tx,ty,tz); true when the body is in it. */
+    private boolean sneakTo(int tx, int ty, int tz) {
+        double gx = tx + 0.5, gz = tz + 0.5;
+        for (int n = 0; n < 90; n++) {
+            double dx = gx - c.x(), dz = gz - c.z(), dist = Math.sqrt(dx * dx + dz * dz);
+            if (dist < 0.07) break;
+            c.look(yawTo(dx, dz), c.pitch());
+            c.keys(hspeed() < dist, false, false, false, false, true, false);
+            tick();
+        }
+        c.keys(false, false, false, false, false, true, false);
+        for (int n = 0; n < 6 && hspeed() > 0.003; n++) tick();
+        return cx() == tx && cy() == ty && cz() == tz;
+    }
+
+    private boolean planClose0(int x, int y, int z, Spec sp) {
         closePit = false;
         // (from two below the cell's level up to one above it, and from up to two blocks away: also the things that
         // take their direction from a level view - an observer or dropper whose back is built up)
@@ -943,6 +1061,7 @@ abstract class Placing extends Moves {
 
     /** See planClose: goes to the spot found there and places the block. */
     boolean placeClose(int x, int y, int z, int t, Spec sp) {
+        if (verbose && CROUCH && crouchHere && crouchLogs < 30) log("placeClose called for " + rel(x, y, z) + " multi=" + sp.multi + " chest=" + sp.chest);
         if (sp.multi || sp.chest || sp.content != ItemInfo.NONE) return false;
         int i = g.idx(x, y, z), sur = surroundings(i);
         if (closeFailed.containsKey(i) && closeFailed.get(i) == sur) return false;
@@ -950,6 +1069,30 @@ abstract class Placing extends Moves {
         if (!planClose(x, y, z, sp)) { closeFailed.put(i, sur); return false; }
         if (sealsIn(x, y, z, sp.first)) { sealRefused = true; return false; }
         int sx = closeSx, sy = closeSy, sz = closeSz;
+        if (closeCrouch) {
+            int[] path = closePath;
+            endLean();
+            if (!rope.isEmpty()) undoRope();
+            int ex = path[0], ey = path[1], ez = path[2];
+            if (!(cx() == ex && cy() == ey && cz() == ez && c.onGround()) && (!route(ex, ey, ez, 20000) || !travel())) return false;
+            if (!(cx() == ex && cy() == ey && cz() == ez) || !centre(ex, ey, ez)) return false;
+            settle();
+            c.keys(false, false, false, false, false, true, false);
+            for (int n = 0; n < 6; n++) tick();
+            boolean in = true;
+            for (int k = 1; k < path.length / 3 && in; k++) in = sneakTo(path[3 * k], path[3 * k + 1], path[3 * k + 2]);
+            boolean ok = in && closeAimAt(x, y, z, t, sp, sx, sy, sz);
+            // out again the way it came (the ordinary route search does not know a 1.5 gap)
+            for (int k = path.length / 3 - 2; k >= 0; k--) sneakTo(path[3 * k], path[3 * k + 1], path[3 * k + 2]);
+            c.releaseKeys();
+            tick();
+            if (!ok) { badStand.add(g.idx(sx, sy, sz)); return false; }
+            crouchPlaced++;
+            placed++;
+            int now = g.get(x, y, z);
+            if (!sameKind(now, t) && StateInfo.loose[now] != StateInfo.loose[sp.first]) { misplaced++; return false; }
+            return true;
+        }
         if (closePit) {
             // onto the spot, then the block underfoot goes
             endLean();

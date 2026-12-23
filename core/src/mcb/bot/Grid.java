@@ -253,6 +253,26 @@ public final class Grid {
         return h;
     }
 
+    /** (MCB_CROUCH) The sneaking body is 1.5 high (24 sixteenths, not 29): the height of the feet when a bot that SNEAKS
+     *  fits in a cell column that stand16 refuses only for head room, else -1. Not used by any route search. */
+    public int stand16Crouch(int x, int y, int z) {
+        int a = get(x, y, z), b = get(x, y - 1, z);
+        if (StateInfo.hazard[a] || StateInfo.hazard[b]) return -1;
+        if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
+        if (StateInfo.fluid[a] || StateInfo.fluid[get(x, y + 1, z)]) return -1;
+        int h = footH(a, b);
+        if (h < 0) return -1;
+        int top = h + 24;
+        int s1 = get(x, y + 1, z);
+        if (StateInfo.hazard[s1]) return -1;
+        if (!StateInfo.walkThrough[s1] && 16 + StateInfo.anyBottom[s1] < top) return -1;
+        if (top > 32) {
+            int s2 = get(x, y + 2, z);
+            if (!StateInfo.walkThrough[s2] && 32 + StateInfo.anyBottom[s2] < top) return -1;
+        }
+        return h;
+    }
+
     /** stand16's footing from the states of the feet cell (a) and the cell below (b): the height of the feet (>= 0),
      *  or -1 if there is nothing to stand on. */
     private int footH(int a, int b) {

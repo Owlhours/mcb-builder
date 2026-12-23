@@ -247,6 +247,10 @@ public final class Builder extends Supplies {
     public boolean leftClearHere;
     public long leftCleared, leftStill;
     String clearWhy;
+    /** MCB_CLEARTRAP (off): the clear's goTo accepts a stance whose way out needs digging. */
+    static final boolean CLEAR_TRAP = Sw.env("MCB_CLEARTRAP") != null;
+    /** Set by the caller for this build: without it MCB_CLEARTRAP does nothing. */
+    public boolean clearTrapHere;
     public java.util.List<int[]> clearBox(java.util.function.IntPredicate allowed) {
         if (clearAllowed == null) clearAllowed = allowed;
         java.util.List<int[]> left = new java.util.ArrayList<>();
@@ -639,7 +643,14 @@ public final class Builder extends Supplies {
             }
             Stance st = planStance(x, y, z, null, true);
             if (st == null) { clearWhy += ", no stance"; return false; }
-            if (!goTo(st)) { badStand.add(g.idx(st.x, st.y, st.z)); replans++; clearWhy += ", stance not reached"; }
+            // (MCB_CLEARTRAP) a stance at the foot of a pit the clear itself is digging has no way out that needs no
+            // digging: wayOut() refuses it as a trap and goTo() fails ("stance not reached"). The clear may dig its way
+            // out of a pit it made, so the stance is taken as a way out that breaks blocks (acceptTraps)
+            boolean trapsWas = acceptTraps;
+            if (CLEAR_TRAP && clearTrapHere) { acceptTraps = true; clearGo = true; }
+            boolean reached;
+            try { reached = goTo(st); } finally { acceptTraps = trapsWas; clearGo = false; }
+            if (!reached) { badStand.add(g.idx(st.x, st.y, st.z)); replans++; clearWhy += ", stance " + rel(st.x, st.y, st.z) + " not reached from " + rel(cx(), cy(), cz()) + " (" + goToWhy + ")"; }
         }
         return !clearWanted(i);
     }
@@ -1766,12 +1777,39 @@ public final class Builder extends Supplies {
     boolean eligible(int x, int z) {
         int y = colNext[col(x, z)];
         if (y == NONE) return false;
+        if (STAIRS_FIRST && stairsFirstHere) {
+            // the floor in front of a roofed stairs cell waits for the stairs (they are placed from the floor's own level, before it closes the gap)
+            for (int d = 0; d < 4; d++) {
+                int nx = x + DXH[d], nz = z + DZH[d];
+                if (nx < g.ox || nz < g.oz || nx >= g.ox + g.sx || nz >= g.oz + g.sz) continue;
+                int ny = colNext[col(nx, nz)];
+                if (ny == y + 1 && stairsFirst(nx, ny, nz) && !deferred.contains(g.idx(nx, ny, nz))) return false;
+            }
+        }
         for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
             if (dx == 0 && dz == 0) continue;
             int nx = x + dx, nz = z + dz;
             if (nx < g.ox || nz < g.oz || nx >= g.ox + g.sx || nz >= g.oz + g.sz) continue;
-            if (colNext[col(nx, nz)] < y) return false;
+            if (colNext[col(nx, nz)] < y) return stairsFirst(x, y, z);
         }
+        return true;
+    }
+
+    /** MCB_STAIRSFIRST (off): a stairs cell under a natural roof (the box is cut into a hill and the block above it is
+     *  not the build's) takes its turn before the floor in front of it: once that floor is in, the gap in front is 1.5 high and the stair, which
+     *  can be clicked only from there (it needs its facing), has no stance (a row of stairs under a dirt roof: 5 of 9 runs failed). */
+    static final boolean STAIRS_FIRST = Sw.env("MCB_STAIRSFIRST") != null;
+    /** Set by the caller for this build: without it MCB_STAIRSFIRST does nothing. */
+    public boolean stairsFirstHere;
+    public long stairsFirstUsed;
+    private boolean stairsFirst(int x, int y, int z) {
+        if (!STAIRS_FIRST || !stairsFirstHere) return false;
+        int t = g.tgt[g.idx(x, y, z)];
+        if (t == 0) return false;
+        String n = StateInfo.name(t);
+        if (n == null || !n.contains("_stairs")) return false;
+        int above = g.get(x, y + 1, z);
+        if (above == 0 || StateInfo.walkThrough[above] || (g.in(x, y + 1, z) && g.tgt[g.idx(x, y + 1, z)] != 0)) return false;
         return true;
     }
 

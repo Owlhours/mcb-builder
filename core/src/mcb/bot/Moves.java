@@ -888,7 +888,11 @@ abstract class Moves extends BuildState {
                 boolean oneWay = false;
                 for (int k = 1; k < nav.length && !oneWay; k++) oneWay = nav.move[k] == Nav.DROP || nav.move[k] == Nav.GAP || ((nav.move[k] == Nav.WALK || nav.move[k] == Nav.LADDER || nav.move[k] == Nav.SNOW) && nav.path[k * 3 + 1] < nav.path[k * 3 - 2]);
                 boolean out = !oneWay || wayOut(st.x, gy, st.z, acceptTraps);
-                if (!out) { trapsAvoided++; return false; }
+                // (MCB_CLEARTRAP) the clear digs its own pit and the supply place is behind walls it may not break: a stance at
+                // the foot of a shallow pit is taken while the bot carries the blocks to pillar out of it again (seen: 38 loose
+                // blocks, a 3-deep pit, wayOut found no way and the last cells of the box stayed)
+                if (!out && clearGo && haveScaffold) { int depth = Math.max(0, cy() - gy); if (depth <= CLEAR_PIT_MAX && count(scaffoldItem) >= depth + 6) { out = true; clearPits++; } }
+                if (!out) { trapsAvoided++; goToWhy = "trap (no way out; loose=" + count(scaffoldItem) + " haveScaffold=" + haveScaffold + " acceptTraps=" + acceptTraps + ")"; return false; }
             }
             if (!travel()) { goToWhy = "travel failed"; return false; }
             } finally { towersOff = false; nav.extraEffort = 0; noScaffoldNav = nsnWas; }
@@ -905,6 +909,11 @@ abstract class Moves extends BuildState {
         }
         return true;
     }
+
+    /** Set by Builder.clearCell around its goTo: see MCB_CLEARTRAP */
+    boolean clearGo;
+    static final int CLEAR_PIT_MAX = Integer.getInteger("mcb.clearPitMax", 5);
+    public long clearPits;
 
     boolean restockWorthwhile() {
         for (Site.Stock st : stock) if (st.count > 0 && ((st.item == scaffoldItem && nav.scaffoldMoves > 0 && count(scaffoldItem) < nav.scaffoldMoves + 4) || (st.item == towerItem && nav.towerMoves > count(towerItem)))) return true;
