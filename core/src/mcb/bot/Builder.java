@@ -586,6 +586,7 @@ public final class Builder extends Supplies {
         if (w == 0 || scaffold.contains(i)) return false;
         int t = g.tgt[i];
         if (t != 0 && (matches(w, t) || StateInfo.loose[w] == StateInfo.loose[t])) return false;
+        if (t != 0 && StateInfo.workTool != null && StateInfo.workBase(w, StateInfo.workTool[t])) return false;   // (TOOLWORK: the soil is there, only the tool's use is missing; Site.stillNeeded asks for no dirt)
         if (LEFT_PAIR && partOfCorrect(i, w)) { leftPairKept++; return false; }
         return true;
     }
@@ -1554,6 +1555,7 @@ public final class Builder extends Supplies {
                 if (placeFromHere(x, y, z, t, sp)) {
                     cellsPlaced++; egSwept++;
                     done[j] = true; deferred.remove(i); failedAs.remove(i); noFaceAs.remove(i);
+                    if (sp.tool != 0 && needs(i)) deferred.add(i);   // (TOOLWORK: the tool use still to come, from a stance)
                     egTry(i, PLACED, 0, 0, isLate(i));
                     again = true;
                 }
@@ -2801,6 +2803,19 @@ public final class Builder extends Supplies {
             if (scaffold.contains(i)) { long kept = keptForExit; if (!removeScaffold(i)) { if (keptForExit > kept) { deferWhy = "own way out stands in the cell"; return DEFER; } skip(i, "scaffold in the way"); if (!depot) skipScaffold.add(i); return SKIP; } }
             else if (sp.multi && StateInfo.block[w] == StateInfo.block[t]) { deferWhy = "top-up failed"; return topUp(x, y, z, t, sp) ? PLACED : DEFER; }
             else if (sp.content != ItemInfo.NONE && w == sp.first) { fillPot(x, y, z, t, sp); if (matches(g.get(x, y, z), t)) return PLACED; skip(i, "pot could not be filled"); return SKIP; }
+            else if (sp.tool != 0 && workable(w, t, sp)) {
+                // (TOOLWORK) dirt where farmland / a dirt path goes: the hoe / shovel on it
+                if (workSoil(x, y, z, t, sp, true)) return PLACED;
+                if (workToolItem(sp.tool) == ItemInfo.NONE && fetchWorkTool(sp.tool, y) && workSoil(x, y, z, t, sp, true)) return PLACED;
+                if (workToolItem(sp.tool) == ItemInfo.NONE) { deferWhy = "no " + (sp.tool == 4 ? "hoe" : "shovel"); return DEFER; }
+                // something on top (the game wants air there): the bot's own scaffolding / a temporary block goes away
+                // later, so the cell waits; only the target's own block above makes it final
+                if (g.in(x, y + 1, z)) {
+                    int above = g.get(x, y + 1, z), ta = g.tgt[g.idx(x, y + 1, z)];
+                    if (above != 0 && !StateInfo.air[above] && !(ta != 0 && matches(above, ta))) { deferWhy = "something on top of the soil"; return DEFER; }
+                }
+                skip(i, g.passable(x, y + 1, z) ? "could not be worked with the " + (sp.tool == 4 ? "hoe" : "shovel") : "covered: no tool use on it"); return SKIP;
+            }
             else if (StateInfo.loose[w] == StateInfo.loose[t]) {
                 // there, but not set the way it should be (a door that should stand open, a repeater's delay ...)
                 for (int attempt = 0; attempt < 4 && !matches(g.get(x, y, z), t); attempt++) {
@@ -3135,7 +3150,7 @@ public final class Builder extends Supplies {
             // (nor is the upper half of a door, the head of a bed ... that came with its other part, even where the
             // target leaves that cell empty: breaking it would take the whole thing)
             boolean wrong = !StateInfo.technical[w] && !StateInfo.secondary[w] && (t == 0 ? !isSupplyChest(x, y, z) : !sameKind(w, t) && !sameFamily(w, t) && w != spec(t).first);
-            if (wrong && GRASS_DIRT && grassOk(i)) wrong = false;
+            if (wrong && GRASS_DIRT && grassDirtHere && grassOk(i)) wrong = false;
             if (!wrong) continue;
             strays++;
             if (verbose && strays < 20) log("STRAY " + StateInfo.name(w) + " at " + rel(x, y, z) + " (target " + StateInfo.name(t) + ")");

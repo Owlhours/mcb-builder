@@ -51,6 +51,31 @@ public final class StateInfo {
     public static boolean[] water;
     /** (survival) Which tool breaks the state fastest: 0 none, 1 pickaxe, 2 axe, 3 shovel, 4 hoe, 5 shears. */
     public static byte[] tool;
+    /** (MCB_TOOLWORK) A state no item places, made by using a tool on a placed block: 0 none, 3 shovel (dirt path), 4 hoe
+     *  (farmland), the {@link #tool} numbering. Such a state's {@link #item} is then the block the tool is used on (dirt). */
+    public static byte[] workTool;
+    /** (MCB_TOOLWORK) The states {@link #toolWork} switches: {state, tool kind, item, item count, first state} without the tool and {.., .., ..} with it. */
+    private static final java.util.List<int[]> WORKED = new java.util.ArrayList<>();
+
+    /** For fillers: state i can be made with a tool of this kind on the block of state {@code from} (item {@code fromItem}). */
+    public static void canBeWorked(int i, int kind, int fromItem, int from) { WORKED.add(new int[] {i, kind, item[i], itemCount[i], firstState[i], fromItem, from}); }
+
+    /** Farmland and dirt paths are made with a hoe or shovel from now on, or (false) placed from their own items, as before. Between builds only:
+     *  the client switches it for each build, as that build asks. */
+    public static void toolWork(boolean on) {
+        for (int[] w : WORKED) {
+            int i = w[0];
+            workTool[i] = (byte) (on ? w[1] : 0);
+            item[i] = on ? w[5] : w[2];
+            itemCount[i] = (byte) (on ? 1 : w[3]);
+            firstState[i] = (char) (on ? w[6] : w[4]);
+        }
+    }
+    /** Sweet berry bushes that have grown hurt who moves in them. The client mod pauses a build that hurts the player, so there they are a hazard
+     *  elsewhere they stay what they were. */
+    public static void berriesHurt(boolean on) {
+        for (int i = 0; i < N; i++) if (name[i].contains("sweet_berry_bush") && !name[i].contains("age=0")) hazard[i] = on;
+    }
     /** Climbing: 1 = ladder; 2 = a trapdoor that opens by hand, open; 3 = the same, closed in the top half of its cell. */
     public static byte[] rung;
     /** For ladders and trapdoors: 1 + the 2D index of their facing. */
@@ -120,6 +145,19 @@ public final class StateInfo {
     /** Properties a player sets by right-clicking the placed block (judged leniently in one place, see loose). */
     public static final java.util.Set<String> ADJUSTABLE = java.util.Set.of("delay", "mode", "open", "inverted", "note");
 
+    /** (MCB_TOOLWORK) Can a tool of this kind (3 shovel, 4 hoe) turn the block of state w into its {@link #workTool} target
+     *  (HoeItem tillables to farmland, ShovelItem flattenables)? By block name; the oracle has the last word. */
+    public static boolean workBase(int w, int kind) {
+        if (w <= 0 || blockName == null) return false;
+        String b = blockName[w];
+        if (kind == 4) return b.equals("dirt") || b.equals("grass_block") || b.equals("dirt_path");
+        if (kind == 3) return b.equals("dirt") || b.equals("grass_block") || b.equals("podzol") || b.equals("coarse_dirt") || b.equals("mycelium") || b.equals("rooted_dirt");
+        return false;
+    }
+    /** (MCB_TOOLWORK) Tool uses one tool is reckoned to give in the bill of materials (an iron tool lasts 250; re-tilling
+     *  dried or trampled farmland takes more). */
+    public static final int WORK_PER_TOOL = 200;
+
     public static boolean ready() { return N > 0; }
 
     /** Makes sure the tables are filled (runs {@link #filler} the first time). */
@@ -132,10 +170,11 @@ public final class StateInfo {
 
     /** Allocates every table for n states (for fillers). */
     public static void allocate(int n) {
+        WORKED.clear();
         name = new String[n]; blockName = new String[n]; descriptionId = new String[n]; block = new int[n];
         air = new boolean[n]; fluid = new boolean[n]; gravity = new boolean[n]; replaceable = new boolean[n]; fullCube = new boolean[n];
         noCollision = new boolean[n]; scaffolding = new boolean[n]; walkThrough = new boolean[n]; sturdyTop = new boolean[n];
-        doorEdges = new byte[n]; handDoor = new boolean[n]; closedGate = new boolean[n]; hazard = new boolean[n]; hot = new boolean[n]; killsGrass = new boolean[n]; lava = new boolean[n]; water = new boolean[n]; tool = new byte[n];
+        doorEdges = new byte[n]; handDoor = new boolean[n]; closedGate = new boolean[n]; hazard = new boolean[n]; hot = new boolean[n]; killsGrass = new boolean[n]; lava = new boolean[n]; water = new boolean[n]; tool = new byte[n]; workTool = new byte[n];
         rung = new byte[n]; rungFacing = new byte[n]; leaves = new boolean[n]; climbable = new boolean[n]; interactive = new boolean[n];
         secondary = new boolean[n]; late = new boolean[n]; technical = new boolean[n];
         dewater = new char[n]; canon = new char[n]; loose = new char[n]; item = new int[n]; itemCount = new byte[n]; contentItem = new int[n];

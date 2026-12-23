@@ -293,6 +293,7 @@ abstract class Placing extends Moves {
             if (sp.multi && !matches(now, t)) topUp(x, y, z, t, sp);
             if (sp.content != ItemInfo.NONE) fillPot(x, y, z, t, sp);
             if (!matches(g.get(x, y, z), t) && StateInfo.loose[g.get(x, y, z)] == StateInfo.loose[t]) adjust(x, y, z, t);
+            if (sp.tool != 0) workSoil(x, y, z, t, sp, false);   // (TOOLWORK: the dirt just placed is tilled / flattened at once)
             return true;   // (a block is there; if it is not finished yet, doCell comes back to it)
         }
         return false;
@@ -474,6 +475,115 @@ abstract class Placing extends Moves {
         }
     }
 
+    // ------------------------------------------------------------------ TOOLWORK (MCB_TOOLWORK: in the client only for builds that ask for it)
+    /** TOOLWORK: farmland and dirt paths are not placed from an item (theirs are creative-only, impossible on a survival
+     *  server): the cell is built as dirt (StateInfo.workTool, Spec.tool) and a hoe / shovel is then used on the dirt
+     *  (any face but the bottom, air above: the game's rule, asked of the oracle) right after it goes in, before anything
+     *  is put on top; a cell found as dirt later (farmland that dried out or was trampled, a use that failed) is worked
+     *  from a stance (doCell0). The tool is the survival kit's or one the chests hand out with the bill of materials; it
+     *  wears down by the server's own rules. No tool: the cell stays dirt (counted, logged). */
+    static final boolean TOOLWORK = Sw.env("MCB_TOOLWORK") != null;
+    public long workUses, workDone, workNoTool, workNoStance, workFailed, workCropsAfter;
+
+    /** Could the block in (x,y,z) be turned into t by using a tool of kind sp.tool on it (by its block, before aiming)? */
+    boolean workable(int w, int t, Spec sp) {
+        return TOOLWORK && sp.tool != 0 && StateInfo.workBase(w, sp.tool);
+    }
+
+    /** For planStance: could a use of `tool` from the eye at (ex,ey,ez) turn the block in (x,y,z) into its target? */
+    boolean workVisible(int x, int y, int z, int tool, double ex, double ey, double ez) {
+        int now = g.get(x, y, z), t = g.tgt[g.idx(x, y, z)];
+        if (now == 0 || t == 0) return false;
+        Hit h = workHit(x, y, z, tool, t, ex, ey, ez);
+        return h != null;
+    }
+
+    /** A hit on a face of (x,y,z) other than the bottom, in reach from the eye (in view too without ANYFACE), on which a use
+     *  of `tool` gives t (the oracle); the top first. Null if none. */
+    Hit workHit(int x, int y, int z, int tool, int t, double ex, double ey, double ez) {
+        int now = g.get(x, y, z);
+        double top = y + (StateInfo.anyTop[now] == 0 ? 1.0 : StateInfo.anyTop[now] / 16.0);
+        // the top (9 points), then the four sides (their middles, upper half): never the bottom (the game refuses it)
+        for (int k = 0; k < 13; k++) {
+            double ax, ay, az; int face;
+            if (k < 9) { ax = x + 0.5 + (k % 3 - 1) * 0.35; az = z + 0.5 + (k / 3 - 1) * 0.35; ay = top - 0.001; face = Hit.UP; }
+            else { face = 2 + (k - 9); ax = x + 0.5 + Hit.DX[face] * 0.499; az = z + 0.5 + Hit.DZ[face] * 0.499; ay = y + 0.7 * (top - y); }
+            if (k >= 9 && g.get(x + Hit.DX[face], y, z + Hit.DZ[face]) != 0 && !StateInfo.replaceable[g.get(x + Hit.DX[face], y, z + Hit.DZ[face])]) continue;
+            double dx = ax - ex, dy = ay - ey, dz = az - ez;
+            if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reach - 0.1) continue;
+            if (k < 9 && ey < top && !ANYFACE) continue;
+            if (!ANYFACE && (!ray.cast(g, ex, ey, ez, ax + dx * 0.01, ay + dy * 0.01, az + dz * 0.01, reach) || ray.hx != x || ray.hy != y || ray.hz != z || ray.face != face)) continue;
+            Hit hit = new Hit(ax, ay, az, face, x, y, z, false);
+            int pred = oracle.predictUse(tool, hit);
+            if (pred < 0) pred = sameKindWork(now, t) ? t : 0;   // (an oracle that cannot tell: by the block names)
+            if (pred != 0 && StateInfo.block[pred] == StateInfo.block[t]) return hit;
+        }
+        return null;
+    }
+    private boolean sameKindWork(int now, int t) { return workable(now, t, spec(t)); }
+
+    /** One use of the tool on (x,y,z) from where the bot stands; true if the block turned into t's block. */
+    boolean workClick(int x, int y, int z, int t, int tool) {
+        if (!c.onGround() || hspeed() > 0.003) settle();
+        var e = c.eye();
+        Hit hit = workHit(x, y, z, tool, t, e.x, e.y, e.z);
+        if (hit == null) { if (verbose && failLogs++ < 300) log("toolwork " + rel(x, y, z) + ": no hit from " + String.format("%.2f,%.2f,%.2f", e.x - g.ox, e.y - g.oy, e.z - g.oz)); return false; }
+        double dx = hit.px - e.x, dy = hit.py - e.y, dz = hit.pz - e.z, hd = Math.sqrt(dx * dx + dz * dz);
+        float yaw = hd < 1e-6 ? c.yaw() : yawTo(dx, dz), pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+        if (!ANYFACE) { Hit seen = oracle.pick(c, yaw, pitch); if (seen == null || seen.x != x || seen.y != y || seen.z != z || seen.face == Hit.DOWN) return false; }
+        if (!hold(tool)) {   /* (the slot change shows in heldItem only next tick; the click goes with it) */ if (verbose && failLogs++ < 300) log("toolwork " + rel(x, y, z) + ": hold " + ItemInfo.name(tool) + " failed, held " + ItemInfo.name(heldItem())); return false; }
+        c.look(yaw, pitch);
+        if (ANYFACE) { c.forceHit(hit); anyfaceUses++; }
+        int before = g.get(x, y, z);
+        c.clickUse();
+        workUses++;
+        tick();
+        // (a client sees the change when the server's answer comes: without the wait every cell was clicked again, or put off)
+        for (int w = 0; w < 12 && g.get(x, y, z) == before; w++) tick();
+        int now = g.get(x, y, z);
+        if (verbose && failLogs++ < 300 && now == before) log("toolwork " + rel(x, y, z) + ": use did nothing: hit " + hit + " held " + ItemInfo.name(heldItem()) + " above " + StateInfo.name(g.get(x, y + 1, z)) + " pred " + oracle.predictUse(tool, hit));
+        return now != before && StateInfo.block[now] == StateInfo.block[t];
+    }
+
+    /** TOOLWORK: turns the dirt in (x,y,z) into t (farmland / dirt path) with the tool, from here or from a stance found
+     *  for it. True when done. */
+    boolean workSoil(int x, int y, int z, int t, Spec sp, boolean mayMove) {
+        if (!TOOLWORK || sp.tool == 0) return false;
+        int now = g.get(x, y, z);
+        if (matches(now, t)) return true;
+        if (!workable(now, t, sp)) return false;
+        if (!g.passable(x, y + 1, z) || (g.get(x, y + 1, z) != 0 && !StateInfo.air[g.get(x, y + 1, z)])) return false;   // (the game wants air above)
+        int tool = workToolItem(sp.tool);
+        if (tool == ItemInfo.NONE) { workNoTool++; if (verbose && failLogs++ < 300) log("toolwork " + rel(x, y, z) + ": no " + (sp.tool == 4 ? "hoe" : "shovel")); return false; }
+        boolean wasSneak = c.sneaking();
+        try {
+            for (int attempt = 0; attempt < 3; attempt++) {
+                if (workClick(x, y, z, t, tool)) { workDone++; afterWork(x, y, z); return true; }
+                if (matches(g.get(x, y, z), t)) { workDone++; return true; }
+                if (!mayMove || leaning) break;
+                planWork = tool;
+                Stance st;
+                try { st = planStance(x, y, z, sp, true); } finally { planWork = ItemInfo.NONE; }
+                if (st == null) { workNoStance++; if (verbose && failLogs++ < 300) log("toolwork " + rel(x, y, z) + ": no stance"); break; }
+                if (!goTo(st)) { badStand.add(g.idx(st.x, st.y, st.z)); continue; }
+            }
+        } finally { if (wasSneak && !c.sneaking()) { c.keys(false, false, false, false, false, true, false); tick(); } }
+        workFailed++;
+        if (verbose && failLogs++ < 300) log("toolwork " + rel(x, y, z) + ": failed, now " + StateInfo.name(g.get(x, y, z)));
+        return false;
+    }
+
+    /** TOOLWORK: right after tilling, the crop or stem the target has on the farmland goes in from where the bot stands
+     *  (tilled farmland with no water near and nothing planted dries back to dirt at its next random tick). */
+    void afterWork(int x, int y, int z) {
+        if (!g.in(x, y + 1, z)) return;
+        int ta = g.tgt[g.idx(x, y + 1, z)];
+        if (ta == 0 || g.get(x, y + 1, z) != 0 || !StateInfo.decorative(ta)) return;
+        Spec sa = spec(ta);
+        if (!sa.placeable || count(sa.item) == 0) return;
+        if (placeFromHere(x, y + 1, z, ta, sa)) workCropsAfter++;
+    }
+
     /** Further clicks on a block already there until it has the wanted count (second slab half, more snow layers ...). */
     boolean topUp(int x, int y, int z, int t, Spec sp) {
         for (int n = 0; n < 8; n++) {
@@ -640,6 +750,7 @@ abstract class Placing extends Moves {
             settle();
             if (sp.multi) topUp(x, y, z, t, sp);
             if (!matches(g.get(x, y, z), t) && StateInfo.loose[g.get(x, y, z)] == StateInfo.loose[t]) adjust(x, y, z, t);
+            if (sp.tool != 0) workSoil(x, y, z, t, sp, false);   // (TOOLWORK: the dirt just placed is tilled / flattened at once)
         }
         return ok && g.get(x, y, z) != 0;
     }
@@ -729,6 +840,7 @@ abstract class Placing extends Moves {
                     return false;
                 }
                 if (!matches(g.get(x, y, z), t) && StateInfo.loose[g.get(x, y, z)] == StateInfo.loose[t]) adjust(x, y, z, t);
+                if (sp.tool != 0) workSoil(x, y, z, t, sp, false);   // (TOOLWORK: the dirt just placed is tilled / flattened at once)
                 return true;
             }
         }
@@ -880,6 +992,7 @@ abstract class Placing extends Moves {
             return false;
         }
         if (!matches(now, t) && StateInfo.loose[now] == StateInfo.loose[t]) adjust(x, y, z, t);
+        if (sp.tool != 0) workSoil(x, y, z, t, sp, false);   // (TOOLWORK: the dirt just placed is tilled / flattened at once)
         return true;
     }
 
@@ -919,7 +1032,8 @@ abstract class Placing extends Moves {
                         // SWEEP_BACK: in place but not finished (snow short of layers, a slab not doubled, something still to
                         // be set right - the further clicks were out of reach from here): the cell stays its column's next
                         if (SWEEP_BACK && (SWEEP_BACK_ALL || sp.multi) && needs(i)) { sweepBacks++; again = true; continue; }
-                        setNext(x, z, scanColumn(x, y + 1, z));
+                        // (TOOLWORK: dirt not yet tilled / flattened from here: the column stays at the cell for doCell)
+                        setNext(x, z, sp.tool != 0 && needs(i) ? scanColumn(x, y, z) : scanColumn(x, y + 1, z));
                         again = true;
                     }
                 }

@@ -1,5 +1,7 @@
 package mcb.bot;
 
+import mcb.build.ItemInfo;
+
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.ArrayList;
@@ -94,7 +96,7 @@ abstract class Stances extends Placing {
                 dbgStand++;
                 double ex = nx + 0.5, ey = ny + h / 16.0 + 1.62, ez = nz + 0.5;
                 if (!stanceDirOk(x, z, ex, ez)) continue;
-                boolean ok = breaking ? (planTopUp != 0 ? topUpVisible(x, y, z, planTopUp, sp, ex, ey, ez) : findBreak(x, y, z, ex, ey, ez, click)) : findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
+                boolean ok = breaking ? (planWork != ItemInfo.NONE ? workVisible(x, y, z, planWork, ex, ey, ez) : planTopUp != 0 ? topUpVisible(x, y, z, planTopUp, sp, ex, ey, ez) : findBreak(x, y, z, ex, ey, ez, click)) : findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
                 // against chests, doors and other things that react to a click one sneaks (eyes 0.35 lower)
                 if (!ok && !breaking && touchesInteractive && !g.isTower(nx, ny - 1, nz)) ok = findClick(x, y, z, sp.first, sp.table, ex, ey - 0.35, ez, true, 0x3f, click);
                 if (!ok) continue;
@@ -220,7 +222,7 @@ abstract class Stances extends Placing {
                     boolean ok;
                     int lean = -1;
                     double ex = qx + 0.5, ey = top + 1 + 1.62, ez = qz + 0.5;
-                    ok = !stanceDirOk(x, z, ex, ez) ? false : breaking ? (planTopUp != 0 ? topUpVisible(x, y, z, planTopUp, sp, ex, ey, ez) : findBreak(x, y, z, ex, ey, ez, click)) : findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
+                    ok = !stanceDirOk(x, z, ex, ez) ? false : breaking ? (planWork != ItemInfo.NONE ? workVisible(x, y, z, planWork, ex, ey, ez) : planTopUp != 0 ? topUpVisible(x, y, z, planTopUp, sp, ex, ey, ez) : findBreak(x, y, z, ex, ey, ez, click)) : findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
                     if (!ok && !tw && !breaking && touchesInteractive) ok = findClick(x, y, z, sp.first, sp.table, ex, ey - 0.35, ez, true, 0x3f, click);
                     if (!ok && !tw && !breaking && adjacent && top == y) {
                         int d = o[0] == 1 ? 0 : o[0] == -1 ? 1 : o[1] == 1 ? 2 : 3;   // direction from the cell to the pillar
@@ -262,7 +264,7 @@ abstract class Stances extends Placing {
             if (!g.passable(qx, top + 1, qz) || !g.passable(qx, top + 2, qz) || badStand.contains(g.idx(qx, top + 1, qz))) continue;
             g.cur[g.idx(qx, top, qz)] = (char) scaffoldState;
             double ex = qx + 0.5, ey = top + 1 + 1.62, ez = qz + 0.5;
-            boolean ok = !stanceDirOk(x, z, ex, ez) ? false : breaking ? (planTopUp != 0 ? topUpVisible(x, y, z, planTopUp, sp, ex, ey, ez) : findBreak(x, y, z, ex, ey, ez, click)) : findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
+            boolean ok = !stanceDirOk(x, z, ex, ez) ? false : breaking ? (planWork != ItemInfo.NONE ? workVisible(x, y, z, planWork, ex, ey, ez) : planTopUp != 0 ? topUpVisible(x, y, z, planTopUp, sp, ex, ey, ez) : findBreak(x, y, z, ex, ey, ez, click)) : findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
             g.cur[g.idx(qx, top, qz)] = 0;
             if (!ok) continue;
             nav.extraEffort = few ? 0 : 6000;

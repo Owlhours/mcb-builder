@@ -195,6 +195,7 @@ public final class Job {
             if (t != 0 && (Judge.rightCell(t, w) || StateInfo.loose[w] == StateInfo.loose[t])) { if (Judge.rightCell(t, w)) p.alreadyRight++; continue; }
             if (!s.getFluidState().isEmpty() && s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) { p.fluids.add(q.immutable()); continue; }
             if (isContainerBlock(q)) { p.containersInBox++; continue; }
+            if (t != 0 && StateInfo.workBase(w, StateInfo.workTool[t])) continue;   // (the tool is used on what is there)
             int bt = breakTicks(w);
             if (bt < 0 || bt > Config.maxClearTicks) p.tooHard.add(q.immutable());
             else p.toBreak.add(q.immutable());
@@ -610,6 +611,12 @@ public final class Job {
             for (var e : need.entrySet()) {
                 int h = have.getOrDefault(e.getKey(), 0);
                 if (h < e.getValue()) shortList.add((e.getValue() - h) + " " + itemName(e.getKey()));
+            }
+            int[] work = site.toolCells(mcb.mc.Convert.view(level));
+            for (int kind = 3; kind <= 4; kind++) {
+                String suffix = kind == 4 ? "_hoe" : "_shovel";
+                if (work[kind] > 0 && have.keySet().stream().noneMatch(i -> mcb.build.ItemInfo.name(i).endsWith(suffix)))
+                    shortList.add("1 " + suffix.substring(1) + " (for " + work[kind] + (kind == 4 ? " farmland)" : " dirt path)"));
             }
             int loose = have.getOrDefault(site.scaffoldItem, 0), tower = have.getOrDefault(mcb.build.ItemInfo.SCAFFOLDING, 0);
             if (loose < 32) shortList.add((32 - loose) + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");

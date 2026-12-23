@@ -39,6 +39,11 @@ public abstract class Oracle {
      *  while looking along (yaw, pitch); 0 if nothing would be placed. */
     public abstract int predict(int item, Hit hit, float yaw, float pitch, boolean sneak);
 
+    /** (MCB_TOOLWORK) The state the clicked block would turn into if the player used the item (a hoe, a shovel) on the
+     *  given hit now (HoeItem / ShovelItem useOn: face, the block above, the block); 0 if the use would change nothing,
+     *  -1 if this oracle cannot tell. */
+    public int predictUse(int item, Hit hit) { return -1; }
+
     /** Would the block at (x, y, z) still stand if the block at (gx, gy, gz), next to it, were taken away? */
     public abstract boolean survivesWithout(int x, int y, int z, int gx, int gy, int gz);
 

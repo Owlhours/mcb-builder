@@ -64,6 +64,9 @@ public final class ClientOracle extends mcb.game.Oracle {
         return hit.getType() == HitResult.Type.BLOCK ? mcb.mc.Convert.hit(hit) : null;
     }
 
+    /** (MCB_TOOLWORK) See {@link mcb.mc.ToolUse}. */
+    @Override public int predictUse(int itemId, mcb.game.Hit h) { return mcb.mc.ToolUse.predict(client.level(), mcb.mc.BlockFacts.item(itemId), mcb.mc.Convert.hit(h)); }
+
     @Override public int predict(int itemId, mcb.game.Hit h, float yaw, float pitch, boolean sneak) { return predict(mcb.mc.BlockFacts.item(itemId), mcb.mc.Convert.hit(h), yaw, pitch, sneak); }
 
     private int predict(Item item, BlockHitResult hit, float yaw, float pitch, boolean sneak) {

@@ -86,7 +86,11 @@ public final class Site {
         int nb = 0;
         for (int i = 0; i < StateInfo.N; i++) nb = Math.max(nb, StateInfo.block[i] + 1);
         boolean[] used = new boolean[nb];
-        for (char c : target.ids) used[StateInfo.block[c]] = true;
+        for (char c : target.ids) {
+            used[StateInfo.block[c]] = true;
+            // (MCB_TOOLWORK) farmland / dirt paths are built from dirt: dirt is not free to serve as the loose block
+            if (StateInfo.workTool != null && StateInfo.workTool[c] != 0) used[StateInfo.block[StateInfo.firstState[c]]] = true;
+        }
         return used;
     }
 
@@ -141,11 +145,37 @@ public final class Site {
             if (w > 0 && ItemInfo.WATER_BUCKET >= 0) need.merge(ItemInfo.WATER_BUCKET, (int) Math.min(w, FLUID_WATER_CAP), Integer::sum);
             if (l > 0 && ItemInfo.LAVA_BUCKET >= 0) need.merge(ItemInfo.LAVA_BUCKET, (int) Math.min(l, FLUID_LAVA_CAP), Integer::sum);
         }
+        addWorkTools(need, perState);
         return need;
     }
     /** (MCB_FLUIDS) how many water buckets the owner's supply holds at most (MCB_FLUIDS_WCAP), lava buckets (MCB_FLUIDS_LCAP). */
     public static final int FLUID_WATER_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_WCAP", "16"));
     public static final int FLUID_LAVA_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_LCAP", "256"));
+
+    /** (MCB_TOOLWORK) Iron hoes / shovels for the farmland / dirt-path cells: craftable survival tools, one per
+     *  {@link StateInfo#WORK_PER_TOOL} cells (the bot's own kit tools, where it has them, are used first). */
+    static void addWorkTools(Map<Integer, Integer> need, int[] perState) {
+        if (StateInfo.workTool == null) return;
+        int hoe = 0, shovel = 0;
+        for (int id = 1; id < StateInfo.N; id++) {
+            if (perState[id] == 0) continue;
+            if (StateInfo.workTool[id] == 4) hoe += perState[id]; else if (StateInfo.workTool[id] == 3) shovel += perState[id];
+        }
+        if (hoe > 0) { int it = ItemInfo.byName("iron_hoe"); if (it != ItemInfo.NONE) need.merge(it, 2 + hoe / StateInfo.WORK_PER_TOOL, Integer::sum); }
+        if (shovel > 0) { int it = ItemInfo.byName("iron_shovel"); if (it != ItemInfo.NONE) need.merge(it, 2 + shovel / StateInfo.WORK_PER_TOOL, Integer::sum); }
+    }
+
+    /** (MCB_TOOLWORK) How many cells still want a tool used on them, by {@link StateInfo#workTool}'s kind (3 shovel, 4 hoe). */
+    public int[] toolCells(BlockView world) {
+        int[] n = new int[5];
+        if (StateInfo.workTool == null) return n;
+        char[] now = snapshot(world);
+        for (int i = 0; i < target.ids.length; i++) { int t = target.ids[i]; if (t != 0 && StateInfo.workTool[t] != 0 && !Judge.rightCell(t, now[i])) n[StateInfo.workTool[t]]++; }
+        return n;
+    }
+
+    /** The block kinds (StateInfo.block) building this target takes from the player: its own, and what a tool then turns into them. */
+    public static boolean uses(Target t, int state) { return usedBlocks(t)[StateInfo.block[state]]; }
 
     /** Requirements for the cells that are not yet right in the world (what still has to be placed). */
     public Map<Integer, Integer> stillNeeded(BlockView world) {
@@ -157,6 +187,8 @@ public final class Site {
             if (Judge.rightCell(t, now[i])) continue;
             // there, only set otherwise (a door left open, a lever ...): the builder sets it right, no item needed
             if (now[i] != 0 && StateInfo.loose[now[i]] == StateInfo.loose[t]) continue;
+            // (MCB_TOOLWORK) dirt where farmland / a path goes: only the tool's use is missing (the tools: requirements)
+            if (StateInfo.workTool[t] != 0 && StateInfo.workBase(now[i], StateInfo.workTool[t])) continue;
             int it = StateInfo.item[t];
             if (it == ItemInfo.AIR) continue;
             need.merge(it, (int) StateInfo.itemCount[t], Integer::sum);

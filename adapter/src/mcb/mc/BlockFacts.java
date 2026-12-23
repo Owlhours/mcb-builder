@@ -223,6 +223,9 @@ public final class BlockFacts {
                 if (s.hasProperty(BlockStateProperties.SEGMENT_AMOUNT)) first = s.setValue(BlockStateProperties.SEGMENT_AMOUNT, 1);
             }
             StateInfo.firstState[i] = (char) Block.getId(first);
+            // (MCB_TOOLWORK) farmland and dirt paths: no item places them in survival (their items are creative-only); a
+            // player places dirt and uses a hoe / shovel on its top (HoeItem.TILLABLES, ShovelItem.FLATTENABLES)
+            if (b == Blocks.FARMLAND || b == Blocks.DIRT_PATH) StateInfo.canBeWorked(i, b == Blocks.FARMLAND ? 4 : 3, itemId(Items.DIRT), Block.getId(Blocks.DIRT.defaultBlockState()));
             // a potted plant: the plant that goes into the pot
             StateInfo.contentItem[i] = ItemInfo.NONE;
             if (b instanceof FlowerPotBlock pot && pot.getPotted() != Blocks.AIR) {
@@ -298,6 +301,9 @@ public final class BlockFacts {
                 StateInfo.scaffoldBottom[i] = s.getValue(net.minecraft.world.level.block.ScaffoldingBlock.BOTTOM);
             }
         }
+        // (MCB_TOOLWORK set in the environment: every build, as in the headless runs; the client's own default is for builds that ask for it and
+        // is read in Job: the client's defaults may not be asked for yet here)
+        if (mcb.bot.Sw.given("MCB_TOOLWORK") && !"off".equals(System.getenv("MCB_TOOLWORK"))) StateInfo.toolWork(true);
     }
 
     /** True if the block class (below BlockBehaviour) overrides either right-click hook. */

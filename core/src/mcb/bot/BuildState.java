@@ -484,6 +484,7 @@ abstract class BuildState extends Body {
         boolean multi;    // needs further clicks on itself after the first (double slab, several snow layers ...)
         int content = ItemInfo.NONE;   // potted plant: the plant to put into the pot after placing it (else NONE)
         boolean chest;    // halves of a double chest: which neighbour it joins is decided when the second half goes in
+        int tool;         // (MCB_TOOLWORK) farmland / dirt path: placed as `first` (dirt), then this tool (StateInfo.tool numbering) is used on it
     }
 
     final Spec[] specs = new Spec[StateInfo.N];
@@ -502,6 +503,7 @@ abstract class BuildState extends Body {
         }
         s.content = StateInfo.contentItem[state];
         if (s.content != ItemInfo.NONE) first = StateInfo.defaultState("flower_pot");
+        if (StateInfo.workTool != null && StateInfo.workTool[state] != 0) { s.tool = StateInfo.workTool[state]; first = StateInfo.firstState[state]; }
         s.first = first;
         s.chest = StateInfo.chest[state];
         char[] t = oracle.table(s.item);
@@ -539,12 +541,14 @@ abstract class BuildState extends Body {
 
     boolean needs(int i) {
         int t = g.tgt[i];
-        return t != 0 && !skipped.get(i) && !matches(g.cur[i], t) && !StateInfo.secondary[t] && (mine == null || mine.test(i)) && !(GRASS_DIRT && grassOk(i));
+        return t != 0 && !skipped.get(i) && !matches(g.cur[i], t) && !StateInfo.secondary[t] && (mine == null || mine.test(i)) && !(GRASS_DIRT && grassDirtHere && grassOk(i));
     }
 
     /** (survival3) MCB_GRASSDIRT: the judge's rule of 2026-12-06 ("accept dirt") in the bot's picture: a grass cell
      *  under a target block that kills grass is done with dirt in it (and that dirt is no stray). */
     static final boolean GRASS_DIRT = Sw.env("MCB_GRASSDIRT") != null;
+    /** Whether this build goes by it (the client: when the build asks for it). */
+    public boolean grassDirtHere = Sw.survival() || Sw.given("MCB_GRASSDIRT");
     boolean grassOk(int i) {
         int t = g.tgt[i], w = g.cur[i];
         if (t == 0 || w == 0 || StateInfo.killsGrass == null) return false;
@@ -643,6 +647,8 @@ abstract class BuildState extends Body {
 
     /** While planning where to stand for a further click on a block already there: the wanted final state (else 0). */
     int planTopUp;
+    /** (MCB_TOOLWORK) While planning where to stand to use a tool on a block already there: the tool's item id (else NONE). */
+    int planWork = ItemInfo.NONE;
 
     static final class Stance {
         int x, y, z;       // the cell to stand in

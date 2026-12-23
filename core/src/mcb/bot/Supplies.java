@@ -955,6 +955,41 @@ abstract class Supplies extends Scaffolds {
         } finally { activity = old; boxBusy = false; boxTicks += ticks - t0; }
     }
     /** at the chests, after a load: the load goes into an empty box, and the next load is fetched; n times */
+    /** (TOOLWORK) Does any cell still to do need the tool of this kind (StateInfo.tool numbering)? */
+    boolean workLeft(int kind) {
+        for (int i = 0; i < g.tgt.length; i++) { int t = g.tgt[i]; if (t != 0 && StateInfo.workTool[t] == kind && needs(i)) return true; }
+        return false;
+    }
+    static final int WORK_SPARE_AT = 120;
+    /** (TOOLWORK) How many cells still to do need the tool of this kind. */
+    int workCellsLeft(int kind) {
+        int n = 0;
+        for (int i = 0; i < g.tgt.length; i++) { int t = g.tgt[i]; if (t != 0 && StateInfo.workTool[t] == kind && needs(i)) n++; }
+        return n;
+    }
+    long lastToolTrip = Long.MIN_VALUE / 2;
+    public long toolTrips;
+    /** (TOOLWORK) The bot has no tool of this kind and a cell wants it: a trip to the chests for one (not more often than
+     *  every 400 ticks, not while cut off from the chests). True if it carries one afterwards. */
+    boolean fetchWorkTool(int kind, int y) {
+        if (!TOOLWORK || stranded || ticks - lastToolTrip < 400) return false;
+        int it = depotTool(kind);
+        if (it == ItemInfo.NONE) return false;
+        lastToolTrip = ticks; toolTrips++;
+        if (verbose) log("restock wanted: no " + (kind == 4 ? "hoe" : "shovel") + ", fetching " + ItemInfo.name(it));
+        mustFetch = it;
+        try { restock(y); } finally { mustFetch = ItemInfo.NONE; }
+        return workToolItem(kind) != ItemInfo.NONE;
+    }
+    /** (TOOLWORK) A tool of this kind the chests hold (the sturdiest first), or NONE. */
+    int depotTool(int kind) {
+        for (String m : new String[] {"netherite", "diamond", "iron", "stone", "copper", "golden", "wooden"}) {
+            int it = ItemInfo.byName(m + (kind == 4 ? "_hoe" : "_shovel"));
+            if (it != ItemInfo.NONE && inDepot(it) > 0) return it;
+        }
+        return ItemInfo.NONE;
+    }
+
     /** (logistics) blocks still to place, by item, over the whole build */
     java.util.Map<Integer, Integer> remainingDemand() {
         java.util.Map<Integer, Integer> d = new java.util.HashMap<>();
@@ -1198,6 +1233,16 @@ abstract class Supplies extends Scaffolds {
             if (now == 0) slotsUsed++;
             need.put(it, now + StateInfo.itemCount[t]);
         }
+        // (TOOLWORK) a hoe / shovel from the chests while cells to work with it remain and the bot carries none
+        if (TOOLWORK) for (int kind = 3; kind <= 4; kind++) {
+            if (!workLeft(kind)) continue;
+            int have = workToolItem(kind);
+            // (a spare while many cells remain: a worn-out tool otherwise leaves them waiting for the next trip)
+            int want = workCellsLeft(kind) > WORK_SPARE_AT ? 2 : 1;
+            if (have != ItemInfo.NONE) { if (!need.containsKey(have)) { need.put(have, Math.max(want, Math.min(2, count(have)))); reserved += want; } continue; }   // (kept: not put back to make room)
+            int it = depotTool(kind);
+            if (it != ItemInfo.NONE && !need.containsKey(it)) { need.put(it, want); reserved += want; }
+        }
         int capacity = 35 - reserved;
         // then what the bot will be doing next: the cells that may go in now, nearest first; then what follows them
         // in their columns; then the same for columns that have to wait for a neighbour - until the inventory is full
@@ -1245,6 +1290,15 @@ abstract class Supplies extends Scaffolds {
                             need.put(it, now + add);
                             int extra = StateInfo.contentItem[t];
                             if (extra != ItemInfo.NONE) { if (!need.containsKey(extra)) slotsUsed++; need.merge(extra, 1, Integer::sum); }
+                            // (TOOLWORK) the crop / stem that goes on this farmland comes along: planted right after the
+                            // tilling (afterWork), else the farmland dries back to dirt before the crop's own turn
+                            if (TOOLWORK && StateInfo.workTool[t] == 4 && y + 1 < g.oy + g.sy) {
+                                int ia = g.idx(x, y + 1, z), ta = g.tgt[ia];
+                                if (ta != 0 && needs(ia) && StateInfo.decorative(ta) && StateInfo.itemCount[ta] > 0) {
+                                    int ca = StateInfo.item[ta];
+                                    if (ca != ItemInfo.AIR) { if (!need.containsKey(ca)) slotsUsed++; need.merge(ca, 1, Integer::sum); }
+                                }
+                            }
                             if (--budget < 0) break outer;
                         }
                     }

@@ -64,6 +64,9 @@ public final class ServerOracle extends mcb.game.Oracle {
      * The state that would appear, and where ({@link #placedX} ...), if the player used the item now on the given hit
      * while looking along (yaw, pitch). 0 if nothing would be placed.
      */
+    /** (MCB_TOOLWORK) See {@link mcb.mc.ToolUse}. */
+    @Override public int predictUse(int itemId, mcb.game.Hit h) { return mcb.mc.ToolUse.predict(env.level, mcb.mc.BlockFacts.item(itemId), mcb.mc.Convert.hit(h)); }
+
     @Override public int predict(int itemId, mcb.game.Hit h, float yaw, float pitch, boolean sneak) { return predict(mcb.mc.BlockFacts.item(itemId), mcb.mc.Convert.hit(h), yaw, pitch, sneak); }
 
     private int predict(Item item, BlockHitResult hit, float yaw, float pitch, boolean sneak) {
