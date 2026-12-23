@@ -37,10 +37,15 @@ public final class Config {
      *  healthy and nothing hostile is near (otherwise it waits for /mcbc resume). Off: a bot that died probably died
      *  for a reason. */
     public static boolean autoResumeAfterDeath = false;
+    /** In a singleplayer world with commands allowed, fill the supply containers with what the build needs. */
+    public static boolean autoFill = true;
     /** Write a line per bot event to logs/mcb-client.log. */
     public static boolean verboseLog = true;
 
     static Path file;
+    /** The file's lines as last read. Those this class does not know (settings of what is in {@link Hooks}) go back into the
+     *  file whenever it is written. */
+    static final Properties others = new Properties();
 
     public static void load(Path configDir) {
         file = configDir.resolve("mcb-client.properties");
@@ -59,18 +64,24 @@ public final class Config {
         maxClearTicks = (int) d(p, "maxClearTicks", maxClearTicks);
         meteorOff = p.getProperty("meteorOff", meteorOff);
         maxFall16 = (int) d(p, "maxFall16", maxFall16);
+        autoFill = Boolean.parseBoolean(p.getProperty("autoFill", "" + autoFill));
         verboseLog = Boolean.parseBoolean(p.getProperty("verboseLog", "" + verboseLog));
         autoResumeAfterDeath = Boolean.parseBoolean(p.getProperty("autoResumeAfterDeath", "" + autoResumeAfterDeath));
+        others.clear();
+        others.putAll(p);
+        Hooks.configLoaded();
         save();
     }
 
-    private static double d(Properties p, String k, double def) {
+    static double d(Properties p, String k, double def) {
         try { return Double.parseDouble(p.getProperty(k, "" + def).trim()); } catch (NumberFormatException e) { return def; }
     }
 
     static void save() {
         Properties p = new Properties();
+        p.putAll(others);
         p.setProperty("hostileRadius", "" + hostileRadius);
+        p.setProperty("autoFill", "" + autoFill);
         p.setProperty("playerRadius", "" + playerRadius);
         p.setProperty("hazardRadius", "" + hazardRadius);
         p.setProperty("minHealth", "" + minHealth);

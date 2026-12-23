@@ -1,0 +1,83 @@
+package mcbc;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+
+/**
+ * Where code that comes with the builder, but is no part of it, plugs in: it adds itself here from a client entrypoint of
+ * its own. All lists are empty by default, and the builder then does nothing different. Each is asked in the order added.
+ */
+public final class Hooks {
+    private Hooks() { }
+
+    /** Every client tick, on the game thread, before the job's turn of the same tick ({@link Driver#preTick}). */
+    public static final List<Consumer<Minecraft>> TICK = new CopyOnWriteArrayList<>();
+
+    /** Every line of the event log ({@link McbcMod#event}), after it was written. Any thread, the bot's too. */
+    public static final List<Consumer<String>> EVENTS = new CopyOnWriteArrayList<>();
+
+    /** The settings file was read or read again ({@link Config#load}), before it is written back. */
+    public static final List<Runnable> CONFIG_LOADED = new CopyOnWriteArrayList<>();
+
+    /** What can hold the player besides a build: asked before the build is, by the pause key and by /mcbc pause, resume, stop. */
+    public static final List<Holder> HOLDERS = new CopyOnWriteArrayList<>();
+
+    /** Why something else that moves the player keeps a {@link Holder} from starting (told to the player), or null. A holder
+     *  asks it before it starts; a build does not. */
+    public static final List<Supplier<String>> OTHERS = new CopyOnWriteArrayList<>();
+
+    /** Something that holds the player as a build does. Game thread only. */
+    public interface Holder {
+        /** What it is doing, when no build may start now ("... is running" for the player), else null. */
+        String busy();
+
+        /** Pauses it; false if it was not running. */
+        boolean pause(Minecraft mc, String why);
+
+        /** Lets it go on; false if it was not paused. */
+        boolean resume(Minecraft mc);
+
+        /** Ends it; false if there was nothing to end. */
+        boolean stop(Minecraft mc, String why);
+    }
+
+    static void tick(Minecraft mc) { for (Consumer<Minecraft> h : TICK) h.accept(mc); }
+
+    static void event(String m) { for (Consumer<String> h : EVENTS) h.accept(m); }
+
+    static void configLoaded() { for (Runnable h : CONFIG_LOADED) h.run(); }
+
+    /** What keeps a build from starting ({@link Holder#busy}), or null. */
+    public static String busy() {
+        for (Holder h : HOLDERS) { String b = h.busy(); if (b != null) return b; }
+        return null;
+    }
+
+    /** Why a holder may not start now ({@link #OTHERS}), or null. */
+    public static String other() {
+        for (Supplier<String> o : OTHERS) { String w = o.get(); if (w != null) return w; }
+        return null;
+    }
+
+    /** True if one of them was running and is paused now. */
+    static boolean pause(Minecraft mc, String why) {
+        for (Holder h : HOLDERS) if (h.pause(mc, why)) return true;
+        return false;
+    }
+
+    /** True if one of them was paused and goes on now. */
+    static boolean resume(Minecraft mc) {
+        for (Holder h : HOLDERS) if (h.resume(mc)) return true;
+        return false;
+    }
+
+    /** Ends them all; true if there was one. */
+    static boolean stop(Minecraft mc, String why) {
+        boolean any = false;
+        for (Holder h : HOLDERS) any |= h.stop(mc, why);
+        return any;
+    }
+}

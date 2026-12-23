@@ -93,6 +93,8 @@ public final class Job {
     List<int[]> notCleared = new ArrayList<>();
     String timerAtStart;
     boolean resumeAsked;
+    /** What whoever started it asks of it. */
+    final BuildSetup setup;
 
     static final class Container {
         BlockPos pos, other;
@@ -102,8 +104,16 @@ public final class Job {
     }
 
     // ------------------------------------------------------------------ layout (game thread)
-    Job(Minecraft mc, String name, Schem schem, int ox, int oy, int oz, List<BlockPos> supplies) {
+    private static final boolean GRASS_DIRT = mcb.bot.Sw.env("MCB_GRASSDIRT") != null, TOOL_WORK = mcb.bot.Sw.env("MCB_TOOLWORK") != null,
+        RETURN_CELL = mcb.bot.Sw.env("MCB_RETURNCELL") != null;
+
+    Job(Minecraft mc, String name, Schem schem, int ox, int oy, int oz, List<BlockPos> supplies) { this(mc, name, schem, ox, oy, oz, supplies, BuildSetup.PLAYER); }
+
+    Job(Minecraft mc, String name, Schem schem, int ox, int oy, int oz, List<BlockPos> supplies, BuildSetup setup) {
         StateInfo.init();
+        this.setup = setup;
+        if (Driver.job == null || Driver.job.setup.toolWork() == setup.toolWork()) StateInfo.toolWork(setup.toolWork() && TOOL_WORK);   // (never under a running build of the other sort)
+        StateInfo.berriesHurt(!"off".equals(System.getProperty("mcbc.berryHurt")));
         this.mc = mc;
         this.name = name;
         this.schem = schem;
@@ -511,8 +521,8 @@ public final class Job {
         }
         if (!go) return;
         resumeAsked = false;
-        Job next = new Job(mc, name, schem, ox, oy, oz, supplies);
-        if (next.layoutProblem != null) { Driver.say("cannot start again: " + next.layoutProblem); return; }
+        Job next = new Job(mc, name, schem, ox, oy, oz, supplies, setup);
+        if (next.layoutProblem != null) { if (next.unreachable != null) Blocked.show(mc, next.unreachable.pos, next.unreachable.other); Driver.say("cannot start again: " + next.layoutProblem); return; }
         if (next.plan().unloadedChunks > 0) { Driver.say("cannot start again yet: parts of the site are not loaded; come closer, then /mcbc resume"); return; }
         next.deaths = deaths;
         if (!Double.isNaN(aliveX)) { next.diedAt = new int[] { (int) Math.floor(aliveX), (int) Math.floor(aliveY), (int) Math.floor(aliveZ) }; next.dropped = dropsNow; }
@@ -619,8 +629,8 @@ public final class Job {
                     shortList.add("1 " + suffix.substring(1) + " (for " + work[kind] + (kind == 4 ? " farmland)" : " dirt path)"));
             }
             int loose = have.getOrDefault(site.scaffoldItem, 0), tower = have.getOrDefault(mcb.build.ItemInfo.SCAFFOLDING, 0);
-            if (loose < 32) shortList.add((32 - loose) + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
-            if (tower < 16) shortList.add((16 - tower) + " scaffolding");
+            if (loose < setup.tempLeast()) shortList.add((setup.tempLeast() - loose) + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
+            if (tower < 16 && setup.scaffolding()) shortList.add((16 - tower) + " scaffolding");
             // short, and some of what was dropped still lies there (up on the build, out of walking reach): climb to it
             if (shortList.isEmpty() || attempt > 0 || reader == null || diedAt == null || !dropped.worthClimbing()) break;
             if (reader.lyingAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R) == 0) break;
@@ -647,18 +657,28 @@ public final class Job {
         addFoods(builder.foods);   // (MCB_EAT, on by default) what the bot may eat from its inventory
         builder.shortage = item -> askFor(item);
         builder.verbose = Boolean.getBoolean("mcbc.verbose");
+        builder.grassDirtHere = setup.grassDirt();
+        setup.builder().accept(builder);
 
         // what is in the box and not wanted there: out first
         phase = "clearing the box";
-        notCleared = builder.clearBox(i -> {
+        java.util.function.IntPredicate unwanted = i -> {
             int w = grid.cur[i];
             int bt = breakTicks(w);
             if (bt < 0 || bt > Config.maxClearTicks) return false;
             if (!grid.inBox(grid.xOf(i), grid.yOf(i), grid.zOf(i))) return false;
             if (mcb.mc.BlockFacts.state(w).getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return false;
             return !isContainerBlock(new BlockPos(grid.xOf(i), grid.yOf(i), grid.zOf(i)));
-        });
-        if (!notCleared.isEmpty()) Driver.say(notCleared.size() + " blocks in the box could not be cleared (first at " + notCleared.get(0)[0] + " " + notCleared.get(0)[1] + " " + notCleared.get(0)[2] + "); the build goes round them");
+        };
+        notCleared = builder.clearBox(unwanted);
+        // (BuildSetup.clearPasses) once more over what the pass before left, from other stands, while each takes some off
+        for (int pass = 2; !notCleared.isEmpty() && pass <= setup.clearPasses(); pass++) {
+            int first = notCleared.size();
+            notCleared = builder.clearBox(unwanted);
+            Driver.say("clearing pass " + pass + ": " + first + " left by the one before, " + notCleared.size() + " still left" + clearedKinds());
+            if (notCleared.size() >= first) break;   // no gain: stop
+        }
+        if (!notCleared.isEmpty()) Driver.say(notCleared.size() + " blocks in the box could not be cleared (first at " + notCleared.get(0)[0] + " " + notCleared.get(0)[1] + " " + notCleared.get(0)[2] + ")" + clearedKinds() + "; the build goes round them");
 
         phase = "building";
         builder.run();
@@ -666,6 +686,8 @@ public final class Job {
         // (judge parity 12-12) the layer above the box, as the survival harness gives it; none above the build height
         result = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(level)), new mcb.mc.GameSurvival(level),
             level.isOutsideBuildHeight(site.oy + target.sy) ? null : site.aboveLayer(mcb.mc.Convert.view(level)));
+        // (BuildSetup.strict) every cell right, not 3 % per section; the section count stays the judge's, for reference
+        if (setup.strict()) result.pass = result.passStrict;
         endText = name + ": " + builder.status + " - " + (result.pass ? "PASS" : "FAIL") + " (" + result.failedSections + " of " + result.sections + " sections fail; missing " + result.missing + ", wrong " + result.wrong + ", left behind " + result.leftover + "); "
             + builder.placed + " placed, " + client.realTicks + " ticks (" + String.format(java.util.Locale.ROOT, "%.1f", client.realTicks / Math.max(1.0, builder.placed)) + " a block), " + setbacks + " setbacks."
             + skippedText() + " /mcbc status for more.";

@@ -86,6 +86,7 @@ it starts again by itself once you are healthy and nothing hostile is near.
 | `maxClearTicks` | 200 | blocks slower than this to break by hand are left |
 | `maxFall16` | 56 | the longest planned drop in sixteenths of a block (3.5 blocks: no fall damage) |
 | `meteorOff` | (list) | Meteor modules switched off for the run and back on afterwards |
+| `autoFill` | true | in a singleplayer world with commands allowed, fill the supply containers with what the build needs when it starts or resumes |
 | `autoResumeAfterDeath` | false | after a death and respawn, start the build again by itself (otherwise: `/mcbc resume`) |
 
 ## What the server sees

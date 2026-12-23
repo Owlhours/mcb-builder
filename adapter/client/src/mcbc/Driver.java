@@ -30,6 +30,7 @@ public final class Driver {
         McbcMod.pollKey();
         Blocked.tick(mc);
         Dev.tick(mc);
+        Hooks.tick(mc);
         Job j = job;
         if (j == null) return;
         clicks = null;

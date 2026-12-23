@@ -66,11 +66,13 @@ public final class McbcMod implements ClientModInitializer {
     public static void event(String m) {
         if (eventLog != null && Config.verboseLog) eventLog.println(LocalDateTime.now() + " " + m);
         LOG.info("[mcbc] " + m);
+        Hooks.event(m);
     }
 
     /** The pause key, polled every tick (from the tick hook). */
     static void pollKey() {
         while (pauseKey != null && pauseKey.consumeClick()) {
+            if (Hooks.pause(Minecraft.getInstance(), "pause key") || Hooks.resume(Minecraft.getInstance())) continue;
             Job j = Driver.job;
             if (j == null) continue;
             if (j.state == Job.State.RUNNING) j.pause("pause key");
@@ -96,9 +98,9 @@ public final class McbcMod implements ClientModInitializer {
                     .then(literal("here").executes(c -> build(c, null, true)))
                     .then(argument("x", IntegerArgumentType.integer()).then(argument("y", IntegerArgumentType.integer()).then(argument("z", IntegerArgumentType.integer())
                         .executes(c -> build(c, new BlockPos(IntegerArgumentType.getInteger(c, "x"), IntegerArgumentType.getInteger(c, "y"), IntegerArgumentType.getInteger(c, "z")), true)))))))
-            .then(literal("pause").executes(c -> { Job j = Driver.job; if (j == null) return fail(c, "no build is running"); j.pause("/mcbc pause"); return 1; }))
-            .then(literal("resume").executes(c -> { Job j = Driver.job; if (j == null || j.state != Job.State.PAUSED) return fail(c, "nothing is paused"); j.resume(); say(c, "resuming when the chat closes"); return 1; }))
-            .then(literal("stop").executes(c -> { Job j = Driver.job; Driver.preview = null; if (j == null) return fail(c, "no build is running"); j.stop("/mcbc stop"); return 1; }))
+            .then(literal("pause").executes(c -> { if (Hooks.pause(c.getSource().getClient(), "/mcbc pause")) return 1; Job j = Driver.job; if (j == null) return fail(c, "no build is running"); j.pause("/mcbc pause"); return 1; }))
+            .then(literal("resume").executes(c -> { if (Hooks.resume(c.getSource().getClient())) return 1; Job j = Driver.job; if (j == null || j.state != Job.State.PAUSED) return fail(c, "nothing is paused"); String filled = AutoFill.fill(j); if (filled != null) say(c, filled); j.resume(); say(c, "resuming when the chat closes"); return 1; }))
+            .then(literal("stop").executes(c -> { if (Hooks.stop(c.getSource().getClient(), "/mcbc stop") && Driver.job == null) return 1; Job j = Driver.job; Driver.preview = null; if (j == null) return fail(c, "no build is running"); j.stop("/mcbc stop"); return 1; }))
             .then(literal("status").executes(McbcMod::status))
             .then(literal("judge").executes(McbcMod::judge))
             .then(literal("reload").executes(c -> { Config.load(FabricLoader.getInstance().getConfigDir()); say(c, "settings read from config/mcb-client.properties"); return 1; }))
@@ -114,7 +116,7 @@ public final class McbcMod implements ClientModInitializer {
                 .then(literal("clear").executes(c -> { Driver.supplies.clear(); say(c, "no supply containers"); return 1; }))));
     }
 
-    private static String quoteIfNeeded(String n) { return n.matches("[A-Za-z0-9_.+-]+") ? n : "\"" + n + "\""; }
+    static String quoteIfNeeded(String n) { return n.matches("[A-Za-z0-9_.+-]+") ? n : "\"" + n + "\""; }
     static void say(CommandContext<FabricClientCommandSource> c, String m) { c.getSource().sendFeedback(Component.literal("[MCB] " + m)); event(m); }
     static int fail(CommandContext<FabricClientCommandSource> c, String m) { c.getSource().sendError(Component.literal("[MCB] " + m)); return 0; }
 
@@ -132,7 +134,7 @@ public final class McbcMod implements ClientModInitializer {
         return out;
     }
 
-    private static Path find(String name) {
+    static Path find(String name) {
         Path dir = schematicDir();
         for (String ext : EXTENSIONS) {
             Path p = dir.resolve(name + ext).normalize();
@@ -184,6 +186,8 @@ public final class McbcMod implements ClientModInitializer {
     private static int start(CommandContext<FabricClientCommandSource> c, String name, Schem schem, BlockPos origin, boolean previewOnly) {
         Minecraft mc = c.getSource().getClient();
         if (Driver.job != null) return fail(c, "a build is running (" + Driver.job.name + "); /mcbc stop first");
+        String busy = Hooks.busy();
+        if (busy != null) return fail(c, busy + "; /mcbc stop first");
         // The origin given (or Litematica's) is the file's origin, as schematic tools use it. The readers cropped the
         // file to its blocks; the empty layers below them are put back (a floating build floats, and the site still
         // starts on the origin's layer), and the box moves sideways by what was cropped off in x and z (Schem.offX).
@@ -223,6 +227,7 @@ public final class McbcMod implements ClientModInitializer {
             say(c, "Materials: " + sb + "plus temporary blocks (32+ moss/dirt/netherrack/cobblestone) and 16+ scaffolding.");
             if (plan.unloadedChunks > 0) say(c, "Warning: " + plan.unloadedChunks + " chunks of the site are not loaded: come closer or raise the render distance.");
             say(c, "Safety: it stops on damage, a hostile mob within " + (int) Config.hostileRadius + ", a player within " + (int) Config.playerRadius + ", lava or fire within " + Config.hazardRadius + ", low food, a fall, any key you press (and K). Timer: " + Compat.timerState() + ".");
+            if (AutoFill.allowed(mc) && !job.containers.isEmpty()) say(c, "Singleplayer with commands: the supply containers are filled for you when it starts.");
             if (!previewOnly) say(c, "Run the same /mcbc build again within 60 s to start.");
             return 1;
         }
@@ -230,13 +235,15 @@ public final class McbcMod implements ClientModInitializer {
         lastKey = null;
         Driver.preview = null;
         Driver.job = job;
+        String filled = AutoFill.fill(job);
+        if (filled != null) say(c, filled);
         job.start();
         say(c, "starting " + name + " at " + origin.toShortString() + ". Press K or any movement key to pause; /mcbc status, /mcbc stop.");
         return 1;
     }
 
     /** Where the build goes when no spot is given: 3 blocks in front of the player, at the feet's height, centred on the view. */
-    private static BlockPos ahead(Minecraft mc, Schem schem) {
+    static BlockPos ahead(Minecraft mc, Schem schem) {
         var p = mc.player;
         int px = p.getBlockX(), py = p.getBlockY(), pz = p.getBlockZ();
         float yaw = ((p.getYRot() % 360) + 360) % 360;  // 0 south, 90 west, 180 north, 270 east
