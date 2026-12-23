@@ -21,6 +21,10 @@ public final class Judge {
         public long fluidBad;                  // (MCB_FLUIDJUDGE) source cells without their source, waterlogged blocks dry
         public double worstRatio;              // worst bad/target over sections
         public boolean pass;
+        /** Every judged cell right: no wrong, missing or left-behind cell anywhere (the accepted equivalences - grass/dirt,
+         *  leaf decay, exempt decoration, impossible cells - still apply). For a caller whose builds are small: the 3 % per
+         *  section lets a 64-cell hut pass with a cell missing. */
+        public boolean passStrict;
         public Boolean passFull;               // (idea-fluids) pass with the fluid cells counted; null: not judged
         public int failedSectionsByVolume;     // alternative reading: bad <= 3 % of the section's volume
         public boolean passByVolume;
@@ -361,6 +365,7 @@ public final class Judge {
             if ((double) bad / vol > LIMIT) r.failedSectionsByVolume++;
         }
         r.pass = r.failedSections == 0;
+        r.passStrict = r.wrong + r.missing + r.leftover == 0;
         r.passByVolume = r.failedSectionsByVolume == 0;
         r.passWide = r.failedSectionsWide == 0;
         return r;

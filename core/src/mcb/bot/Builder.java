@@ -827,6 +827,9 @@ public final class Builder extends Supplies {
     public int tempCount() { return scaffold.size(); }
     /** (round 2) Repair the own columns first, before the solo/split pass. */
     public boolean ownRepair;
+    /** A section fails with any bad cell, not above 3 %: the repair rounds take up every bad cell. Set by the caller
+     *  for a build whose verdict is {@link mcb.build.Judge.Result#passStrict}. */
+    public boolean strictSections;
     /** (round 2) Waits for the partners, takes a share of what is still bad; true when that share has work. */
     public java.util.function.BooleanSupplier tailSplit;
     /** (round 2) ticks spent in repair passes / in the solo one / waiting at the tail barrier; split passes had */
@@ -1233,7 +1236,7 @@ public final class Builder extends Supplies {
                 if (k != 0) { bad++; if (k != 3) mw++; }
             }
             total[0] += bad;
-            if (tgt == 0 ? bad > 0 : (double) bad / tgt > 0.03) out.add(new int[]{bad, mw, machine, x0, y0, z0, x1, y1, z1});
+            if (tgt == 0 || strictSections ? bad > 0 : (double) bad / tgt > 0.03) out.add(new int[]{bad, mw, machine, x0, y0, z0, x1, y1, z1});
         }
         return out;
     }

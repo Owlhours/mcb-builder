@@ -50,6 +50,20 @@ class JudgeTest {
         assertFalse(Judge.judge(t, w).pass);
     }
 
+    /** The 4 x 4 x 4 hut with one cell missing: the 3 % rule passes it (1/64 = 1.6 %), the strict
+     *  reading does not; a left-behind block fails it too. */
+    @Test void strictFailsOnOneBadCell() {
+        Target t = planks(4, 4, 4);
+        char[] w = t.ids.clone();
+        assertTrue(Judge.judge(t, w).passStrict);
+        w[0] = 0;
+        Judge.Result r = Judge.judge(t, w);
+        assertTrue(r.pass);
+        assertFalse(r.passStrict);
+        Target u = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, 0}));
+        assertFalse(Judge.judge(u, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.DIRT}).passStrict);
+    }
+
     @Test void sectionsAreSixteenCubed() {
         Target t = planks(17, 1, 1);   // two sections along x
         char[] w = t.ids.clone();
