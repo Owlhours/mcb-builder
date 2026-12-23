@@ -37,7 +37,16 @@ public final class Safety {
         if (hp <= Config.minHealth) return "health low (" + fmt(hp) + ")";
         if (p.getFoodData().getFoodLevel() <= Config.minFood) return "hungry (food " + p.getFoodData().getFoodLevel() + "): eat, then /mcbc resume";
         if (p.isInLava() || p.isOnFire()) return "in lava or on fire";
-        if (p.isInWater()) return "in water";
+        if (!p.isInWater()) { if (p.onGround() || ++j.dryTicks > 20) j.wetTicks = j.swamAt = 0; }   // (with jump held it bobs out of the water for a moment)
+        else if (!mcb.bot.Grid.SWIM) return "in water";
+        else {
+            // (MCB_SWIM: the builder swims) not while it swims a way it planned, and it gets 5 s to find one; a minute in the water is stuck
+            j.wetTicks++;
+            j.dryTicks = 0;
+            boolean swims = j.builder != null && "swim".equals(mcb.bot.ModView.activity(j.builder));
+            if (j.wetTicks > 20 * 60 || !swims && j.wetTicks - j.swamAt > 20 * 5) return "in water";
+            if (swims) j.swamAt = j.wetTicks;
+        }
         if (!p.onGround() && !p.onClimbable() && p.getDeltaMovement().y < 0) {
             // where will it land, and will that hurt? (fall damage is floor(fall - 3); a ladder, scaffolding, vines,
             // water or a bed catch the fall)

@@ -68,6 +68,8 @@ public final class Job {
     volatile State state = State.NEW;
     LocalClient client;
     Builder builder;
+    /** (MCB_SWIM) Ticks in water without a break, and the last of them on a planned swim ({@link Safety}). */
+    int wetTicks, swamAt, dryTicks;
     Site site;
     Grid grid;
     Thread thread;
@@ -275,6 +277,7 @@ public final class Job {
 
     private void doResume() {
         resumeAsked = false;
+        wetTicks = swamAt = 0;
         setbackTimes.clear();   // (the owner looked and said go on: the count starts again)
         lastHealth = mc.player.getHealth();
         appliedYaw = Float.NaN;
