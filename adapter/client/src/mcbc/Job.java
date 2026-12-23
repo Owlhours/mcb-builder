@@ -47,6 +47,8 @@ public final class Job {
     /** The supply containers: the block clicked, its other half (or null), the stand cell and look point. */
     final List<Container> containers = new ArrayList<>();
     final String layoutProblem;
+    /** The container the layout problem is about, when it is one the bot can't stand next to. */
+    Container unreachable;
     /** What a restart after a death needs: the schematic, the containers and the dimension the build is in. */
     final Schem schem;
     final List<BlockPos> supplies;
@@ -121,7 +123,7 @@ public final class Job {
             containers.add(c);
             x0 = Math.min(x0, p.getX() - 2); z0 = Math.min(z0, p.getZ() - 2); x1 = Math.max(x1, p.getX() + 2); z1 = Math.max(z1, p.getZ() + 2);
             if (c.other != null) { x0 = Math.min(x0, c.other.getX() - 2); z0 = Math.min(z0, c.other.getZ() - 2); x1 = Math.max(x1, c.other.getX() + 2); z1 = Math.max(z1, c.other.getZ() + 2); }
-            if (p.getY() < oy - 1 || p.getY() > oy + target.sy + 4) problem = "the container at " + p.toShortString() + " is too far below or above the build's floor (y " + oy + ")";
+            if (p.getY() < oy - 1 || p.getY() > oy + target.sy + 4) problem = "the chest at " + p.getX() + " " + p.getY() + " " + p.getZ() + " is " + (p.getY() < oy ? (oy - p.getY()) + " blocks lower" : (p.getY() - oy) + " blocks higher") + " than the bottom of the build. The build starts at the height you're standing at: stand level with the chest and try again, or move the chest.";
         }
         int m = 6;
         gx0 = x0 - m; gz0 = z0 - m; gx1 = x1 + m; gz1 = z1 + m;
@@ -132,7 +134,7 @@ public final class Job {
         if (vol > 60_000_000L) problem = "the site is too large (" + vol + " cells)";
         for (Container c : containers) {
             findAccess(level, c);
-            if (!c.reachable && problem == null) problem = "no place to stand next to the container at " + c.pos.toShortString() + " (a free cell beside it, with floor, from which it can be clicked)";
+            if (!c.reachable && problem == null) { problem = Blocked.message(level, c.pos, c.other); unreachable = c; }
         }
         layoutProblem = problem;
     }

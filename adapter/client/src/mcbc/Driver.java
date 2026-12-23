@@ -28,6 +28,7 @@ public final class Driver {
         GameTime.tick(mc);
         if (preview != null) preview.tick(mc);
         McbcMod.pollKey();
+        Blocked.tick(mc);
         Dev.tick(mc);
         Job j = job;
         if (j == null) return;

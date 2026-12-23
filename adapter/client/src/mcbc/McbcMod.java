@@ -194,7 +194,12 @@ public final class McbcMod implements ClientModInitializer {
         if (origin == null) origin = ahead(mc, schem);
         else origin = origin.offset(schem.offX, schem.offY, schem.offZ);   // (offY is now 0, or below 0 for a region under the origin)
         Job job = new Job(mc, name, schem, origin.getX(), origin.getY(), origin.getZ(), new ArrayList<>(Driver.supplies));
-        if (job.layoutProblem != null) return fail(c, name + ": " + job.layoutProblem);
+        if (job.layoutProblem != null) {
+            if (job.unreachable != null) Blocked.show(mc, job.unreachable.pos, job.unreachable.other);
+            event(job.layoutProblem);
+            return fail(c, job.layoutProblem);
+        }
+        Blocked.hide();
         Preview.Plan plan = job.plan();
         String key = name + "@" + origin.toShortString() + "#" + Driver.supplies;
         long now = System.currentTimeMillis();
