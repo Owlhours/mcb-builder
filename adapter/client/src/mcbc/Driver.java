@@ -15,8 +15,9 @@ public final class Driver {
 
     public static volatile Job job;
     public static Job last;
-    /** Supply containers the owner pointed at (one block per container). */
+    /** Supply containers the player pointed at (one block per container), in the world and dimension the player is in. */
     public static final List<BlockPos> supplies = new ArrayList<>();
+    static final mcb.game.PerWorld<BlockPos> WORLD = new mcb.game.PerWorld<>(supplies);
     public static Preview preview;
 
     // what the bot asked for in this tick, for the keybind hook
@@ -26,6 +27,8 @@ public final class Driver {
     /** Minecraft.tick HEAD: queued packets are handled; the world is as the bot will see it. */
     public static void preTick(Minecraft mc) {
         GameTime.tick(mc);
+        // (a dry run shown in another world is none here)
+        if (WORLD.tick(mc.level, () -> mcbc.tactical.TacticalWorldResolver.key(mc))) { preview = null; McbcMod.lastKey = null; }
         if (preview != null) preview.tick(mc);
         McbcMod.pollKey();
         Blocked.tick(mc);

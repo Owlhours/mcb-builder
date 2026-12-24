@@ -28,6 +28,7 @@ public abstract class TacticalMouseMixin {
     /** The free camera turns with the mouse instead of the player. */
     @Inject(method = "turnPlayer", at = @At("HEAD"), cancellable = true)
     private void mcbc$tacticalLook(double movementTime, CallbackInfo ci) {
+        if (accumulatedDX != 0 || accumulatedDY != 0) mcbc.Hooks.mouseMoved();
         if (TacticalHooks.look(accumulatedDX, accumulatedDY)) {
             accumulatedDX = 0;
             accumulatedDY = 0;

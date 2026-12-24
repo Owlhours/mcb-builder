@@ -51,7 +51,7 @@ class BuildSetupTest {
         return new Schem(n, n, n, ids);
     }
 
-    private static BuildSetup asks(int temp, boolean scaffolding, int passes, boolean strict, Consumer<Builder> b) { return new BuildSetup(temp, scaffolding, false, passes, strict, false, false, b); }
+    private static BuildSetup asks(int temp, boolean scaffolding, int passes, boolean strict, Consumer<Builder> b) { return new BuildSetup(temp, scaffolding, false, passes, strict, false, false, false, false, b); }
 
     private Job job(Schem s, BuildSetup setup) {
         Job j = new Job(mc, "t", s, BOX.getX(), BOX.getY(), BOX.getZ(), List.of(), setup);
@@ -140,7 +140,7 @@ class BuildSetupTest {
         assertEquals(0, j.client.attacks);
     }
 
-    private static BuildSetup soil(boolean tools, boolean dirt, Consumer<Builder> b) { return new BuildSetup(0, false, false, 1, false, tools, dirt, b); }
+    private static BuildSetup soil(boolean tools, boolean dirt, Consumer<Builder> b) { return new BuildSetup(0, false, false, 1, false, tools, dirt, false, false, b); }
 
     /** Whether a dirt path is made with a shovel now. */
     private static boolean worked() { return mcb.build.StateInfo.workTool[Block.getId(Blocks.DIRT_PATH.defaultBlockState())] != 0; }
@@ -158,16 +158,17 @@ class BuildSetupTest {
         } finally { mcb.build.StateInfo.toolWork(false); }
     }
 
-    /** Grass with a block on it: dirt will do, or it has to be grass. */
+    /** Grass that is not to be had: dirt will do, or it has to be grass. */
     @Test void dirtForCoveredGrassAsAsked() throws Exception {
         char[] ids = {(char) Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), (char) Block.getId(Blocks.GLASS.defaultBlockState()), (char) Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), (char) Block.getId(Blocks.STONE.defaultBlockState())};
         Schem s = new Schem(1, 4, 1, ids);
-        carry(new ItemStack(Items.GRASS_BLOCK, 8), new ItemStack(Items.GLASS, 8), new ItemStack(Items.STONE, 8), new ItemStack(Items.DIRT, 8));
-        int dirt = Block.getId(Blocks.DIRT.defaultBlockState());
+        int dirt = mcb.mc.BlockFacts.itemId(Items.DIRT);
         for (boolean asked : new boolean[] {false, true}) {
             Boolean[] here = new Boolean[1];
             Job j = job(s, soil(false, asked, b -> { here[0] = b.grassDirtHere; throw new Seen(); }));
-            assertEquals(asked ? dirt : ids[2], j.work(mc.level).ids[2]);
+            carry(new ItemStack(Items.GLASS, 8), new ItemStack(Items.STONE, 8));
+            assertEquals(asked, j.plan().need.containsKey(dirt));
+            carry(new ItemStack(Items.GRASS_BLOCK, 8), new ItemStack(Items.GLASS, 8), new ItemStack(Items.STONE, 8), new ItemStack(Items.DIRT, 8));
             assertTrue(run(j) instanceof Seen, j.endText);
             assertEquals(asked, here[0]);
         }
@@ -228,6 +229,6 @@ class BuildSetupTest {
     @Test void aPlayersBuildAsksForWhatItAlwaysDid() {
         assertSame(BuildSetup.PLAYER, new Job(mc, "t", glass(1), BOX.getX(), BOX.getY(), BOX.getZ(), List.of()).setup);
         BuildSetup p = BuildSetup.PLAYER;
-        assertEquals("32 true true 1 false false false", p.tempLeast() + " " + p.scaffolding() + " " + p.autoFill() + " " + p.clearPasses() + " " + p.strict() + " " + p.toolWork() + " " + p.grassDirt());
+        assertEquals("32 true true 1 false false false false false", p.tempLeast() + " " + p.scaffolding() + " " + p.autoFill() + " " + p.clearPasses() + " " + p.strict() + " " + p.toolWork() + " " + p.grassDirt() + " " + p.unwatched() + " " + p.ringPlants());
     }
 }

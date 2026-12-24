@@ -40,15 +40,47 @@ public final class Job {
     enum State { NEW, RUNNING, PAUSED, DONE }
 
     final Minecraft mc;
+    /** The world and dimension it is for ({@link Driver#WORLD}). */
+    final String world = Driver.WORLD.key();
     final String name;
+    /** The world round the box, in box coordinates. */
+    private mcb.build.BlockView around(ClientLevel level) {
+        mcb.build.BlockView view = mcb.mc.Convert.view(level);
+        return (x, y, z) -> {
+            if (!LocalClient.loaded(level, ox + x, oz + z) || level.isOutsideBuildHeight(oy + y)) return 0;
+            int id = view.stateAt(ox + x, oy + y, oz + z);
+            return StateInfo.air[id] ? 0 : id;
+        };
+    }
+
+    /** The grass cells of {@code t} to build with dirt, with {@code real} grass blocks to be had; null: none. */
+    private mcb.build.GrassSpread.Plan grass(ClientLevel level, Target t, int real) {
+        if (!setup.grassDirt()) return null;
+        char[] now = new Site(t, ox, oy, oz, null).snapshot(mcb.mc.Convert.view(level));
+        var g = mcb.build.GrassSpread.plan(t, now, around(level), real);
+        grassText = g.text(t, ox, oy, oz);
+        return g.dirt().isEmpty() ? null : g;
+    }
+
+    private static int grassItem() { return StateInfo.item[StateInfo.defaultState("grass_block")]; }
+
     /** The whole target (what the result is judged against), and what the build works from: less what it leaves out ({@link LeftOut}). */
     final Target target;
     Target wanted;
+    /** What can't be had and the player said to build without: item -> how many, and why. */
+    final Map<Integer, Integer> gaps = new java.util.LinkedHashMap<>();
+    final Map<Integer, String> gapWhy = new java.util.HashMap<>();
+    /** What else of the schematic is not built, for the one list the player sees (blocks nobody knows, what is in a chest ...). */
+    final mcb.build.GapList notBuilt = new mcb.build.GapList();
+    /** (gathered builds) Items the build ran out of and no more can be got: their cells are skipped and named at the end. */
+    final java.util.Set<Integer> doWithout = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** What the build left out, for the end's text (null: nothing). */
+    private String leftOutText;
     /** The cells the builder's grid wants: {@link LeftOut#gridIds}. */
     private char[] gridIds;
     final int ox, oy, oz;
     // the grid (the bot's whole site), inclusive bounds
-    final int gx0, gz0, gx1, gz1, gy1;
+    final int gx0, gz0, gx1, gz1, gy0, gy1;
     /** The supply containers: the block clicked, its other half (or null), the stand cell and look point. */
     final List<Container> containers = new ArrayList<>();
     final String layoutProblem;
@@ -81,6 +113,10 @@ public final class Job {
     Grid grid;
     Thread thread;
     volatile String phase = "not started", pauseReason;
+    /** A gathered build that ran out of an item: the item (id) and how many more are needed while paused, else -1/0; the gathering run fetches them and resumes. */
+    volatile int restockItem = -1, restockCount;
+    /** What the build still needed (item to count) when it paused for {@link #restockItem}; null: never paused for one. */
+    volatile Map<Integer, Integer> restockNeed;
     volatile boolean finished;
     boolean late;
     long lateTicks;
@@ -98,6 +134,8 @@ public final class Job {
     List<int[]> notCleared = new ArrayList<>();
     String timerAtStart;
     boolean resumeAsked;
+    /** What {@link #plan} or the build's start decided about its grass cells ({@link BuildSetup#grassDirt}; null: nothing). */
+    String grassText;
     /** What whoever started it asks of it. */
     final BuildSetup setup;
 
@@ -109,7 +147,7 @@ public final class Job {
     }
 
     // ------------------------------------------------------------------ layout (game thread)
-    private static final boolean GRASS_DIRT = mcb.bot.Sw.env("MCB_GRASSDIRT") != null, TOOL_WORK = mcb.bot.Sw.env("MCB_TOOLWORK") != null,
+    private static final boolean TOOL_WORK = mcb.bot.Sw.env("MCB_TOOLWORK") != null,
         RETURN_CELL = mcb.bot.Sw.env("MCB_RETURNCELL") != null;
 
     Job(Minecraft mc, String name, Schem schem, int ox, int oy, int oz, List<BlockPos> supplies) { this(mc, name, schem, ox, oy, oz, supplies, BuildSetup.PLAYER); }
@@ -141,12 +179,13 @@ public final class Job {
             if (c.other != null) { x0 = Math.min(x0, c.other.getX() - 2); z0 = Math.min(z0, c.other.getZ() - 2); x1 = Math.max(x1, c.other.getX() + 2); z1 = Math.max(z1, c.other.getZ() + 2); }
             if (p.getY() < oy - 1 || p.getY() > oy + target.sy + 4) problem = "the chest at " + p.getX() + " " + p.getY() + " " + p.getZ() + " is " + (p.getY() < oy ? (oy - p.getY()) + " blocks lower" : (p.getY() - oy) + " blocks higher") + " than the bottom of the build. The build starts at the height you're standing at: stand level with the chest and try again, or move the chest.";
         }
-        int m = 6;
+        int m = mcb.bot.ModView.siteMargin(supplies.isEmpty());
         gx0 = x0 - m; gz0 = z0 - m; gx1 = x1 + m; gz1 = z1 + m;
         int top = Math.min(8, level.getMaxY() - (oy + target.sy));
         gy1 = oy - 1 + target.sy + 1 + Math.max(0, top) - 1;
         if (oy - 1 < level.getMinY() || oy + target.sy + 2 > level.getMaxY()) problem = "the build does not fit between the bottom and the top of the world here";
-        long vol = (long) (gx1 - gx0 + 1) * (gz1 - gz0 + 1) * (gy1 - oy + 2);
+        gy0 = Math.min(oy - 1, Math.max(level.getMinY(), oy - mcb.bot.ModView.siteDepth(supplies.isEmpty())));
+        long vol = (long) (gx1 - gx0 + 1) * (gz1 - gz0 + 1) * (gy1 - gy0 + 1);
         if (vol > 60_000_000L) problem = "the site is too large (" + vol + " cells)";
         for (Container c : containers) {
             findAccess(level, c);
@@ -193,7 +232,7 @@ public final class Job {
         return "(" + ox + " " + oy + " " + oz + ") to (" + (ox + target.sx - 1) + " " + (oy + target.sy - 1) + " " + (oz + target.sz - 1) + "), " + target.sx + " x " + target.sy + " x " + target.sz;
     }
     String siteText() {
-        return "(" + gx0 + " " + (oy - 1) + " " + gz0 + ") to (" + gx1 + " " + gy1 + " " + gz1 + ")";
+        return "(" + gx0 + " " + gy0 + " " + gz0 + ") to (" + gx1 + " " + gy1 + " " + gz1 + ")";
     }
 
     /** The supply containers hold some of the item as far as this client knows, or are filled with it at the start. */
@@ -204,15 +243,29 @@ public final class Job {
 
     /** What the build leaves out, the box as it is now: {@code had} says which items the player has any of. */
     private LeftOut leftOut(net.minecraft.world.level.Level level, java.util.function.IntPredicate had) {
-        return LeftOut.of(work(level), new Site(target, ox, oy, oz, null).snapshot(mcb.mc.Convert.view(level)), had, new mcb.mc.GameSurvival(level));
+        Map<Integer, Integer> lack = new java.util.HashMap<>(gaps);
+        if (setup.grassDirt()) lack.remove(grassItem());   // (dirt goes there instead: no cell is left out for it)
+        return LeftOut.of(target, new Site(target, ox, oy, oz, null).snapshot(mcb.mc.Convert.view(level)), had, lack, new mcb.mc.GameSurvival(level));
     }
 
-    /** What a build that takes dirt there ({@link BuildSetup#grassDirt}) is built from: {@code t} with dirt for the grass that turns to dirt anyway (MCB_GRASSDIRT). */
-    static Target work(Target t, char[] now) { return GRASS_DIRT ? t.withDirtForCoveredGrass(now) : t; }
-    /** With what stands there now: grass already in such a cell stays. */
-    Target work(net.minecraft.world.level.Level level) { return setup.grassDirt() ? work(target, new Site(target, ox, oy, oz, null).snapshot(mcb.mc.Convert.view(level))) : target; }
+    /** The judge on the box as it is now: the whole target, grass cells with dirt right where grass will get to. */
+    Judge.Result judge(ClientLevel level) {
+        char[] now = site.snapshot(mcb.mc.Convert.view(level));
+        char[] above = level.isOutsideBuildHeight(site.oy + target.sy) ? null : site.aboveLayer(mcb.mc.Convert.view(level));
+        Judge.Result r = Judge.judge(target, now, new mcb.mc.GameSurvival(level), above,
+            setup.grassDirt() ? mcb.build.GrassSpread.reachBuilt(target, now, around(level)) : null);
+        if (r.grassLater > 0) {   // (the two verdicts side by side, for checking the rule)
+            Judge.Result old = Judge.judge(target, now, new mcb.mc.GameSurvival(level), above);
+            McbcMod.LOG.info("[mcbc] judge with dirt-for-grass: {} (wrong {}, {} grass cells as dirt); without it: {} (wrong {})",
+                r.passStrict ? "PASS" : "FAIL", r.wrong, r.grassLater, old.passStrict ? "PASS" : "FAIL", old.wrong);
+        }
+        return r;
+    }
 
     Preview.Plan plan() { return plan(this::supplied); }
+
+    /** Grass blocks in the supplies, for {@link #plan}: the caller that counts them sets it. */
+    int grassStored;
 
     /** What is in the box now that the target does not want: count, and those too hard to break by hand; and what the build
      *  needs, less what it leaves out ({@code stored}: which items the player has somewhere, besides those carried). */
@@ -222,7 +275,7 @@ public final class Job {
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
         Map<Integer, Integer> carried = carried();
         LeftOut out = leftOut(level, it -> carried.containsKey(it) || stored.test(it));
-        p.leftOut = out.text(Job::itemName);
+        p.leftOut = out.text(Job::itemName, gapWhy::get, notBuilt);
         int i = 0;
         for (int y = 0; y < target.sy; y++) for (int z = 0; z < target.sz; z++) for (int x = 0; x < target.sx; x++, i++) {
             q.set(ox + x, oy + y, oz + z);
@@ -231,6 +284,8 @@ public final class Job {
             int w = Block.getId(s), t = out.gridIds()[i];
             if (StateInfo.air[w]) continue;
             if (t != 0 && (Judge.rightCell(t, w) || StateInfo.loose[w] == StateInfo.loose[t])) { if (Judge.rightCell(t, w)) p.alreadyRight++; continue; }
+            // (grass in a dirt cell, or in a grass cell the plan makes dirt: it stays)
+            if (t != 0 && setup.grassDirt() && Judge.grassOnDirt(t, w)) { p.alreadyRight++; continue; }
             if (!s.getFluidState().isEmpty() && s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) { p.fluids.add(q.immutable()); continue; }
             if (isContainerBlock(q)) { p.containersInBox++; continue; }
             if (t != 0 && StateInfo.workBase(w, StateInfo.workTool[t])) continue;   // (the tool is used on what is there)
@@ -239,9 +294,17 @@ public final class Job {
             else p.toBreak.add(q.immutable());
         }
         // what the build still needs, against what the player carries (the containers are read at the start)
-        Site site = new Site(out.target, ox, oy, oz, null);
-        Map<Integer, Integer> need = site.stillNeeded(mcb.mc.Convert.view(level));
-        p.toolCells = site.toolCells(mcb.mc.Convert.view(level));
+        var grass = grass(level, out.target, carried.getOrDefault(grassItem(), 0) + grassStored);
+        Site left = new Site(grass == null ? out.target : out.target.with(grass.dirt(), StateInfo.defaultState("dirt")), ox, oy, oz, null);
+        left.grassForDirt = setup.grassDirt();
+        Map<Integer, Integer> need = left.stillNeeded(mcb.mc.Convert.view(level));
+        p.toolCells = left.toolCells(mcb.mc.Convert.view(level));
+        // (where none can get there, the block to
+        // start from is asked for as grass; once it is known that it can't be had (gaps) dirt goes there all the same, and the text names the cells
+        if (grass != null && grass.wanting() > 0 && !gaps.containsKey(grassItem())) {
+            int dirt = StateInfo.item[StateInfo.defaultState("dirt")], n = Math.min(grass.wanting(), need.getOrDefault(dirt, 0));
+            if (n > 0) { need.merge(dirt, -n, Integer::sum); need.remove(dirt, 0); need.merge(grassItem(), n, Integer::sum); }
+        }
         for (var e : need.entrySet()) {
             int have = carried.getOrDefault(e.getKey(), 0);
             p.need.put(e.getKey(), e.getValue());
@@ -307,7 +370,16 @@ public final class Job {
         Driver.clearClicks();
     }
 
+    /** The player took over a build that was paused already: the pause is theirs now, and only they end it. */
+    void hold(String why) {
+        if (state != State.PAUSED) return;
+        pauseReason = why;
+        resumeAsked = false;
+        Driver.say("the build stays paused (" + why + "). /mcbc resume to go on, /mcbc stop to end.");
+    }
+
     void pause(String why) {
+        if (state == State.PAUSED && "/mcbc pause".equals(why)) { hold(why); return; }
         if (state != State.RUNNING) return;
         state = State.PAUSED;
         pauseReason = why;
@@ -330,6 +402,7 @@ public final class Job {
         appliedYaw = Float.NaN;
         installInput();
         state = State.RUNNING;
+        restockItem = -1; restockCount = 0;
         if (!Safety.CHAT.equals(pauseReason)) Driver.say("resumed");
         pauseReason = null;
     }
@@ -554,6 +627,8 @@ public final class Job {
         if (next.layoutProblem != null) { if (next.unreachable != null) Blocked.show(mc, next.unreachable.pos, next.unreachable.other); Driver.say("cannot start again: " + next.layoutProblem); return; }
         if (next.plan().unloadedChunks > 0) { Driver.say("cannot start again yet: parts of the site are not loaded; come closer, then /mcbc resume"); return; }
         next.deaths = deaths;
+        next.gaps.putAll(gaps);
+        next.gapWhy.putAll(gapWhy);
         if (!Double.isNaN(aliveX)) { next.diedAt = new int[] { (int) Math.floor(aliveX), (int) Math.floor(aliveY), (int) Math.floor(aliveZ) }; next.dropped = dropsNow; }
         Compat.meteorOn(meteorSwitchedOff);   // (the new run switches them off again, and back on at its end)
         endText = "ended by a death; started again";
@@ -590,16 +665,16 @@ public final class Job {
     /** The grid round the site (wider by extra each way), read from the client's world. */
     private Grid readGrid(ClientLevel level, int extra) {
         int x0 = gx0 - extra, z0 = gz0 - extra, x1 = gx1 + extra, z1 = gz1 + extra;
-        int nx = x1 - x0 + 1, nz = z1 - z0 + 1, ny = gy1 - (oy - 1) + 1;
+        int nx = x1 - x0 + 1, nz = z1 - z0 + 1, ny = gy1 - gy0 + 1;
         int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        Grid gr = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, gridIds, x0, z0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
+        Grid gr = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, gridIds, x0, gy0, z0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
         gr.outside = (x, y, z) -> {
             if (!LocalClient.loaded(level, x, z)) return stone;
             int id = Block.getId(level.getBlockState(new BlockPos(x, y, z)));
             return StateInfo.air[id] ? 0 : id;
         };
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
-        for (int y = oy - 1; y <= gy1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
+        for (int y = gy0; y <= gy1; y++) for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) {
             int id = LocalClient.loaded(level, x, z) ? Block.getId(level.getBlockState(q.set(x, y, z))) : stone;
             gr.cur[gr.idx(x, y, z)] = (char) (StateInfo.air[id] ? 0 : id);
         }
@@ -635,6 +710,7 @@ public final class Job {
             reader.survey();
             for (String f : reader.surveyFailures) Driver.say("supply container " + f);
         }
+        boolean grassCells = false;
         Map<Integer, Integer> have;
         List<String> shortList;
         LeftOut out;
@@ -645,7 +721,24 @@ public final class Job {
             out = leftOut(level, LeftOut.had(have, diedAt == null ? new int[0] : client.lyingItems(96), diedAt, DEATH_R));
             wanted = out.target;
             gridIds = out.gridIds();
+            // (grass blocks still lying where the player died are had too: short of them, the bot climbs to them)
+            int lying = 0;
+            if (diedAt != null) {
+                int[] items = client.lyingItems(96);
+                for (int k = 0; k + 4 < items.length; k += 5)
+                    if (items[k + 3] == grassItem() && Math.pow(items[k] - diedAt[0], 2) + Math.pow(items[k + 1] - diedAt[1], 2) + Math.pow(items[k + 2] - diedAt[2], 2) <= DEATH_R * DEATH_R)
+                        lying += items[k + 4];
+            }
+            var grass = grass(level, wanted, have.getOrDefault(grassItem(), 0) + lying);
+            if (grass != null) {
+                int dirt = StateInfo.defaultState("dirt");
+                wanted = wanted.with(grass.dirt(), dirt);
+                gridIds = gridIds.clone();
+                for (int i = grass.dirt().nextSetBit(0); i >= 0; i = grass.dirt().nextSetBit(i + 1)) gridIds[i] = (char) dirt;
+                grassCells = true;
+            }
             site = new Site(wanted, ox, oy, oz, have);
+            site.grassForDirt = setup.grassDirt();
             site.stock.addAll(site0.stock);
             site.containerBlocks.addAll(site0.containerBlocks);
 
@@ -674,7 +767,7 @@ public final class Job {
             if (got == 0) break;
             Driver.say("picked up " + got + " more of the items dropped at the death");
         }
-        if (diedAt != null && reader != null || out.cells > 0 || gridIds != target.ids) {
+        if (diedAt != null && reader != null || out.cells > 0 || grassCells) {
             // (the reader moved about on a grid of its own, or the grid still wants the cells left out: read afresh)
             grid = readGrid(level, 0);
             client.clearChanges();
@@ -685,14 +778,16 @@ public final class Job {
             phase = "short of materials";
             return;
         }
-        if (out.cells > 0) Driver.say("left out of the build: " + out.text(Job::itemName));
+        leftOutText = out.text(Job::itemName, gapWhy::get, notBuilt);
+        if (leftOutText != null) Driver.say("left out of the build: " + leftOutText);
 
         builder = new Builder(client, grid, site, oracle, Rules.client(Config.maxFall16));
         builder.maxTicks = Long.MAX_VALUE;
         addFoods(builder.foods);   // (MCB_EAT, on by default) what the bot may eat from its inventory
         builder.shortage = item -> askFor(item);
         builder.verbose = Boolean.getBoolean("mcbc.verbose");
-        builder.grassDirtHere = setup.grassDirt();
+        builder.grassDirtHere = builder.grassForDirt = setup.grassDirt();
+        if (grassCells && grassText != null) Driver.say(grassText);
         setup.builder().accept(builder);
 
         // what is in the box and not wanted there: out first
@@ -713,19 +808,26 @@ public final class Job {
             Driver.say("clearing pass " + pass + ": " + first + " left by the one before, " + notCleared.size() + " still left" + clearedKinds());
             if (notCleared.size() >= first) break;   // no gain: stop
         }
+        String ring = System.getProperty("mcbc.ringPlants", "repair");
+        if (setup.ringPlants() && !ring.equals("false")) {
+            // (BuildSetup.ringPlants) plants in the ring round the box: one of them beside a cell takes the click meant for it.
+            // Cleared when a cell beside one is still bad at the end; -Dmcbc.ringPlants=first: all of them before the build, false: never
+            java.util.function.IntPredicate may = i -> breakTicks(grid.cur[i]) >= 0 && breakTicks(grid.cur[i]) <= 40 && !isContainerBlock(new BlockPos(grid.xOf(i), grid.yOf(i), grid.zOf(i)));
+            if (ring.equals("first")) builder.clearRingPlants(may); else builder.ringPlantsAtRepair(may);
+        }
         if (!notCleared.isEmpty()) Driver.say(notCleared.size() + " blocks in the box could not be cleared (first at " + notCleared.get(0)[0] + " " + notCleared.get(0)[1] + " " + notCleared.get(0)[2] + ")" + clearedKinds() + "; the build goes round them");
 
         phase = "building";
         builder.run();
         phase = "finished: " + builder.status;
         // (judge parity 12-12) the layer above the box, as the survival harness gives it; none above the build height
-        result = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(level)), new mcb.mc.GameSurvival(level),
-            level.isOutsideBuildHeight(site.oy + target.sy) ? null : site.aboveLayer(mcb.mc.Convert.view(level)));
+        result = judge(level);
         // (BuildSetup.strict) every cell right, not 3 % per section; the section count stays the judge's, for reference
         if (setup.strict()) result.pass = result.passStrict;
         endText = name + ": " + builder.status + " - " + (result.pass ? "PASS" : "FAIL") + " (" + result.failedSections + " of " + result.sections + " sections fail; missing " + result.missing + ", wrong " + result.wrong + ", left behind " + result.leftover + "); "
             + builder.placed + " placed, " + client.realTicks + " ticks (" + String.format(java.util.Locale.ROOT, "%.1f", client.realTicks / Math.max(1.0, builder.placed)) + " a block), " + setbacks + " setbacks."
-            + skippedText() + " /mcbc status for more.";
+            + (result.grassLater > 0 ? " " + result.grassLater + " grass cells hold dirt: grass spreads onto them by itself." : "")
+            + (leftOutText == null ? "" : " Not built: " + leftOutText + ".") + skippedText() + " /mcbc status for more.";
     }
 
     /** (MCB_EAT) Every item with food properties, except those that harm or teleport (rotten flesh, spider eye,
@@ -791,6 +893,7 @@ public final class Job {
             phase = "building";
             for (Site.Stock s : site.stock) if (s.item == item && s.count > 0) { McbcMod.event("the containers had more " + itemName(item) + " than the bot knew of"); return true; }
         }
+        if (doWithout.contains(item)) return false;
         String msg;
         if (item == mcb.bot.ModView.looseItem(builder)) {
             // no pause: nobody may be there to answer, and the build can go on without them (what can only be reached
@@ -805,7 +908,9 @@ public final class Job {
         } else {
             Map<Integer, Integer> need = site.stillNeeded(mcb.mc.Convert.view(mc.level));
             int still = need.getOrDefault(item, 0);
+            if (still == 0 && toolFor(item) != 0 && site.toolCells(mcb.mc.Convert.view(mc.level))[toolFor(item)] > 0) still = 1;   // (a hoe or shovel worn out: no cell asks for it by itself)
             msg = "out of " + itemName(item) + ": " + still + " more needed. Put them in a supply container (or your inventory), then /mcbc resume.";
+            if (setup.unwatched() && still > 0) { restockNeed = need; restockCount = still; restockItem = item; }
         }
         mc.execute(() -> pause(msg));
         // the pause takes effect at the next tick: tick until the owner resumes (the bot does nothing meanwhile)
@@ -814,9 +919,11 @@ public final class Job {
         long t0 = System.currentTimeMillis();
         while (true) {
             builder.idle(1);
-            if (state == State.RUNNING && System.currentTimeMillis() - t0 > 200) return true;
+            if (state == State.RUNNING && System.currentTimeMillis() - t0 > 200) return !doWithout.contains(item);
         }
     }
+
+    private static int toolFor(int item) { String n = mcb.build.ItemInfo.name(item); return n.endsWith("_hoe") ? 4 : n.endsWith("_shovel") ? 3 : 0; }
 
     static String itemName(int it) { return new ItemStack(mcb.mc.BlockFacts.item(it)).getHoverName().getString(); }
 

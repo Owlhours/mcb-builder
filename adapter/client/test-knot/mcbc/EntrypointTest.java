@@ -63,7 +63,7 @@ class EntrypointTest {
     @Test void aloneItHasNothingInItsHooks() throws Exception {
         start();
         if (entrypoints > 1) return;
-        assertEquals(List.of(), List.of(Hooks.TICK, Hooks.EVENTS, Hooks.CONFIG_LOADED, Hooks.HOLDERS, Hooks.OTHERS).stream().flatMap(List::stream).toList());
+        assertEquals(List.of(), List.of(Hooks.TICK, Hooks.EVENTS, Hooks.CONFIG_LOADED, Hooks.MOUSE, Hooks.HOLDERS, Hooks.OTHERS).stream().flatMap(List::stream).toList());
         assertEquals(BUILDER.size(), names().size(), names().toString());
         assertEquals(14, settings().size(), settings().toString());
     }

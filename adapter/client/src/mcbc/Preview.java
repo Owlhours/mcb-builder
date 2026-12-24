@@ -44,7 +44,7 @@ public final class Preview {
         if (!live() || mc.level == null) { if (Driver.preview == this) Driver.preview = null; return; }
         if ((t++ % 10) != 0) return;
         box(mc, job.ox, job.oy, job.oz, job.ox + job.target.sx, job.oy + job.target.sy, job.oz + job.target.sz, 0x33FF33, 1.0);
-        box(mc, job.gx0, job.oy - 1, job.gz0, job.gx1 + 1, job.gy1 + 1, job.gz1 + 1, 0xFFDD22, 2.0);
+        box(mc, job.gx0, job.gy0, job.gz0, job.gx1 + 1, job.gy1 + 1, job.gz1 + 1, 0xFFDD22, 2.0);
         for (Job.Container c : job.containers) box(mc, c.pos.getX(), c.pos.getY(), c.pos.getZ(), c.pos.getX() + 1, c.pos.getY() + 1, c.pos.getZ() + 1, 0x3388FF, 0.25);
         int n = 0;
         for (BlockPos p : plan.toBreak) { if (n++ > 3000) break; dot(mc, p.getX() + 0.5, p.getY() + 0.5, p.getZ() + 0.5, 0xFF2222); }

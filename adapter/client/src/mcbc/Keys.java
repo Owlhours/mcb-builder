@@ -13,8 +13,12 @@ public final class Keys {
         return InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
     }
 
+    /** For the tests, which have no window to ask: which mappings are held. Null in the game. */
+    static java.util.function.Predicate<KeyMapping> held;
+
     /** The key or mouse button bound to this mapping is held down right now. */
     public static boolean isPressed(KeyMapping mapping) {
+        if (held != null) return held.test(mapping);
         InputConstants.Key key = InputConstants.getKey(mapping.saveString());
         if (key == null || key.getValue() < 0) return false;
         if (key.getType() == InputConstants.Type.MOUSE)

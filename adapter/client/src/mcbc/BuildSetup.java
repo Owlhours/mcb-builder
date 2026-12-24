@@ -14,9 +14,13 @@ import mcb.bot.Builder;
  * @param strict      whether it passes only with every cell right ({@link mcb.build.Judge.Result#passStrict})
  * @param toolWork    whether farmland and dirt paths are made with a hoe or shovel from placed dirt (MCB_TOOLWORK) instead
  *                    of placed from their items
- * @param grassDirt   whether dirt will do for grass under a block that turns it to dirt anyway (MCB_GRASSDIRT)
+ * @param grassDirt   whether dirt goes where the grass blocks to be had don't reach: grass spreads onto it by itself
+ *                    ({@link mcb.build.GrassSpread}), or the block above would turn it to dirt anyway (MCB_GRASSDIRT)
+ * @param unwatched   whether it goes on by itself with nobody watching: whoever started it fetches what the build runs out of
+ *                    ({@link McbcPort#restockKey}), and the prick of a berry bush does not pause it
+ * @param ringPlants  whether grass and ferns just round the box may be broken where one is in the way of a cell
  * @param builder     sets the planner's own switches, before anything is broken or placed (bot thread)
  */
-public record BuildSetup(int tempLeast, boolean scaffolding, boolean autoFill, int clearPasses, boolean strict, boolean toolWork, boolean grassDirt, Consumer<Builder> builder) {
-    public static final BuildSetup PLAYER = new BuildSetup(32, true, true, 1, false, false, false, b -> { });
+public record BuildSetup(int tempLeast, boolean scaffolding, boolean autoFill, int clearPasses, boolean strict, boolean toolWork, boolean grassDirt, boolean unwatched, boolean ringPlants, Consumer<Builder> builder) {
+    public static final BuildSetup PLAYER = new BuildSetup(32, true, true, 1, false, false, false, false, false, b -> { });
 }

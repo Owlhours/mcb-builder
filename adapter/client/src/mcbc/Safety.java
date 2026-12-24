@@ -20,6 +20,19 @@ public final class Safety {
      *  floor(fall + 1e-6 - 3): 3.9-4.0 does no harm); default 3.9 as before. */
     static final double FALL_PAUSE = mcb.bot.Sw.env("MCB_SAFETY40") != null ? 4.0 - 1e-6 - 1e-9 : 3.9;
 
+    /** -Dmcbc.berryOk=false: a sweet berry bush's 1-point prick pauses the build again. */
+    static final boolean BERRY_OK = !"false".equals(System.getProperty("mcbc.berryOk"));
+
+    /** ({@link BuildSetup#unwatched} only; a player's own /mcbc build pauses on any damage.)
+     *  The player's box touches a sweet berry bush (its prick is 1 health and nothing the build should stop for; walking through one
+     *  next to the start paused a gathered build "took damage" for good). */
+    private static boolean inBerryBush(ClientLevel level, LocalPlayer p) {
+        AABB b = p.getBoundingBox().inflate(0.05);
+        for (int x = (int) Math.floor(b.minX); x <= (int) Math.floor(b.maxX); x++) for (int y = (int) Math.floor(b.minY); y <= (int) Math.floor(b.maxY); y++) for (int z = (int) Math.floor(b.minZ); z <= (int) Math.floor(b.maxZ); z++)
+            if (level.getBlockState(new net.minecraft.core.BlockPos(x, y, z)).is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)) return true;
+        return false;
+    }
+
     private Safety() { }
 
     public static final String CHAT = "chat open";
@@ -33,7 +46,7 @@ public final class Safety {
         float hp = p.getHealth();
         float was = j.lastHealth;
         j.lastHealth = hp;
-        if (Config.stopOnDamage && was >= 0 && hp < was - 0.01f) return "took damage (health " + fmt(was) + " -> " + fmt(hp) + ")";
+        if (Config.stopOnDamage && was >= 0 && hp < was - 0.01f && !(BERRY_OK && j.setup.unwatched() && was - hp <= 1.01f && inBerryBush(level, p))) return "took damage (health " + fmt(was) + " -> " + fmt(hp) + ")";
         if (hp <= Config.minHealth) return "health low (" + fmt(hp) + ")";
         if (p.getFoodData().getFoodLevel() <= Config.minFood) return "hungry (food " + p.getFoodData().getFoodLevel() + "): eat, then /mcbc resume";
         if (p.isInLava() || p.isOnFire()) return "in lava or on fire";
@@ -62,7 +75,8 @@ public final class Safety {
         if (Config.playerRadius > 0) for (Player o : level.players()) {
             if (o == p || o.isSpectator()) continue;
             double d = o.distanceTo(p);
-            if (d <= Config.playerRadius) return "player " + o.getName().getString() + " " + Math.round(d) + " blocks away";
+            // (no name: the reason goes into the chat, the game's log, the mod's log and a recording)
+            if (d <= Config.playerRadius) return "another player " + Math.round(d) + " blocks away";
         }
         AABB box = p.getBoundingBox().inflate(Config.hostileRadius);
         for (Entity e : level.getEntities(p, box)) {

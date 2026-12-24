@@ -24,7 +24,7 @@ class HooksTest {
     @BeforeEach void world() { clear(); mc = TestWorld.fresh(AT); mcb.mc.BlockFacts.install(); }
 
     @AfterEach void clear() {
-        for (List<?> l : List.of(Hooks.TICK, Hooks.EVENTS, Hooks.CONFIG_LOADED, Hooks.HOLDERS, Hooks.OTHERS)) l.clear();
+        for (List<?> l : List.of(Hooks.TICK, Hooks.EVENTS, Hooks.CONFIG_LOADED, Hooks.MOUSE, Hooks.HOLDERS, Hooks.OTHERS)) l.clear();
         Driver.job = null; Driver.last = null; Driver.preview = null; McbcMod.pauseKey = null;
         TestClient.set(Dev.class, null, "held", null);
     }
@@ -82,6 +82,14 @@ class HooksTest {
         t.join();
         Driver.say("three");
         assertEquals(List.of("one", "two", "three"), asked);
+    }
+
+    // ---- MOUSE
+
+    @Test void aMovedMouseIsTold() {
+        Hooks.MOUSE.add(() -> asked.add("mouse"));
+        Hooks.mouseMoved();
+        assertEquals(List.of("mouse"), asked);
     }
 
     // ---- HOLDERS

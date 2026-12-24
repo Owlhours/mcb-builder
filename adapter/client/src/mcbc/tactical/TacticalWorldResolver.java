@@ -9,8 +9,14 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 
 /** Resolves the current logical server/save and dimension; any ambiguity rejects job creation. */
-final class TacticalWorldResolver {
+public final class TacticalWorldResolver {
     private TacticalWorldResolver() {
+    }
+
+    /** The world (or server) and dimension the player is in as one text, or null when that can't be told. */
+    public static String key(Minecraft minecraft) {
+        WorldRef r = resolve(minecraft);
+        return r == null ? null : r.toString();
     }
 
     static WorldRef resolve(Minecraft minecraft) {

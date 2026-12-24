@@ -25,6 +25,9 @@ public final class Hooks {
     /** What can hold the player besides a build: asked before the build is, by the pause key and by /mcbc pause, resume, stop. */
     public static final List<Holder> HOLDERS = new CopyOnWriteArrayList<>();
 
+    /** The player moved the mouse in the game (no screen open), whether the view then turns or Tactical View takes it. */
+    public static final List<Runnable> MOUSE = new CopyOnWriteArrayList<>();
+
     /** Why something else that moves the player keeps a {@link Holder} from starting (told to the player), or null. A holder
      *  asks it before it starts; a build does not. */
     public static final List<Supplier<String>> OTHERS = new CopyOnWriteArrayList<>();
@@ -34,7 +37,7 @@ public final class Hooks {
         /** What it is doing, when no build may start now ("... is running" for the player), else null. */
         String busy();
 
-        /** Pauses it; false if it was not running. */
+        /** Pauses it (or, while a build of its is paused, leaves that pause to the player); false if there was nothing to pause. */
         boolean pause(Minecraft mc, String why);
 
         /** Lets it go on; false if it was not paused. */
@@ -47,6 +50,8 @@ public final class Hooks {
     static void tick(Minecraft mc) { for (Consumer<Minecraft> h : TICK) h.accept(mc); }
 
     static void event(String m) { for (Consumer<String> h : EVENTS) h.accept(m); }
+
+    public static void mouseMoved() { for (Runnable h : MOUSE) h.run(); }
 
     static void configLoaded() { for (Runnable h : CONFIG_LOADED) h.run(); }
 

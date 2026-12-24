@@ -64,6 +64,7 @@ public final class McbcMod implements ClientModInitializer {
     }
 
     public static void event(String m) {
+        m = Redact.seed(m);
         if (eventLog != null && Config.verboseLog) eventLog.println(LocalDateTime.now() + " " + m);
         LOG.info("[mcbc] " + m);
         Hooks.event(m);
@@ -266,9 +267,9 @@ public final class McbcMod implements ClientModInitializer {
     private static int judge(CommandContext<FabricClientCommandSource> c) {
         Job j = Driver.job != null ? Driver.job : Driver.last;
         if (j == null || j.site == null) return fail(c, "no build to judge yet");
+        if (!java.util.Objects.equals(j.world, Driver.WORLD.key())) return fail(c, "the last build (" + j.name + ") was in another world or dimension");
         var lv = c.getSource().getLevel();   // (judge parity 12-12) with the layer above the box, as the survival harness
-        Judge.Result r = Judge.judge(j.target, j.site.snapshot(mcb.mc.Convert.view(lv)), new mcb.mc.GameSurvival(lv),
-            lv.isOutsideBuildHeight(j.site.oy + j.target.sy) ? null : j.site.aboveLayer(mcb.mc.Convert.view(lv)));
+        Judge.Result r = j.judge((net.minecraft.client.multiplayer.ClientLevel) lv);
         say(c, j.name + ": " + (r.pass ? "PASS" : "FAIL") + " - " + r.failedSections + " of " + r.sections + " sections fail; judged cells " + r.targetCells + ", missing " + r.missing + ", wrong " + r.wrong + ", left behind " + r.leftover + " (as this client sees the world)");
         if (!r.firstBad.isEmpty()) say(c, "  first: " + r.firstBad);
         return r.pass ? 1 : 0;

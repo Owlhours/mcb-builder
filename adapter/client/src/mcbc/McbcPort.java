@@ -33,6 +33,36 @@ public final class McbcPort {
         return s.equals("RUNNING") || s.equals("PAUSED");
     }
 
+    /** Why the paused build paused (the text after "paused: "), or null. */
+    public static String pauseReason() { Job j = Driver.job; return j == null || j.state != Job.State.PAUSED ? null : j.pauseReason; }
+
+    /** The player asked the paused build to go on (it does at the next tick without a screen). */
+    public static boolean resumeAsked() { Job j = Driver.job; return j != null && j.resumeAsked; }
+
+    /** The registry name of the item a paused gathered build is out of ("glass"), or null. Only while that is
+     *  why it is paused: any other reason (the player's own pause, a death, a danger) is not the gathering run's to end. */
+    public static String restockKey() {
+        Job j = Driver.job;
+        if (j == null || j.state != Job.State.PAUSED || j.restockItem < 0 || j.restockCount <= 0) return null;
+        if (j.pauseReason == null || !j.pauseReason.startsWith("out of ")) return null;
+        return net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(mcb.mc.BlockFacts.item(j.restockItem)).getPath();
+    }
+
+    /** What the paused build still needs, by item id ({@link #restockKey}'s among them); empty: not known. */
+    public static java.util.Map<String, Integer> restockNeed() {
+        Job j = Driver.job;
+        java.util.Map<String, Integer> out = new java.util.LinkedHashMap<>();
+        if (j != null && j.restockNeed != null) for (var e : j.restockNeed.entrySet())
+            out.put(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(mcb.mc.BlockFacts.item(e.getKey())).getPath(), e.getValue());
+        return out;
+    }
+
+    /** The temporary blocks the build wants at least. */
+    public static int tempLeast() { Job j = Driver.job; return j == null ? 0 : j.setup.tempLeast(); }
+
+    /** How many more of restockKey() the paused build needs. */
+    public static int restockCount() { Job j = Driver.job; return j == null ? 0 : j.restockCount; }
+
     /** The last build's end text (PASS/FAIL line), or null. */
     public static String lastEndText() {
         Job j = Driver.job != null ? Driver.job : Driver.last;
