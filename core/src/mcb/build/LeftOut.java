@@ -17,6 +17,9 @@ import java.util.function.IntPredicate;
  * <p>The cells are taken out of the target the build works from, so nothing asks for them: not the bill, not the
  * builder. A block that only needs a face to be placed against gets a temporary one there, as over any
  * other air. The result is still judged against the whole target. The depot and the headless runs never use this.
+ *
+ * <p>And what can't be had here, once the player has said to build without it: so many of an item, whatever
+ * the reason ({@code gaps}). The highest cells go, so what stands under them stands; and again what can't stay without them.
  */
 public final class LeftOut {
     /** What the build works from: the target less the left-out cells (the target itself when there are none). */
@@ -25,6 +28,8 @@ public final class LeftOut {
     public final int cells;
     /** Item -> cells left out: the blocks no player gets, and what can't stay without them (whole blocks: a door counts once). */
     public final Map<Integer, Integer> items = new LinkedHashMap<>(), leaning = new LinkedHashMap<>();
+    /** Item -> how many of it are left out as asked ({@code gaps}): one more than asked when a cell takes two (a double slab). */
+    public final Map<Integer, Integer> gaps = new LinkedHashMap<>();
 
     private final char[] gridIds;
 
@@ -40,22 +45,39 @@ public final class LeftOut {
      * @param had whether the player has any of an item, carried or in the supplies: all cells of such a kind stay
      * @param survival the game's survival rule, as for {@link Judge#judge}
      */
-    public static LeftOut of(Target t, char[] now, IntPredicate had, Survival survival) {
-        BitSet kinds = new BitSet();
+    public static LeftOut of(Target t, char[] now, IntPredicate had, Survival survival) { return of(t, now, had, Map.of(), survival); }
+
+    /** {@code lack}: item -> how many of what is still to be placed are to be left out. */
+    public static LeftOut of(Target t, char[] now, IntPredicate had, Map<Integer, Integer> lack, Survival survival) {
+        BitSet kinds = new BitSet(), lacking = new BitSet();
         Map<Integer, Boolean> asked = new HashMap<>();
         for (int i = 0; i < t.ids.length; i++) {
             int a = t.ids[i];
             if (a != 0 && Judge.noSurvivalItem(a) && !stands(a, now[i]) && !asked.computeIfAbsent(StateInfo.item[a], had::test)) kinds.set(i);
         }
+        Map<Integer, Integer> left = new HashMap<>(lack), got = new LinkedHashMap<>();
+        for (int i = t.ids.length - 1; i >= 0 && !left.isEmpty(); i--) {
+            int a = t.ids[i], n = StateInfo.itemCount[a];
+            if (a == 0 || kinds.get(i) || stands(a, now[i])) continue;
+            // (its own item, or what it holds: the flower of a flower pot)
+            int it = n > 0 && left.containsKey(StateInfo.item[a]) ? StateInfo.item[a] : StateInfo.contentItem[a];
+            if (it == ItemInfo.NONE || !left.containsKey(it)) continue;
+            if (it != StateInfo.item[a]) n = 1;
+            lacking.set(i);
+            got.merge(it, n, Integer::sum);
+            if (left.merge(it, -n, Integer::sum) <= 0) left.remove(it);
+        }
         BitSet gone = (BitSet) kinds.clone();
-        if (!kinds.isEmpty()) {
+        gone.or(lacking);
+        if (!gone.isEmpty()) {
             // what the judge says can't stand, but could if the cells above were there
-            String[] without = Judge.cannotStand(t, survival, null), with = Judge.cannotStand(t, survival, kinds);
+            String[] without = Judge.cannotStand(lacking.isEmpty() ? t : t.without(lacking), survival, null), with = Judge.cannotStand(t, survival, kinds);
             for (int i = 0; i < t.ids.length; i++) if (without[i] != null && with[i] == null && !stands(t.ids[i], now[i])) gone.set(i);
         }
         LeftOut o = new LeftOut(t, gone, holding(t, now, gone, survival), now);
         for (int i = gone.nextSetBit(0); i >= 0; i = gone.nextSetBit(i + 1))
-            if (!StateInfo.secondary[t.ids[i]]) (kinds.get(i) ? o.items : o.leaning).merge(StateInfo.item[t.ids[i]], 1, Integer::sum);
+            if (!StateInfo.secondary[t.ids[i]] && !lacking.get(i)) (kinds.get(i) ? o.items : o.leaning).merge(StateInfo.item[t.ids[i]], 1, Integer::sum);
+        o.gaps.putAll(got);
         return o;
     }
 
@@ -129,15 +151,23 @@ public final class LeftOut {
     }
 
     /** "2 Bedrock, 1 Spawner (no player gets these in survival, and you have none); can't stay without them: 1 Torch";
-     *  null when nothing is left out. */
-    public String text(IntFunction<String> itemName) {
-        if (cells == 0) return null;
-        return list(items, itemName) + " (no player gets these in survival, and you have none)"
-            + (leaning.isEmpty() ? "" : "; can't stay without them: " + list(leaning, itemName));
+     *  null when nothing is left out. {@code why}: the reason for each of {@link #gaps}, or null for a general one. */
+    public String text(IntFunction<String> itemName, IntFunction<String> why) { return text(itemName, why, new GapList()); }
+
+    /** {@code more}: what else is not built, whatever left it out (blocks the file names and nobody knows ...). */
+    public String text(IntFunction<String> itemName, IntFunction<String> why, GapList more) {
+        GapList l = new GapList().addAll(more);
+        for (var e : gaps.entrySet()) { String w = why.apply(e.getKey()); l.add(w == null ? "can't be had here" : w, itemName.apply(e.getKey()), e.getValue()); }
+        for (var e : items.entrySet()) l.add("no player gets these in survival, and you have none", itemName.apply(e.getKey()), e.getValue());
+        if (l.isEmpty()) return null;
+        return l.text() + (leaning.isEmpty() ? "" : "; can't stay without them: " + list(leaning, itemName));
     }
+
+    public String text(IntFunction<String> itemName) { return text(itemName, i -> null); }
+
     private static String list(Map<Integer, Integer> m, IntFunction<String> itemName) {
-        StringBuilder sb = new StringBuilder();
-        for (var e : m.entrySet()) sb.append(sb.length() == 0 ? "" : ", ").append(e.getValue()).append(' ').append(itemName.apply(e.getKey()));
-        return sb.toString();
+        Map<String, Integer> named = new LinkedHashMap<>();
+        for (var e : m.entrySet()) named.merge(itemName.apply(e.getKey()), e.getValue(), Integer::sum);
+        return GapList.names(named);
     }
 }

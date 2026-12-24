@@ -14,6 +14,11 @@ public final class ModView {
     /** Cut off from the containers (no way there the bot may take, as things stand). */
     public static boolean stranded(Builder b) { return b.stranded; }
     /** The loose block in use now (it changes when one kind runs out). */
+    /** The margin of the world round the box that the planner is shown on a client site, and how far below the box's floor
+     *  it reaches ({carried}: a build from the inventory alone, with no containers to refill temporary blocks from: with
+     *  MCB_QUARRYHILL wide and deep enough to dig new ones on a slope, and to fetch what fell down it). */
+    public static int siteMargin(boolean carried) { return carried && Supplies.QUARRY_HILL ? 12 : 6; }
+    public static int siteDepth(boolean carried) { return carried && Supplies.QUARRY_HILL ? 12 : 1; }
     public static int looseItem(Builder b) { return b.scaffoldItem; }
     /** (the RESULT line) What the bot picked up of its drops (all collects; those of THRIFT), the pieces of its ways
      *  it left standing, the loose blocks it carries, whether THRIFT is on now, and its ticks by activity. */

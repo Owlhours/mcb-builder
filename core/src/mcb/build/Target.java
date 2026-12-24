@@ -77,6 +77,13 @@ public final class Target {
         }
     }
 
+    /** This target with {@code state} in the given cells (indices into {@link #ids}): dirt for grass, see {@link GrassSpread}. */
+    public Target with(java.util.BitSet cells, int state) {
+        Target o = new Target(this, new java.util.BitSet());
+        for (int i = cells.nextSetBit(0); i >= 0; i = cells.nextSetBit(i + 1)) o.ids[i] = (char) state;
+        return o;
+    }
+
     /** (MCB_GRASSDIRT) This target with dirt for the grass blocks the block above turns to dirt anyway: the judge takes dirt there
      *  ({@link Judge#grassAsDirt}), and grass is had only with silk touch. A cell that has its
      *  grass already ({@code now}: what stands there, null: not known) keeps it. This one if there are none. */

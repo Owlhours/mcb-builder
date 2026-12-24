@@ -251,7 +251,24 @@ abstract class BuildState extends Body {
         if (levelAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == levelAllow) return true;   // (despawn: LEVELGAP, a plant in a dip cell)
         // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)
         if (Nav.SNOW_DIG && StateInfo.powder[g.get(x, y, z)]) return true;
+        if (ringPlants && ringPlant(x, y, z)) return true;
         return g.in(x, y, z) && scaffold.contains(g.idx(x, y, z));
+    }
+
+    /** A fern or grass in the ring just round the box may be broken: a replaceable
+     *  plant beside the target takes the click (and the glass) instead of the cell, "click on .. would give air at 4,0,0". On only
+     *  during {@link Builder#clearRingPlants}. */
+    boolean ringPlants;
+    /** The loose ground plants of worldgen. Not vines, glow lichen or snow layers (put up or laid as decoration), nor anything
+     *  else a click would replace. */
+    private static final java.util.Set<String> RING_PLANTS = java.util.Set.of("short_grass", "tall_grass", "fern", "large_fern",
+        "dead_bush", "short_dry_grass", "tall_dry_grass", "bush");
+    /** A cell of the ring holding one of {@link #RING_PLANTS}. */
+    public boolean ringPlant(int x, int y, int z) {
+        if (!g.in(x, y, z) || g.inBox(x, y, z)) return false;
+        if (x < g.ox - 1 || x > g.ox + g.sx || z < g.oz - 1 || z > g.oz + g.sz || y < g.oy || y > g.oy + g.sy) return false;
+        int w = g.get(x, y, z);
+        return w != 0 && RING_PLANTS.contains(StateInfo.blockName[w]) && !scaffold.contains(g.idx(x, y, z));
     }
     /** (hugefix: QUARRY) the one ground cell outside the box that may be broken now. */
     int quarryAllow = -1;
@@ -532,8 +549,13 @@ abstract class BuildState extends Body {
         return s;
     }
 
+    /** (gathered builds) grass in a dirt cell is done: the builder's grass cells are dirt cells then, and
+     *  grass gets onto them while it works. */
+    public boolean grassForDirt;
+
     boolean matches(int world, int target) {
         if (world == 0) return false;
+        if (grassForDirt && mcb.build.Judge.grassOnDirt(target, world)) return true;
         if (StateInfo.canon[world] == StateInfo.canon[target]) return true;
         // bamboo goes in as a shoot; the shoot turns into bamboo when the next piece is put on top of it
         if (shootFor(world, target)) return true;
@@ -1075,7 +1097,10 @@ abstract class BuildState extends Body {
     abstract boolean route(int x, int y, int z, int maxExpand);
     abstract boolean goTo(Stance st);
     abstract boolean restockWorthwhile();
+    abstract boolean isContainerHere(int x, int y, int z);
     abstract boolean quarryCheck(int need);
+    /** (QUARRY_HILL) Digs up to n of this loose block from the ground round the site; how many it got. */
+    abstract long harvestLoose(int item, int n);
     abstract void boundCheck();
     abstract void dropWatch();
     abstract boolean lean(int x, int y, int z, int dir);

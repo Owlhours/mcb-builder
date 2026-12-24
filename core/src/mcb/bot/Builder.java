@@ -30,7 +30,10 @@ public final class Builder extends Supplies {
     public Builder(Client c, Grid g, Site site, Oracle oracle) { this(c, g, site, oracle, Rules.headless()); }
 
     /** A builder for a world described by {@code rules} (the client mod passes {@link Rules#client(int)}). */
-    public Builder(Client c, Grid g, Site site, Oracle oracle, Rules rules) { super(c, g, site, oracle, rules); }
+    public Builder(Client c, Grid g, Site site, Oracle oracle, Rules rules) {
+        super(c, g, site, oracle, rules);
+        if (quarryHill() && g.y0 < g.oy - 1) g.farRules(6);   // (the usual margin: ModView.siteMargin)
+    }
 
     /** (The client mod) Called when an item the build needs is gone from inventory and containers alike: true when the
      *  owner has been asked and says there is more now (the call returns after the owner resumes). */
@@ -251,6 +254,38 @@ public final class Builder extends Supplies {
     static final boolean CLEAR_TRAP = Sw.env("MCB_CLEARTRAP") != null;
     /** Set by the caller for this build: without it MCB_CLEARTRAP does nothing. */
     public boolean clearTrapHere;
+    private int clearMargin;
+    /** Clears the replaceable plants in the ring one round the box (see ringPlant), those
+     *  {@code breakable} allows. Only while this runs may a block of the ring be broken. */
+    public java.util.List<int[]> clearRingPlants(java.util.function.IntPredicate breakable) {
+        var first = clearAllowed;
+        clearMargin = 1;
+        ringPlants = true;
+        try { return clearBox(i -> ringPlant(g.xOf(i), g.yOf(i), g.zOf(i)) && breakable.test(i)); }
+        finally { clearMargin = 0; ringPlants = false; clearAllowed = first; }
+    }
+
+    /** Set by the client mod's Job for a gathered build: the plants of the ring that may be broken when a cell beside one is still bad at the end. */
+    private java.util.function.IntPredicate ringAtRepair;
+    public void ringPlantsAtRepair(java.util.function.IntPredicate breakable) { ringAtRepair = breakable; }
+
+    /** The plants of the ring right beside a cell that is missing or wrong: one of them may have taken the click meant for it. Only
+     *  those, and only once something is bad: clearing the whole ring before every build took 3 % more build time (102 places slower,
+     *  5 faster; won 3 and lost 5 of 365, which is luck). */
+    java.util.List<int[]> clearRingAtBadCells() {
+        if (ringAtRepair == null) return java.util.List.of();
+        return clearRingPlants(i -> {
+            int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+            return (badInBox(x - 1, y, z) || badInBox(x + 1, y, z) || badInBox(x, y, z - 1) || badInBox(x, y, z + 1)) && ringAtRepair.test(i);
+        });
+    }
+
+    private boolean badInBox(int x, int y, int z) {
+        if (!g.in(x, y, z) || !g.inBox(x, y, z)) return false;
+        int k = badKind(g.idx(x, y, z));
+        return k == 1 || k == 2;
+    }
+
     public java.util.List<int[]> clearBox(java.util.function.IntPredicate allowed) {
         if (clearAllowed == null) clearAllowed = allowed;
         java.util.List<int[]> left = new java.util.ArrayList<>();
@@ -267,7 +302,8 @@ public final class Builder extends Supplies {
         try {
             for (int y = g.oy + g.sy - 1; y >= g.oy; y--) {
                 it.unimi.dsi.fastutil.ints.IntArrayList layer = new it.unimi.dsi.fastutil.ints.IntArrayList();
-                for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+                for (int z = g.oz - clearMargin; z < g.oz + g.sz + clearMargin; z++) for (int x = g.ox - clearMargin; x < g.ox + g.sx + clearMargin; x++) {
+                    if (!g.in(x, y, z)) continue;
                     int i = g.idx(x, y, z);
                     if (clearWanted(i) && allowed.test(i)) layer.add(i);
                 }
@@ -800,7 +836,7 @@ public final class Builder extends Supplies {
             for (int cell : deferred) if (needs(cell)) skip(cell, "no way to place");
             if (verbose && !scaffold.isEmpty()) {
                 // what is the bot's situation, with scaffolding still standing?
-                Site.Stock first = stock.get(0);
+                Site.Stock first = home();
                 boolean plain = search(standX(first), standY(first), standZ(first), 200000);
                 int e1 = nav.expanded;
                 nav.mine = this::mineTicks; nav.effort = 20;
@@ -1228,7 +1264,7 @@ public final class Builder extends Supplies {
         if (a != 0 && (StateInfo.decorative(a) || StateInfo.gameMaster(a))) return 0;
         if (a == 0) return w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w] ? 3 : 0;
         if (w == 0) return 1;
-        return mcb.build.Judge.cellOk(a, w) ? 0 : 2;
+        return mcb.build.Judge.cellOk(a, w) || grassForDirt && mcb.build.Judge.grassOnDirt(a, w) ? 0 : 2;
     }
 
     /** The failing sections as {bad, missing + wrong, machine parts (0/1), x0, y0, z0, x1, y1, z1}; total[0] gets the bad cells of the build. */
@@ -1439,6 +1475,7 @@ public final class Builder extends Supplies {
             undoRope();
             unreachable.clear();
             badStand.clear();
+            clearRingAtBadCells();
             boolean whole = secs.size() > 6 && maxTicks + freed - ticks > 150000;
             int queued = 0;
             if (whole) queued = requeue(g.ox, g.oy, g.oz, g.ox + g.sx - 1, g.oy + g.sy - 1, g.oz + g.sz - 1);
@@ -2590,9 +2627,31 @@ public final class Builder extends Supplies {
         for (String n : HARVEST_NAMES) { int st = StateInfo.defaultState(n); if (st > 0 && StateInfo.item[st] == item) return true; }
         return false;
     }
+    @Override long harvestLoose(int item, int n) {
+        long h0 = harvested;
+        harvestingLoose = true;
+        // (not through water, not near lava: the client mod would pause the job there. dryOnly: no search memory made for the usual footing)
+        boolean dryWas = g.dryOnly, tripWas = g.trip;
+        g.dryOnly = g.trip = true;
+        try { harvest(item, n); } finally { harvestingLoose = false; g.dryOnly = dryWas; g.trip = tripWas; unreachable.clear(); }
+        return harvested - h0;
+    }
+    private boolean harvestingLoose;
+    /** (QUARRY_HILL) Ground to dig from above: not dug at in vain before, not the bot's own, room to stand on it, something
+     *  solid under it, no water or lava that could run in, no supply container near. */
+    private boolean looseGround(int x, int y, int z) {
+        int i = g.idx(x, y, z);
+        if (quarryBad.contains(i) || scaffold.contains(i)) return false;
+        for (int k = 1; k <= 2; k++) { int a = g.get(x, y + k, z); if (!StateInfo.walkThrough[a] || StateInfo.water[a] || StateInfo.lava[a] || StateInfo.climbable[a]) return false; }
+        int under = g.get(x, y - 1, z);
+        if (StateInfo.walkThrough[under]) return false;
+        for (int d = 0; d < 4; d++) { int b = g.get(x + DXH[d], y, z + DZH[d]); if (StateInfo.water[b] || StateInfo.lava[b]) return false; }
+        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) for (int dy = -1; dy <= 3; dy++) if (isSupplyChest(x + dx, y + dy, z + dz)) return false;
+        return true;
+    }
     void harvest(int item, int n) {
         int grass = StateInfo.block[StateInfo.defaultState("grass_block")], dirtSt = StateInfo.defaultState("dirt");
-        boolean dirtFromGrass = dirtSt > 0 && StateInfo.item[dirtSt] == item && swordItem >= 0;
+        boolean dirtFromGrass = dirtSt > 0 && StateInfo.item[dirtSt] == item && (swordItem >= 0 || harvestingLoose);   // (no silk-touch tool on a client site: grass gives dirt)
         long t0 = ticks, h0 = harvested;
         harvests++;
         if (Trace.sink != null) Trace.sink.event(ticks, "harvest", cx(), cy(), cz(), mcb.build.ItemInfo.name(item));
@@ -2608,6 +2667,14 @@ public final class Builder extends Supplies {
                         int w = g.cur[g.idx(x, y, z)];
                         if (w == 0 || StateInfo.walkThrough[w]) continue;
                         int i = g.idx(x, y, z);
+                        if (harvestingLoose) {
+                            // any ground with room to stand on it, under trees too; not over a hole, not beside water or lava
+                            if ((StateInfo.item[w] == item || StateInfo.block[w] == grass) && looseGround(x, y, z)) {
+                                long d = (long) Math.abs(x - bx) + Math.abs(z - bz) + 2L * Math.abs(y - cy());
+                                if (d < bestD) { bestD = d; best = i; }
+                            }
+                            continue;
+                        }
                         boolean kind = StateInfo.item[w] == item || (dirtFromGrass && StateInfo.block[w] == grass);
                         if (kind && !quarryBad.contains(i) && !scaffold.contains(i) && g.cur[g.idx(x, y + 1, z)] == 0 && g.cur[g.idx(x, y + 2, z)] == 0 && !StateInfo.gravity[g.cur[g.idx(x, y + 1, z)]]) {
                             boolean nearChest = false;
@@ -2626,9 +2693,9 @@ public final class Builder extends Supplies {
                     quarryAllow = best;
                     forceTool = StateInfo.item[g.cur[best]] == item ? -1 : swordItem;
                     try { ok = breakUnderfoot(x, y + 1, z, x, y, z); } finally { quarryAllow = -1; forceTool = -1; }
-                    if (ok) { for (int t = 0; t < 10; t++) tick(); collectDrops(item); }
+                    if (ok) { for (int t = 0; t < 10; t++) tick(); if (harvestingLoose) collectFresh(); else collectDrops(item); }
                 }
-                if (ok && count(item) > before) { harvested += count(item) - before; bx = x; bz = z; } else { harvestFails++; quarryBad.add(best); if (++callFails >= 4) break; }
+                if (ok && count(item) > before) { harvested += count(item) - before; bx = x; bz = z; } else { harvestFails++; quarryBad.add(best); if (++callFails >= (harvestingLoose ? 8 : 4)) break; }
             }
         } finally { activity = old; }
         if (verbose) log("HARVEST " + mcb.build.ItemInfo.name(item) + ": " + (harvested - h0) + " in " + (ticks - t0) + " ticks");
@@ -2742,6 +2809,19 @@ public final class Builder extends Supplies {
         return r;
     }
 
+    /** Cells put off because the last block for them lies on the ground (at most twice each: it may never be reached). */
+    final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap lostDefers = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+    /** (QUARRY_HILL) An item of this kind lies near: the bot looks for it before the player is asked for more. */
+    boolean lostNearby(int item) {
+        if (!OWN_DROPS) {   // (with it the caller has just looked)
+            lastCollect = Math.min(lastCollect, ticks - 100);
+            if (collectDrops(item) && count(item) > 0) return true;
+        }
+        int[] li = c.lyingItems(24);
+        for (int k = 0; k + 4 < li.length; k += 5) if (li[k + 3] == item && g.in(li[k], li[k + 1], li[k + 2])) return true;
+        return false;
+    }
+
     /**
      * (the client mod) No temporary blocks carried, and none in the containers or no way to them: without them every cell
      * that needs a pillar, a bridge or a stand is skipped, one after another, the clean-up cannot reach what stands high,
@@ -2754,6 +2834,7 @@ public final class Builder extends Supplies {
         boolean out = count(scaffoldItem) == 0 && (stranded || inDepot(scaffoldItem) == 0);
         if (!out) { looseAsked = false; if (count(scaffoldItem) >= 12 || looseInStock()) lowAsked = false; return; }
         if (looseAsked) return;
+        if (quarryHill() && quarryCheck(0)) { checkScaffold(); return; }
         looseAsked = true;
         looseOut++;
         if (Trace.sink != null) Trace.sink.event(ticks, "out_of_temp", Trace.NO, 0, 0, "no loose blocks carried or in the containers");
@@ -2869,6 +2950,8 @@ public final class Builder extends Supplies {
                 // (TOOLWORK) dirt where farmland / a dirt path goes: the hoe / shovel on it
                 if (workSoil(x, y, z, t, sp, true)) return PLACED;
                 if (workToolItem(sp.tool) == ItemInfo.NONE && fetchWorkTool(sp.tool, y) && workSoil(x, y, z, t, sp, true)) return PLACED;
+                // (the client: a worn-out one is asked for as a block is)
+                if (workToolItem(sp.tool) == ItemInfo.NONE && !stranded && shortage != null && shortage.test(ItemInfo.byName(sp.tool == 4 ? "stone_hoe" : "stone_shovel")) && workSoil(x, y, z, t, sp, true)) return PLACED;
                 if (workToolItem(sp.tool) == ItemInfo.NONE) { deferWhy = "no " + (sp.tool == 4 ? "hoe" : "shovel"); return DEFER; }
                 // something on top (the game wants air there): the bot's own scaffolding / a temporary block goes away
                 // later, so the cell waits; only the target's own block above makes it final
@@ -2933,6 +3016,10 @@ public final class Builder extends Supplies {
             // the containers are read again
             // (first what the bot itself broke and what lies about: seen waiting for a slab that lay on its own roof)
             if (OWN_DROPS && count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && shortage != null) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(sp.item); }
+            // - but first, one that lies about is looked for: broken again up on the build it fell to the ground. Out of reach
+            // from here, its cell waits for the later passes, when the bot is down there (twice at most)
+            if (count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && shortage != null && quarryHill() && lostNearby(sp.item) && count(sp.item) == 0
+                && lostDefers.merge(i, 1, Integer::sum) <= 2) { deferWhy = "its block lies on the ground"; return DEFER; }
             if (count(sp.item) == 0 && !stranded && inDepot(sp.item) == 0 && shortage != null && shortage.test(sp.item)) {
                 survey();
                 mustFetch = sp.item;
@@ -3207,6 +3294,9 @@ public final class Builder extends Supplies {
             // (survival) STRAY_BOX: outside the box a change the bot did not make is the world's own (leaves updating
             // their distance, vines growing, snow): not the bot's to take down
             if (STRAY_BOX && !g.inBox(x, y, z)) continue;
+            // (MCB_QUARRYHILL) nor out in the farther part of the world: water that spread, grass that turned to dirt. The bot went to
+            // take it down, into water and to lava, or took 78 cells of a brook for its own
+            if (g.dryFar >= 0 && g.far(x, y, z)) continue;
             int t = g.tgt[i];
             // (MCB_FLUIDS) water or lava where the target has that fluid: poured, not a stray
             if (fluidWanted(x, y, z, w)) continue;
@@ -3217,6 +3307,10 @@ public final class Builder extends Supplies {
             // target leaves that cell empty: breaking it would take the whole thing)
             boolean wrong = !StateInfo.technical[w] && !StateInfo.secondary[w] && (t == 0 ? !isSupplyChest(x, y, z) : !sameKind(w, t) && !sameFamily(w, t) && w != spec(t).first);
             if (wrong && GRASS_DIRT && grassDirtHere && grassOk(i)) wrong = false;
+            // (grass that spread onto a dirt cell of the build is no stray: taken down, it would only come back)
+            if (wrong && grassForDirt && mcb.build.Judge.grassOnDirt(t, w)) wrong = false;
+            // (TOOLWORK: nor onto the soil of a farmland or path cell that waits for its tool)
+            if (wrong && t != 0 && StateInfo.workTool != null && StateInfo.workBase(w, StateInfo.workTool[t])) wrong = false;
             if (!wrong) continue;
             strays++;
             if (verbose && strays < 20) log("STRAY " + StateInfo.name(w) + " at " + rel(x, y, z) + " (target " + StateInfo.name(t) + ")");

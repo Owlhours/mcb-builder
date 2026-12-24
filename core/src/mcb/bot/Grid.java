@@ -237,6 +237,7 @@ public final class Grid {
         // (MCB_FLUIDS) no stand in poured water or lava: feet in a fluid float, and the bot cannot step out of it
         if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[get(x, y + 1, z)])) return -1;
         if (dryOnly && (wet(a) || wet(get(x, y + 1, z)))) return -1;
+        if (dryFar >= 0 && offLimits(x, y, z, a, get(x, y + 1, z))) return -1;
         // (survival) SWIM: no wading along the bottom with the head under water
         if (swimOn && StateInfo.water[a] && StateInfo.water[get(x, y + 1, z)]) return -1;
         int h = footH(a, b);
@@ -298,6 +299,36 @@ public final class Grid {
     /** The same while a client goes about a target cell that holds water (Builder.doCell0): the mod pauses the
      *  job as soon as the player is in water, so neither the stand for that cell nor the way there is in it. */
     boolean dryOnly;
+    /** (MCB_QUARRYHILL) The planner is shown more of the world than this many blocks round the box and one below its floor:
+     *  no stand in water out there. A pond at the foot of the slope came into view, the bot waded in, could not climb out
+     *  (a 26.2 player does not jump a block up out of water) and drowned. Set once, before the first search; -1: no such rule. */
+    int dryFar = -1;
+    /** (MCB_QUARRYHILL) On a trip for new temporary blocks the rules for out there hold everywhere (see {@link #dryOnly}, which is set with it). */
+    boolean trip;
+    /** (MCB_QUARRYHILL) The client mod pauses the job with lava within 4 blocks of the player (Safety, Config.hazardRadius): one more, for a step or a jump. */
+    static final int LAVA_KEEP = 5;
+    /** (MCB_QUARRYHILL) The cells of the grid within LAVA_KEEP of lava (a cube, as Safety looks); null: none near. */
+    private java.util.BitSet byLava;
+    /** Turns the rules for the farther part of the world on ({@link #dryFar}); once, before the first search: what lava there is does not change by the bot's doing. */
+    void farRules(int margin) {
+        dryFar = margin;
+        java.util.BitSet near = null;
+        int r = LAVA_KEEP;
+        for (int y = y0 - r; y < y0 + ny + r; y++) for (int z = z0 - r; z < z0 + nz + r; z++) for (int x = x0 - r; x < x0 + nx + r; x++) {
+            if (!StateInfo.lava[get(x, y, z)]) continue;
+            if (near == null) near = new java.util.BitSet(cur.length);
+            for (int cy = Math.max(y0, y - r); cy <= Math.min(y0 + ny - 1, y + r); cy++) for (int cz = Math.max(z0, z - r); cz <= Math.min(z0 + nz - 1, z + r); cz++)
+                for (int cx = Math.max(x0, x - r); cx <= Math.min(x0 + nx - 1, x + r); cx++) near.set(idx(cx, cy, cz));
+        }
+        byLava = near;
+    }
+    /** No stand out there (or anywhere, on a trip): in water, or so near lava that the client mod would stop the job. */
+    private boolean offLimits(int x, int y, int z, int feet, int head) {
+        return (trip || far(x, y, z)) && (wet(feet) || wet(head) || byLava != null && in(x, y, z) && byLava.get(idx(x, y, z)));
+    }
+    boolean far(int x, int y, int z) {
+        return y < oy - 1 || x < ox - dryFar || x >= ox + sx + dryFar || z < oz - dryFar || z >= oz + sz + dryFar;
+    }
     /** A fluid, or a waterlogged block: the feet on a slab in water are in the water too (the game's isInWater). */
     private static boolean wet(int s) { return StateInfo.fluid[s] || StateInfo.dewater[s] != s; }
     // ------------------------------------------------------------------ MCBX_PFCELL
@@ -331,6 +362,7 @@ public final class Grid {
         if (swimOn && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) return -1;
         if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[getAt(colIn, idx, x, y, z, 1)])) return -1;   // (idea-fluids)
         if (dryOnly && (wet(a) || wet(getAt(colIn, idx, x, y, z, 1)))) return -1;
+        if (dryFar >= 0 && offLimits(x, y, z, a, getAt(colIn, idx, x, y, z, 1))) return -1;
         int h = footH(a, b);
         if (h < 0) return -1;
         int top = h + 29;

@@ -178,6 +178,9 @@ public final class Site {
     public static boolean uses(Target t, int state) { return usedBlocks(t)[StateInfo.block[state]]; }
 
     /** Requirements for the cells that are not yet right in the world (what still has to be placed). */
+    /** A dirt cell the grass is on already needs no dirt. */
+    public boolean grassForDirt;
+
     public Map<Integer, Integer> stillNeeded(BlockView world) {
         Map<Integer, Integer> need = new LinkedHashMap<>();
         char[] now = snapshot(world);
@@ -185,6 +188,7 @@ public final class Site {
             int t = target.ids[i];
             if (t == 0 || StateInfo.itemCount[t] == 0) continue;
             if (Judge.rightCell(t, now[i])) continue;
+            if (grassForDirt && Judge.grassOnDirt(t, now[i])) continue;
             // there, only set otherwise (a door left open, a lever ...): the builder sets it right, no item needed
             if (now[i] != 0 && StateInfo.loose[now[i]] == StateInfo.loose[t]) continue;
             // (MCB_TOOLWORK) dirt where farmland / a path goes: only the tool's use is missing (the tools: requirements)

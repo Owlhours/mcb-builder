@@ -72,13 +72,25 @@ abstract class Moves extends BuildState {
         return m;
     }
 
+    /** The stock entry whose stand means "the chests" in the way-out questions: the first one whose container is still
+     *  there and whose stand can be stood on. (An entry stays listed when its container is lost. With the floor of its
+     *  stand gone too - a creeper, a fire - no search to it can arrive, so each ran to its limit, and out of budget
+     *  counts as a way out.) The first entry when none is left; a depot's chests are never lost. */
+    Site.Stock home() {
+        Site.Stock first = stock.get(0);
+        if (depot) return first;
+        for (Site.Stock s : stock)
+            if ((!g.in(s.chestX, s.chestY, s.chestZ) || isContainerHere(s.chestX, s.chestY, s.chestZ)) && g.stand16(s.ax, s.ay, s.az) >= 0) return s;
+        return first;
+    }
+
     /** Is there a way from cell (x,y,z) back to the supply chests without breaking through the build? */
     boolean wayOut(int x, int y, int z) { return wayOut(x, y, z, false); }
 
     /** @param breaking also count a way that breaks through the build (by hand, in reasonable time) */
     boolean wayOut(int x, int y, int z, boolean breaking) {
         trapChecks++;
-        Site.Stock first = stock.get(0);
+        Site.Stock first = home();
         int ax = standX(first), ay = standY(first), az = standZ(first);
         int[] path = java.util.Arrays.copyOf(nav.path, nav.length * 3);
         byte[] move = java.util.Arrays.copyOf(nav.move, nav.length);
@@ -187,7 +199,7 @@ abstract class Moves extends BuildState {
 
     boolean plainWayOut(int x, int y, int z) {
         trapChecks++;
-        Site.Stock first = stock.get(0);
+        Site.Stock first = home();
         int ax = standX(first), ay = standY(first), az = standZ(first);
         int[] path = java.util.Arrays.copyOf(nav.path, nav.length * 3);
         byte[] move = java.util.Arrays.copyOf(nav.move, nav.length);
@@ -273,7 +285,7 @@ abstract class Moves extends BuildState {
      */
     int exitLevel(int x, int y, int z) {
         if (plainWayOut(x, y, z)) return 2;
-        Site.Stock first = stock.get(0);
+        Site.Stock first = home();
         int ax = standX(first), ay = standY(first), az = standZ(first);
         int[] path = java.util.Arrays.copyOf(nav.path, nav.length * 3);
         byte[] move = java.util.Arrays.copyOf(nav.move, nav.length);

@@ -79,6 +79,20 @@ public final class ClientRun {
 
     /** (checks) Temporary blocks and scaffolding put in the chests instead of the usual plenty; -1: the usual. */
     public static int looseSupply = -1, scaffoldingSupply = -1;
+    /** (checks) Everything is carried and there are no containers, as after a gathering run (mcbc.Job.addPlaceholders);
+     *  and what is broken drops, as in a survival world (the headless world has block drops off otherwise). */
+    public static boolean carryAll;
+    /** (checks, with carryAll) The kind of temporary block carried; null: the one the site prefers. */
+    public static Item looseKind;
+    /** (checks) A recorded site: the build stands at floorY (instead of on the flat ground), the bot starts at startAt
+     *  (from the box's corner) and carries just this (with carryAll). Null / MIN_VALUE: the usual. */
+    public static int floorY = Integer.MIN_VALUE;
+    public static double[] startAt;
+    public static Map<Item, Integer> carried;
+    /** (checks) The last run's supply counters (mcb.bot.ModView.supplyStats). */
+    public static String lastStats = "";
+    /** (checks) Called with the world before the bot joins: ox, oy, oz of the box (to shape the ground round it). */
+    public static java.util.function.Consumer<int[]> ground;
     /** (checks) The share of the build material put in the chests (1: all of it and the usual extra). */
     public static double materialShare = 1;
     /** (checks) Called with the bot and the container reader before the containers are read (the reader can move
@@ -104,17 +118,20 @@ public final class ClientRun {
         int[] sxz = BuildRun.siteXZ(); int ox = sxz[0], oz = sxz[1];
         int oy = env.level.getMinY();   // (the first air layer above the ground)
         { BlockPos.MutableBlockPos g = new BlockPos.MutableBlockPos(ox, oy, oz); while (!env.level.getBlockState(g).isAir()) g.setY(++oy); }
+        if (floorY != Integer.MIN_VALUE) oy = floorY;
         // (descent experiment, a ceiling only) MCB_CLIENT_FREEFALL=1: no fall damage and no cap on planned drops
         boolean freeFall = System.getenv("MCB_CLIENT_FREEFALL") != null;
         if (freeFall) maxFall16 = mcb.bot.Nav.NO_FALL_LIMIT;
         env.setFallDamage(!freeFall);
+        if (carryAll) env.level.getGameRules().set(net.minecraft.world.level.gamerules.GameRules.BLOCK_DROPS, true, env.server);
         // ---- the supply chests: laid out and filled as for a headless run (same counts), but not known to the bot
         Site dry = new Site(target, ox, oy, oz, null);
         int scaffoldCount = (int) Math.min(64L * 54 * 20, 64 * 27 + target.blocks * 3 + 64L * target.sy * 2);
         int towerCount = (int) Math.min(64L * 54 * 20, 64 * 27 + target.blocks * 3 + 64L * target.sy * 8);
         if (looseSupply >= 0) scaffoldCount = looseSupply;
         if (scaffoldingSupply >= 0) towerCount = scaffoldingSupply;
-        List<BlockPos> chests = placeChests(env, target, dry, ox, oy, oz, scaffoldCount, towerCount);
+        if (ground != null) ground.accept(new int[] {ox, oy, oz});
+        List<BlockPos> chests = carryAll ? List.of() : placeChests(env, target, dry, ox, oy, oz, scaffoldCount, towerCount);
         // ---- mcbc.Job's layout: the box, the containers, 2 more round them, then a margin of 6
         int x0 = ox, z0 = oz, x1 = ox + target.sx - 1, z1 = oz + target.sz - 1;
         List<Container> containers = new ArrayList<>();
@@ -127,10 +144,11 @@ public final class ClientRun {
             x0 = Math.min(x0, p.getX() - 2); z0 = Math.min(z0, p.getZ() - 2); x1 = Math.max(x1, p.getX() + 2); z1 = Math.max(z1, p.getZ() + 2);
             if (c.other != null) { x0 = Math.min(x0, c.other.getX() - 2); z0 = Math.min(z0, c.other.getZ() - 2); x1 = Math.max(x1, c.other.getX() + 2); z1 = Math.max(z1, c.other.getZ() + 2); }
         }
-        int m = 6;
+        int m = mcb.bot.ModView.siteMargin(chests.isEmpty());
         int gx0 = x0 - m, gz0 = z0 - m, gx1 = x1 + m, gz1 = z1 + m;
         int top = Math.min(8, env.level.getMaxY() - (oy + target.sy));
         int gy1 = oy - 1 + target.sy + 1 + Math.max(0, top) - 1;
+        int gy0 = Math.min(oy - 1, Math.max(env.level.getMinY(), oy - mcb.bot.ModView.siteDepth(chests.isEmpty())));
         for (Container c : containers) findAccess(env, c, gx0, gz0, gx1, gz1, oy);
         int pm = killAtPlaced >= 0 ? 18 : 2;   // (a death: the wider pickup grid's chunks too)
         env.pinSite(gx0 - pm, gz0 - pm, gx1 + pm, gz1 + pm, ox, oz - 2);
@@ -138,19 +156,30 @@ public final class ClientRun {
         DetRand.resetEntityIds(DetRand.PLAYER_IDS);   // (MCB_DETRAND, see there)
         BotClient client = env.join("Bot" + (ox / 64), ox + 0.5 + Math.floorMod(seed, Math.max(1, Math.min(target.sx, 12))), oy, oz - 2 + 0.5);
         DetRand.reset(env, client, seed);   // MCB_DETRAND: drops repeat (no-op otherwise)
+        if (carryAll) {
+            List<ItemStack> all = new ArrayList<>();
+            if (carried != null) for (var e : carried.entrySet()) addStacks(all, e.getKey(), e.getValue());
+            else {
+            addStacks(all, looseKind != null ? looseKind : mcb.mc.BlockFacts.item(dry.scaffoldItem), scaffoldCount);
+            addStacks(all, Items.SCAFFOLDING, towerCount);
+            for (Map.Entry<Integer, Integer> e : dry.requirements().entrySet()) addStacks(all, mcb.mc.BlockFacts.item(e.getKey()), e.getValue());
+            }
+            if (startAt != null) client.adminTeleport(ox + startAt[0], oy + startAt[1], oz + startAt[2]);
+            for (ItemStack st : all) if (!client.player.getInventory().add(st)) throw new IllegalStateException("more than the bot can carry");
+        }
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
         // ---- the grid from the world (mcbc.Job.run)
-        int nx = gx1 - gx0 + 1, nz = gz1 - gz0 + 1, ny = gy1 - (oy - 1) + 1;
+        int nx = gx1 - gx0 + 1, nz = gz1 - gz0 + 1, ny = gy1 - gy0 + 1;
         int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        Grid grid = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, gx0, gz0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
+        Grid grid = new Grid(ox, oy, oz, target.sx, target.sy, target.sz, target.ids, gx0, gy0, gz0, nx, nz, ny, Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()), false);
         var level = env.level;
         grid.outside = (x, y, z) -> {
             if (!BotClient.loaded(level, x, z)) return stone;
             int id = Block.getId(level.getBlockState(new BlockPos(x, y, z)));
             return StateInfo.air[id] ? 0 : id;
         };
-        readGrid(level, grid, oy, gy1, gx0, gz0, gx1, gz1, stone);
+        readGrid(level, grid, gy0 + 1, gy1, gx0, gz0, gx1, gz1, stone);
         client.clearChanges();
         client.takeLoadedChunks();
         if (oracle == null) oracle = new mcb.env.ServerOracle(env);
@@ -163,6 +192,12 @@ public final class ClientRun {
             site0.stock.add(st);
             site0.containerBlocks.add(c.pos.asLong());
             if (c.other != null) site0.containerBlocks.add(c.other.asLong());
+        }
+        if (containers.isEmpty()) {   // (mcbc.Job.addPlaceholders: the start cell stands in for the supply place)
+            BlockPos at = client.player.blockPosition();
+            Site.Stock st = new Site.Stock(mcb.build.ItemInfo.AIR, 0, at.getX(), at.getY(), at.getZ(), 0);
+            st.ax = at.getX(); st.ay = at.getY(); st.az = at.getZ(); st.px = at.getX() + 0.5; st.py = at.getY(); st.pz = at.getZ() + 0.5;
+            site0.stock.add(st);
         }
         Builder reader = ClientPlanner.builder(client, grid, site0, oracle, maxFall16);
         reader.maxTicks = Long.MAX_VALUE;
@@ -212,7 +247,7 @@ public final class ClientRun {
             for (int i = 0; i < 45; i++) client.tick();
             if (Boolean.getBoolean("mcb.verbose")) System.out.println("REVIVED alive=" + client.player.isAlive() + " loaded=" + client.player.connection.hasClientLoaded() + " hp=" + client.player.getHealth() + " mode=" + client.player.gameMode() + " removed=" + client.player.isRemoved() + " pos=" + client.x() + "," + client.y() + "," + client.z() + " dead=" + client.dead());
             // ---- mcbc.Job.run again: the site, the dropped items, the containers, the start check
-            readGrid(level, grid, oy, gy1, gx0, gz0, gx1, gz1, stone);
+            readGrid(level, grid, gy0 + 1, gy1, gx0, gz0, gx1, gz1, stone);
             client.clearChanges();
             client.takeLoadedChunks();
             Site s0 = new Site(target, ox, oy, oz, carried(client));
@@ -257,7 +292,7 @@ public final class ClientRun {
                 out.climbPicked = r2.pickUpAroundClimbing(out.diedAt[0], out.diedAt[1], out.diedAt[2], dr, 5000);
                 if (out.climbPicked == 0) break;
             }
-            readGrid(level, grid, oy, gy1, gx0, gz0, gx1, gz1, stone);
+            readGrid(level, grid, gy0 + 1, gy1, gx0, gz0, gx1, gz1, stone);
             client.clearChanges();
             client.takeLoadedChunks();
             out.climbLeft = out.climbPicked < 0 ? -1 : r2.scaffoldLeft();
@@ -266,6 +301,7 @@ public final class ClientRun {
             else b.status = "not started again: " + out.restart;
         }
         out.status = b.status;
+        lastStats = mcb.bot.ModView.supplyStats(b) + " " + java.util.Arrays.toString(b.pickWhy);
         out.ticks = ticks0 + b.ticks; out.placed = placed0 + b.placed; out.broken = broken0 + b.broken; out.trips = trips0 + b.trips;
         out.scaffoldPlaced = b.scaffoldPlaced; out.scaffoldLeft = b.scaffoldLeft();
         out.ladder = new long[] { b.scaffoldRemoved, b.looseOut, b.freed, b.freedUp, b.freedDown, b.scaffoldPeak };

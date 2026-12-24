@@ -170,6 +170,7 @@ Values the planner reads at class load; each default is the value the code runs 
 | `MCB_QUARRY_N` | 192 | Quarry: at most this many blocks a trip. |
 | `MCB_QUARRY_GAP` | 4000 | Quarry: at most once every this many ticks. |
 | `MCB_QUARRY_MARGIN` | 20 | Headless runner, capped depot: the margin of ground round the build to dig from (0 = no quarry ground). |
+| `MCB_QUARRYHILL` | off | Quarry on client sites: digs the top block of each column round the site (a slope, a wood), not only ground at the height of the box's floor. It goes when fewer than a sixteenth of the build's blocks are carried (8 to 32) or they have run out, and brings them up to an eighth (16 to 192); on such a trip the bot stands neither in water nor within 5 blocks of lava. A build block that lies on the ground out of reach is waited for (twice at most) before the player is asked for more. Without supply containers the planner is shown 12 blocks round the box and 12 below its floor (otherwise 6 and 1); out there it leaves the world's own changes alone and fetches only drops it needs. A client started with JVM flags: `-Dmcb.quarryHill=true`. |
 | `MCB_GIVE_COST` | 0 | All-kinds cheat: a fetch from storage at hand costs this many ticks standing still. |
 | `MCB_PICK_DY` | 0.4 | Choice of the next cell (armed from a checkpoint's tick): weight of the height difference. |
 | `MCB_PICK_UP` | 0 | Choice of the next cell (armed): extra weight per block for cells above the bot. |

@@ -296,6 +296,9 @@ abstract class Supplies extends Scaffolds {
                     int x = li[k], y = li[k + 1], z = li[k + 2];
                     if (!g.in(x, y, z) || (cx() == x && cy() == y && cz() == z)) continue;
                     if (onRope && Math.abs(y - cy()) > 1) continue;
+                    // (MCB_QUARRYHILL) out in the farther part of the world only what it needs: with temporary blocks enough it went 11 blocks
+                    // off for one before a build of a single block, and stood behind a brook
+                    if (g.dryFar >= 0 && g.far(x, y, z) && !(wantItem && it == want) && looseCarried() >= quarryLow()) continue;
                     int key = g.idx(x, y, z);
                     if (ticks - collectFailed.getOrDefault(key, Long.MIN_VALUE / 2) < 1200) continue;
                     double dx = x + 0.5 - c.x(), dy = y - c.y(), dz = z + 0.5 - c.z();
@@ -551,6 +554,24 @@ abstract class Supplies extends Scaffolds {
         return isLoose(it) ? it : ItemInfo.NONE;
     }
 
+    /** MCB_QUARRYHILL (client sites; off by default): the quarry digs the ground where it lies, the top block of each
+     *  column of the grid (Builder.harvest), not only at the height of the box's floor. On a slope or among trees next to
+     *  none of it lies at that height, while there the drops of the bot's temporary blocks fall out of its reach (down
+     *  the slope, onto the leaves): the blocks it started with ran out and the cells up high were skipped. It is also
+     *  asked for once they have run out, before the player is. */
+    static final boolean QUARRY_HILL = Sw.env("MCB_QUARRYHILL") != null || Boolean.getBoolean("mcb.quarryHill");   // (the property: a client started with JVM flags)
+    boolean quarryHill() { return QUARRY_HILL && !depot; }
+    /** (QUARRY_HILL) What a trip brings the blocks carried up to: an eighth of the build's blocks. A small build gets by with what it
+     *  carries: a trip before each of them cost more ticks than the build, and led some to lava or water. */
+    int quarryUpTo() { return (int) Math.max(16, Math.min(QUARRY_N, cellsInTarget() / 8)); }
+    /** (QUARRY_HILL) With fewer than this carried it goes for more. */
+    int quarryLow() { return Math.min(QUARRY_MIN, quarryUpTo() / 2); }
+    private long targetCells = -1;
+    private long cellsInTarget() {
+        if (targetCells < 0) { targetCells = 0; for (int t : g.tgt) if (t != 0) targetCells++; }
+        return targetCells;
+    }
+
     void quarryCheck() { quarryCheck(0); }
 
     /** True if it dug (the bot has moved). need: loose blocks the next climb takes. */
@@ -561,12 +582,12 @@ abstract class Supplies extends Scaffolds {
         long have = looseCarried() + count(towerItem);
         for (int st : looseStates) have += inDepot(StateInfo.item[st]);
         have += inDepot(scaffoldItem) + inDepot(towerItem);
-        if (have >= Math.max(QUARRY_MIN, need) || freeSlots() < 2) return false;
+        if (have >= Math.max(quarryHill() ? quarryLow() : QUARRY_MIN, need) || freeSlots() < 2) return false;
         lastQuarry = ticks;
         quarrying = true;
         long t0 = ticks, d0 = quarryDug;
         String old = enter("quarry");
-        try { quarry(qi); } finally { activity = old; quarrying = false; quarryAllow = -1; }
+        try { if (quarryHill()) quarryDug += harvestLoose(qi, Math.max(quarryUpTo(), need) - looseCarried()); else quarry(qi); } finally { activity = old; quarrying = false; quarryAllow = -1; }
         quarryRuns++; quarryTicks += ticks - t0;
         if (verbose) log("QUARRY: dug " + (quarryDug - d0) + " in " + (ticks - t0) + " ticks; carried loose " + looseCarried());
         // go on with the dug kind when it is now the one carried most (several loose kinds: the planner counts only the one in use)

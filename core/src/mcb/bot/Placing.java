@@ -539,7 +539,7 @@ abstract class Placing extends Moves {
         workUses++;
         tick();
         // (a client sees the change when the server's answer comes: without the wait every cell was clicked again, or put off)
-        for (int w = 0; w < 12 && g.get(x, y, z) == before; w++) tick();
+        for (int w = 0; w < c.answerTicks(12) && g.get(x, y, z) == before; w++) tick();
         int now = g.get(x, y, z);
         if (verbose && failLogs++ < 300 && now == before) log("toolwork " + rel(x, y, z) + ": use did nothing: hit " + hit + " held " + ItemInfo.name(heldItem()) + " above " + StateInfo.name(g.get(x, y + 1, z)) + " pred " + oracle.predictUse(tool, hit));
         return now != before && StateInfo.block[now] == StateInfo.block[t];

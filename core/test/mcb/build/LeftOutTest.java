@@ -190,4 +190,50 @@ public class LeftOutTest {
         assertEquals(1, o.cells);
         assertEquals(1 + 1, new Site(t, 0, 0, 0).requirements().get(I_BEDROCK));   // (bedrock and the chest share an item id here)
     }
+
+    // ---- what can't be had, left out as asked
+
+    /** The highest go, so what stands under them stands; what leans on them goes too, and is off the bill. */
+    @Test void soManyOfAnItemFromTheTopDown() {
+        Target t = wall(new int[] {PLANKS, PLANKS, PLANKS}, new int[] {PLANKS, PLANKS, PLANKS}, new int[] {AIR, AIR, LANTERN});
+        LeftOut o = LeftOut.of(t, new char[9], NOTHING, Map.of(I_PLANKS, 2), SURVIVAL);
+        assertEquals(Map.of(I_PLANKS, 4), bill(o.target, new char[9]));
+        assertEquals(Map.of(I_PLANKS, 2), o.gaps);
+        assertEquals(Map.of(I_LANTERN, 1), o.leaning);
+        assertTrue(o.items.isEmpty());
+        assertEquals("2 item" + I_PLANKS + " (needs mobs); can't stay without them: 1 item" + I_LANTERN, o.text(it -> "item" + it, it -> "needs mobs"));
+    }
+
+    /** What stands already is not asked for again: after a death the same cells are left out, not two more. */
+    @Test void cellsThatStandDoNotCount() {
+        Target t = wall(new int[] {PLANKS, PLANKS, PLANKS, PLANKS});
+        char[] now = {(char) PLANKS, (char) PLANKS, 0, 0};
+        LeftOut o = LeftOut.of(t, now, NOTHING, Map.of(I_PLANKS, 2), SURVIVAL);
+        assertEquals(Map.of(), bill(o.target, now));
+        assertEquals(2, o.cells);
+        LeftOut first = LeftOut.of(t, new char[4], NOTHING, Map.of(I_PLANKS, 2), SURVIVAL);
+        assertEquals(new String(first.target.ids), new String(o.target.ids));
+    }
+
+    /** Beside blocks no player gets: one list, each with its reason. */
+    @Test void oneListForAllReasons() {
+        Target t = wall(new int[] {PLANKS, BEDROCK, PLANKS, TORCH});
+        LeftOut o = LeftOut.of(t, new char[4], NOTHING, Map.of(I_TORCH, 1), SURVIVAL);
+        assertEquals(Map.of(I_PLANKS, 2), bill(o.target, new char[4]));
+        assertEquals("1 item" + I_TORCH + " (can't be had here); 1 item" + I_BEDROCK + " (no player gets these in survival, and you have none)", o.text(it -> "item" + it));
+    }
+
+    @Test void theJudgeStillMissesThem() {
+        Target t = wall(new int[] {PLANKS, PLANKS});
+        LeftOut o = LeftOut.of(t, new char[2], NOTHING, Map.of(I_PLANKS, 1), SURVIVAL);
+        assertEquals(1, Judge.judge(t, o.target.ids.clone(), SURVIVAL).missing);
+    }
+
+    /** What else is not built stands in the same list, also when no cell is left out. */
+    @Test void whatOthersLeaveOutIsInTheSameList() {
+        Target t = wall(new int[] {PLANKS, PLANKS});
+        GapList more = new GapList().add("unknown block", "mod:thing", 4);
+        assertEquals("4 mod:thing (unknown block)", LeftOut.of(t, new char[2], NOTHING, SURVIVAL).text(it -> "item" + it, it -> null, more));
+        assertEquals("4 mod:thing (unknown block); 1 item" + I_PLANKS + " (needs mobs)", LeftOut.of(t, new char[2], NOTHING, Map.of(I_PLANKS, 1), SURVIVAL).text(it -> "item" + it, it -> "needs mobs", more));
+    }
 }
