@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/deps.sh
-client_cp; fabric_cp; optional_cp; junit_cp
-CP="$CLIENT_CP:$FABRIC_CP${OPTIONAL_CP:+:$OPTIONAL_CP}"
+client_cp; fabric_cp; optional_cp; junit_cp; asm_cp   # (asm: a test that touches FabricLoader)
+CP="$CLIENT_CP:$FABRIC_CP${OPTIONAL_CP:+:$OPTIONAL_CP}:$ASM_CP"
 W=build/test-client; rm -rf "$W"; mkdir -p "$W"
 # shellcheck disable=SC2046
 compile "$W/main" "$CP" core/src adapter/src adapter/client/src $(version_src client)

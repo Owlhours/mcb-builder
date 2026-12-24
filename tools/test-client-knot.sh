@@ -23,12 +23,9 @@ want=" $* "; classes=()
 while IFS= read -r c; do
     if [ $# -eq 0 ] || [[ "$want" == *" ${c##*.} "* ]]; then classes+=("$c"); fi
 done < <(cd "$W/test" && find . -name '*Test.class' | sed 's|^\./||; s|\.class$||; s|/|.|g' | sort)
-# (the ones with the fake Baritone in a JVM of their own: it takes the place of a final field, which compiled code keeps for good)
-# (and the ones that start the mod: what it declares then may not have been read before)
-fake=(); start=(); rest=(); for c in "${classes[@]}"; do if [[ $c == *EntrypointTest ]]; then start+=("$c"); elif grep -q "FakeBaritone" "adapter/client/test-knot/${c//.//}.java"; then fake+=("$c"); else rest+=("$c"); fi; done
 [ ${#classes[@]} -gt 0 ] || { echo "no such test: $*" >&2; exit 2; }
 WITH=${BARITONE_URL:+$DEPS/$(basename "$BARITONE_URL")}   # (a mod some part is built against and its tests run with: pinned by that part)
-GAME_LWJGL=$(ls "$DEPS"/lwjgl-3*.jar 2>/dev/null | tr '\n' ':')   # (the game's own, with its natives, if somebody put it there: *EntrypointTest then starts Tactical View too)
+GAME_LWJGL=$(ls "$DEPS"/lwjgl-3*.jar 2>/dev/null | tr '\n' ':' || true)   # (the game's own, with its natives, if somebody put it there: *EntrypointTest then starts Tactical View too)
 ROOTDIR=$PWD; cd "$W/game"   # (the game writes its logs where it is started)
 # (ownWalk, ownMine: of the gathering part, whose tests watch Baritone walk)
 run() { [ $# -gt 0 ] || return 0
@@ -38,4 +35,18 @@ nice timeout "${TEST_LIMIT:-900}" java -Dmcbc.ownWalk=${OWN_WALK:-off} -Dmcbc.ow
     -Dfabric.addMods="$ROOTDIR/$W/mod.jar:$DEPS/fabric-api-$FABRIC_API.jar${WITH:+:$WITH}" \
     -cp "$ROOTDIR/$W/test:$ASM_CP:$FABRIC_CP:$JUNIT_CP:$GAME_LWJGL$CLIENT_CP" KnotTests . "$@"
 }
-rc=0; run "${fake[@]}" || rc=1; run "${start[@]}" || rc=1; run "${rest[@]}" || rc=1; exit $rc
+# Each class in a JVM of its own: they put different stand-ins in Baritone's place (a final field, which compiled code keeps
+# for good), and the client and the server are one per JVM.
+passed=0; failed=0
+for c in "${classes[@]}"; do
+    walk=; [[ "${c##*.}" == OwnWalk* ]] && walk=on   # (the own walker's tests: with it off they would test nothing)
+    mine=; grep -q "Runs with -Dmcbc.ownMine=tunnel" "$ROOTDIR/adapter/client/test-knot/${c//.//}.java" && mine=tunnel   # (the miner's: it is off by default)
+    OWN_MINE=${mine:-${OWN_MINE:-off}} OWN_WALK=${walk:-${OWN_WALK:-off}} run "$c" > "$ROOTDIR/$W/$c.log" 2>&1 && rc=0 || rc=$?
+    line=$(grep "^client tests: " "$ROOTDIR/$W/$c.log" | tail -1 || true)
+    if [ -z "$line" ]; then echo "$c: ended without a result (exit $rc), see $W/$c.log"; tail -5 "$ROOTDIR/$W/$c.log"; failed=$((failed + 1)); continue; fi
+    n=($(grep -o '[0-9]*' <<< "$line")); passed=$((passed + n[0])); failed=$((failed + n[1]))
+    echo "$c: ${line#client tests: }"
+    [ $rc -eq 0 ] || sed -n '/^Failures (/,$p' "$ROOTDIR/$W/$c.log"
+done
+echo "client tests: $passed passed, $failed failed"
+[ "$failed" -eq 0 ] && [ "$passed" -gt 0 ]
