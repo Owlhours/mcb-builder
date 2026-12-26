@@ -70,6 +70,8 @@ public final class TestHooks {
                 number(body, "x"), number(body, "y"), number(body, "z"))))
             .route("POST", "/chat", body -> onClient(() -> HookActions.chat(text(body, "text"))))
             .route("POST", "/blocks", body -> onClient(() -> HookActions.blocks(body)))
+            .route("POST", "/quit", body -> onClient(() -> { net.minecraft.client.Minecraft.getInstance().stop(); return true; }))   // (as the window's close button)
+            .route("POST", "/world", body -> onClient(() -> HookActions.world(text(body, "name"), text(body, "how").equals("leave"))))
             .route("POST", "/areatask", body -> onClient(() -> AreaTaskHook.command(body)))
             .route("GET", "/ping", body -> {
                 Map<String, Object> pong = new LinkedHashMap<>();

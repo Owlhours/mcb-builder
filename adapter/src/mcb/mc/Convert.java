@@ -53,6 +53,7 @@ public final class Convert {
 
     /** Client.plain: what a stack has beyond a fresh one of its kind is its components patch; how worn it is does not count. */
     public static boolean plain(ItemStack s) {
+        // (forget: 26.3's DataComponentPatch has no entrySet)
         return s.getComponentsPatch().forget(t -> t == net.minecraft.core.component.DataComponents.DAMAGE || t == net.minecraft.core.component.DataComponents.REPAIR_COST).isEmpty();
     }
 

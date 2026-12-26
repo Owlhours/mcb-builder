@@ -38,8 +38,7 @@ public final class WaterHold {
         }
         if (drove) {
             drove = false;
-            var at = p.blockPosition();
-            if (p.isInWater() && mc.level.getFluidState(at).getFlow(mc.level, at).lengthSqr() > 0) {
+            if (p.isInWater() && pushed(mc, p)) {
                 Vec3 here = p.position();
                 boolean near = dry != null && Math.abs(dry.y - here.y) <= 1.2 && Math.hypot(dry.x - here.x, dry.z - here.z) <= 3;
                 target = near ? dry : here;
@@ -72,6 +71,18 @@ public final class WaterHold {
         input.jump = p.isUnderWater() || p.horizontalCollision && target.y >= p.getY() - 0.1;
         // (out of the water the edge of a drop holds a sneaking player)
         input.sneak = p.onGround() && !p.isInWater();
+    }
+
+    /** Does water run in any cell the body reaches into? Not only the one under its middle: a tenth of a block of the body in the
+     *  stream is enough to be carried along (an iron farm's rim: middle over the dry cell, no hold, into the lava). */
+    private static boolean pushed(Minecraft mc, LocalPlayer p) {
+        var b = p.getBoundingBox().deflate(0.001);
+        for (var at : net.minecraft.core.BlockPos.betweenClosed(net.minecraft.core.BlockPos.containing(b.minX, b.minY, b.minZ),
+                net.minecraft.core.BlockPos.containing(b.maxX, b.maxY, b.maxZ))) {
+            var f = mc.level.getFluidState(at);
+            if (f.is(net.minecraft.tags.FluidTags.WATER) && at.getY() + f.getHeight(mc.level, at) > b.minY && f.getFlow(mc.level, at).lengthSqr() > 0) return true;
+        }
+        return false;
     }
 
     private static void letGo(Minecraft mc) {

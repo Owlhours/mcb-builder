@@ -110,7 +110,9 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 
 | switch | default | what it does |
 |---|---|---|
+| `-Dmcbc.jobs` | on | Job memory: a gather-and-build is kept on disk (config/mcb-jobs) and goes on by itself after a crash, a restart, a kick or up to three deaths; never after /mcbc stop or after the player left (then /mcbc resume). `off`: nothing is kept, a job ends with the game. |
 | `-Dmcbc.bulk` | off | Gather run: a build whose material is over one inventory load is gathered a load at a time into chest caches (or carried shulker boxes), then carried to the site. `auto`: above the size limit; `on`: any size. The caches are written to a ledger, and each is opened and checked before it is used or broken. |
+| `-Dmcbc.recover` | on | Gather run, recovery rules: after a failed step it goes on another way (again, from elsewhere, the thing set aside, home and afresh), at most 40 rounds or 60 minutes without gain, then it ends and says why. Not in the Nether. `report`: only says in the log when it seems stuck or slow. `off`: three equal failures or one failed walk home end the run. |
 | `-Dmcbc.bulkMinSlots` | 24 | `mcbc.bulk`: the size limit of `auto`, in inventory slots of material. |
 | `-Dmcbc.bulkBatchSlots` | 16 | `mcbc.bulk`: slots of the goal gathered before it is put away. |
 | `-Dmcbc.bulkFullFree` | 4 | `mcbc.bulk`: a load is put away when the inventory has this few free slots left. |

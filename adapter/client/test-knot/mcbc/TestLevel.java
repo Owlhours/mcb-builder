@@ -32,7 +32,7 @@ public class TestLevel extends ClientLevel {
     public static TestLevel install(Minecraft mc) {
         TestLevel lv = TestClient.blank(TestLevel.class);
         lv.cells = new HashMap<>();
-        for (String f : new String[] {"connection", "registryAccess"}) TestClient.set(lv, f, TestClient.get(mc.level, f));
+        for (String f : new String[] {"connection", "registryAccess", "clientLevelData"}) TestClient.set(lv, f, TestClient.get(mc.level, f));
         TestClient.set(mc, "level", lv);
         LocalPlayer p = TestClient.blank(LocalPlayer.class);
         EntityEquipment worn = new PlayerEquipment(p);

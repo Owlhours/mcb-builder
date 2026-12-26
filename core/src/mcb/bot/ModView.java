@@ -19,6 +19,13 @@ public final class ModView {
      *  MCB_QUARRYHILL wide and deep enough to dig new ones on a slope, and to fetch what fell down it). */
     public static int siteMargin(boolean carried) { return carried && Supplies.QUARRY_HILL ? 12 : 6; }
     public static int siteDepth(boolean carried) { return carried && Supplies.QUARRY_HILL ? 12 : 1; }
+    /** A supply container that came while the build ran (put down on a fetch for it): known from here on, read at the next survey.
+     *  The first one of a build without any takes the place of the stand-in cell. */
+    public static void addSupply(Builder b, mcb.build.Site.Stock st, long... blocks) {
+        if (b.supplyBlocks.isEmpty()) b.stock.clear();
+        b.stock.add(st);
+        for (long p : blocks) { b.supplyBlocks.add(p); b.site.containerBlocks.add(p); }
+    }
     public static int looseItem(Builder b) { return b.scaffoldItem; }
     /** (the RESULT line) What the bot picked up of its drops (all collects; those of THRIFT), the pieces of its ways
      *  it left standing, the loose blocks it carries, whether THRIFT is on now, and its ticks by activity. */

@@ -149,18 +149,18 @@ public final class Site {
         return need;
     }
     /**
-     * (MCB_FLUIDS) Water buckets a player has to bring for the water still missing: one for each source or waterlogged cell that is not so
-     * yet, {@link #FLUID_WATER_CAP} at most (as {@link #requirements} stocks them). 0 without the switch.
+     * (MCB_FLUIDS) Buckets of water (or lava) a player has to bring for what is still missing: one for each source (for water also each
+     * waterlogged) cell that is not so yet, the cap of {@link #requirements} at most. 0 without the switch.
      */
-    public int waterBucketsNeeded(BlockView world) {
+    public int bucketsNeeded(BlockView world, boolean lava) {
         if (!Target.FLUIDS || target.fluid == null) return 0;
         char[] now = snapshot(world);
         int n = 0;
         for (int i = 0; i < target.ids.length; i++) {
             int f = target.fluid[i];
-            if (f != 0 && !StateInfo.lava[f] && now[i] != f) n++;
+            if (f != 0 && StateInfo.lava[f] == lava && now[i] != f) n++;
         }
-        return Math.min(n, FLUID_WATER_CAP);
+        return Math.min(n, lava ? FLUID_LAVA_CAP : FLUID_WATER_CAP);
     }
 
     /** (MCB_FLUIDS) how many water buckets the owner's supply holds at most (MCB_FLUIDS_WCAP), lava buckets (MCB_FLUIDS_LCAP). */

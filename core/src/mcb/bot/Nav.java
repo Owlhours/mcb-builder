@@ -1776,7 +1776,8 @@ public final class Nav {
         }
         // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
         if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
-            && (virtualStand || Ray.fullOutline(gAt(true, i, x, y, z, -1))) && ((gAt(sideIn, ni, nx, y, nz, -1) == 0) || (Body.FLOOD_SEAL && StateInfo.water[gAt(sideIn, ni, nx, y, nz, -1)])) && scaffoldOk.ok(nx, y - 1, nz)) {
+            && (virtualStand || Ray.fullOutline(gAt(true, i, x, y, z, -1))) && ((gAt(sideIn, ni, nx, y, nz, -1) == 0) || (Body.FLOOD_SEAL && StateInfo.water[gAt(sideIn, ni, nx, y, nz, -1)])) && scaffoldOk.ok(nx, y - 1, nz)
+            && !StateInfo.fenceGate[gAt(sideIn, ni, nx, y, nz, 1)]) {   // (leaning out, the eye is in that cell: a gate there takes the click, as in towerBase)
             // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
             relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
         }
@@ -1812,7 +1813,7 @@ public final class Nav {
         if (gapNow && h == 0 && !dug && headUp && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
             && !(floorTower || onScaffold || virtualStand)) gapMoves(i, x, y, z, c);
         // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
-        if (scaffoldOk != null && h == 0 && headUp && (gAt(true, i, x, y, z, 0) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 1)] && scaffoldOk.ok(x, y, z)
+        if (scaffoldOk != null && h == 0 && headUp && (gAt(true, i, x, y, z, 0) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 1)] && !StateInfo.fenceGate[gAt(true, i, x, y, z, 1)] && scaffoldOk.ok(x, y, z)   // (a gate at head height takes the click: towerBase)
             && (virtualStand || dug || flatTop(gAt(true, i, x, y, z, -1)))) {
             relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
         }
@@ -2092,6 +2093,9 @@ public final class Nav {
         int below = g.get(x, y - 1, z);
         if (StateInfo.scaffolding[below]) return true;
         if (!StateInfo.sturdyTop[below]) return false;
+        // under a gate, open or shut, no first piece goes in: the eye is inside the gate's cell and the click down hits the
+        // gate. (An iron farm: planned again for every piece of the clean-up, 38 scaffolds stayed.)
+        if (StateInfo.fenceGate[g.get(x, y + 1, z)]) return false;
         return !(g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z)));
     }
 

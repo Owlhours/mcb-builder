@@ -21,8 +21,8 @@ public final class Preview {
         public final Map<Integer, Integer> need = new LinkedHashMap<>(), carried = new LinkedHashMap<>();
         /** (MCB_TOOLWORK) Cells a shovel [3] or hoe [4] has to be used on ({@link mcb.build.Site#toolCells}). */
         public int[] toolCells = new int[5];
-        /** (MCB_FLUIDS) Water buckets for the water still to be poured ({@link mcb.build.Site#waterBucketsNeeded}). */
-        public int waterBuckets;
+        /** (MCB_FLUIDS) Buckets for the water and lava still to be poured ({@link mcb.build.Site#bucketsNeeded}). */
+        public int waterBuckets, lavaBuckets;
         /** What the build leaves out, for the player; null when nothing. */
         public String leftOut;
         /** Said after it when a supply container has not been looked into. */

@@ -61,4 +61,14 @@ final class HookActions {
         json.put("sent", text);
         return json;
     }
+
+    /** Into another single player world without closing the game: left as the player does from the pause menu, or (false) as a kick or a lost connection ends it. */
+    static Object world(String name, boolean leave) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        var title = new net.minecraft.client.gui.screens.TitleScreen();
+        if (leave) mc.disconnectFromWorld(net.minecraft.network.chat.Component.literal("test")); else mc.disconnect(title, false);
+        mc.gui.setScreen(title);
+        mc.createWorldOpenFlows().openWorld(name, () -> mc.gui.setScreen(title));
+        return true;
+    }
 }

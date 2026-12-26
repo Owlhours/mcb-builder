@@ -109,6 +109,7 @@ public final class TestWorld {
         TestClient.set(net, "playerInfoMap", new HashMap<>());
         TestClient.set(net, "fuelValues", TestServer.get().fuelValues());
         TestClient.set(level, "connection", net);
+        TestClient.set(level, "clientLevelData", TestClient.blank(ClientLevel.ClientLevelData.class));   // (the game time: 0)
         TestClient.set(level, "minecraft", mc);
         TestClient.set(level, "chunkSource", TestClient.blank(ServerChunks.class));
         return level;

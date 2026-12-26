@@ -3,6 +3,7 @@ package mcbc;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -25,6 +26,9 @@ public final class Hooks {
 
     /** What can hold the player besides a build: asked before the build is, by the pause key and by /mcbc pause, resume, stop. */
     public static final List<Holder> HOLDERS = new CopyOnWriteArrayList<>();
+
+    /** Asked by /mcbc resume when nothing is paused: something that waits to go on does so now; true if there was one. */
+    public static final List<Predicate<Minecraft>> WAITING = new CopyOnWriteArrayList<>();
 
     /** The player moved the mouse in the game (no screen open), whether the view then turns or Tactical View takes it. */
     public static final List<Runnable> MOUSE = new CopyOnWriteArrayList<>();
@@ -106,6 +110,12 @@ public final class Hooks {
     /** True if one of them was paused and goes on now. */
     static boolean resume(Minecraft mc) {
         for (Holder h : HOLDERS) if (h.resume(mc)) return true;
+        return false;
+    }
+
+    /** True if something that was waiting goes on now ({@link #WAITING}). */
+    static boolean goOn(Minecraft mc) {
+        for (Predicate<Minecraft> w : WAITING) if (w.test(mc)) return true;
         return false;
     }
 

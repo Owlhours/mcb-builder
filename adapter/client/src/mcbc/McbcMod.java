@@ -106,7 +106,7 @@ public final class McbcMod implements ClientModInitializer {
                     .then(argument("x", IntegerArgumentType.integer()).then(argument("y", IntegerArgumentType.integer()).then(argument("z", IntegerArgumentType.integer())
                         .executes(c -> build(c, new BlockPos(IntegerArgumentType.getInteger(c, "x"), IntegerArgumentType.getInteger(c, "y"), IntegerArgumentType.getInteger(c, "z")), true)))))))
             .then(literal("pause").executes(c -> { if (Hooks.pause(c.getSource().getClient(), "/mcbc pause")) return 1; Job j = Driver.job; if (j == null) return fail(c, "no build is running"); j.pause("/mcbc pause"); return 1; }))
-            .then(literal("resume").executes(c -> { if (Hooks.resume(c.getSource().getClient())) return 1; Job j = Driver.job; if (j == null || j.state != Job.State.PAUSED) return fail(c, "nothing is paused"); String filled = AutoFill.fill(j); if (filled != null) say(c, filled); j.resume(); say(c, "resuming when the chat closes"); return 1; }))
+            .then(literal("resume").executes(c -> { if (Hooks.resume(c.getSource().getClient())) return 1; Job j = Driver.job; if ((j == null || j.state != Job.State.PAUSED) && Hooks.goOn(c.getSource().getClient())) return 1; if (j == null || j.state != Job.State.PAUSED) return fail(c, "nothing is paused"); String filled = AutoFill.fill(j); if (filled != null) say(c, filled); j.resume(); say(c, "resuming when the chat closes"); return 1; }))
             .then(literal("stop").executes(c -> { if (Hooks.stop(c.getSource().getClient(), "/mcbc stop") && Driver.job == null) return 1; Job j = Driver.job; Driver.preview = null; if (j == null) return fail(c, "no build is running"); j.stop("/mcbc stop"); return 1; }))
             .then(literal("status").executes(McbcMod::status))
             .then(literal("judge").executes(McbcMod::judge))
@@ -131,6 +131,14 @@ public final class McbcMod implements ClientModInitializer {
     static String quoteIfNeeded(String n) { return n.matches("[A-Za-z0-9_.+-]+") ? n : "\"" + n + "\""; }
     static void say(CommandContext<FabricClientCommandSource> c, String m) { c.getSource().sendFeedback(Component.literal("[MCB] " + m)); event(m); }
     static int fail(CommandContext<FabricClientCommandSource> c, String m) { c.getSource().sendError(Component.literal("[MCB] " + m)); return 0; }
+
+    // ---- for mcbc.gather.JobMemory (here, because the simulators have no such client: they stand in for this class)
+    public static String version() { return FabricLoader.getInstance().getModContainer("mcb-client").map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?"); }
+
+    public static String playerName(Minecraft mc) { return mc.getUser().getName(); }
+
+    /** As the death screen's button. */
+    public static void respawn(Minecraft mc) { mc.player.respawn(); }
 
     static Path schematicDir() { return FabricLoader.getInstance().getGameDir().resolve("schematics"); }
 

@@ -1850,10 +1850,15 @@ abstract class Moves extends BuildState {
             tick();
             ok = g.get(x, py - 1, z) != 0 && !(FLOOD_SEAL && StateInfo.water[g.get(x, py - 1, z)]);
         }
+        if (!ok) {
+            // back from the edge first: sneak was let go here with the bot still leaning out, and it fell (an iron farm's
+            // platform, 15 blocks up)
+            if (verbose) log("bridge: nothing placed at " + rel(x, py - 1, z) + ", eye=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " holds " + StateInfo.name(g.get(x, py - 1, z)));
+            endLean(); tick(); return false;
+        }
         leaning = false;
         holdSneak = false;
         c.releaseKeys();
-        if (!ok) { tick(); return false; }
         placed++;
         nBridgeMoves++;
         addScaffold(x, py - 1, z);

@@ -37,6 +37,7 @@ public final class TestClient {
         ClientLevel level = blank(ClientLevel.class);
         set(level, "connection", net);
         set(level, "dimension", Level.OVERWORLD);
+        set(level, "clientLevelData", blank(ClientLevel.ClientLevelData.class));   // (the game time: 0)
         // (a client is not told the loot tables: its registries are the server's without the reloadable layer)
         set(level, "registryAccess", server.registries().getAccessForLoading(RegistryLayer.RELOADABLE));
         set(mc, "level", level);

@@ -188,10 +188,7 @@ public final class Job {
         int x0 = ox, z0 = oz, x1 = ox + target.sx - 1, z1 = oz + target.sz - 1;
         String problem = null;
         for (BlockPos p : supplies) {
-            Container c = new Container();
-            c.pos = p;
-            BlockState s = level.getBlockState(p);
-            if (s.getBlock() instanceof ChestBlock && s.getValue(ChestBlock.TYPE) != ChestType.SINGLE) c.other = p.relative(ChestBlock.getConnectedDirection(s));
+            Container c = container(level, p);
             containers.add(c);
             x0 = Math.min(x0, p.getX() - 2); z0 = Math.min(z0, p.getZ() - 2); x1 = Math.max(x1, p.getX() + 2); z1 = Math.max(z1, p.getZ() + 2);
             if (c.other != null) { x0 = Math.min(x0, c.other.getX() - 2); z0 = Math.min(z0, c.other.getZ() - 2); x1 = Math.max(x1, c.other.getX() + 2); z1 = Math.max(z1, c.other.getZ() + 2); }
@@ -210,9 +207,48 @@ public final class Job {
             if (!c.reachable && problem == null && !SupplyBook.isOwn(c.pos)) { problem = Blocked.message(level, c.pos, c.other); unreachable = c; }
         }
         // (the bot's own chest with no place to stand by it any more: the build goes on without it)
+        for (Container c : containers) if (!c.reachable && SupplyBook.isOwn(c.pos))
+            Driver.say("no place to stand by the chest at " + c.pos.toShortString() + ": the build goes on without what is in it");
         containers.removeIf(c -> !c.reachable && SupplyBook.isOwn(c.pos));
         layoutProblem = problem;
     }
+
+    private static Container container(ClientLevel level, BlockPos p) {
+        Container c = new Container();
+        c.pos = p;
+        BlockState s = level.getBlockState(p);
+        if (s.getBlock() instanceof ChestBlock && s.getValue(ChestBlock.TYPE) != ChestType.SINGLE) c.other = p.relative(ChestBlock.getConnectedDirection(s));
+        return c;
+    }
+
+    /** The bot's own chests put down here since the build began, on a fetch for it: the load it put into one was lost to the build, which
+     *  then waited for good for what lay in it. Game thread, as the build goes on. */
+    List<Container> newChests() {
+        List<Container> out = new ArrayList<>();
+        if (!setup.unwatched() || startLevel != mc.level) return out;
+        for (BlockPos p : SupplyBook.at(Driver.supplies, new BlockPos(ox, oy, oz), target.sx, target.sy, target.sz)) {
+            if (!SupplyBook.isOwn(p) || supplies.contains(p) || isContainerBlock(p) || !McbcMod.isContainer(mc.level.getBlockState(p))) continue;
+            Container c = container(mc.level, p);
+            // (the builder sees only the site's part of the world)
+            if (p.getX() < gx0 || p.getX() > gx1 || p.getZ() < gz0 || p.getZ() > gz1 || p.getY() < gy0 || p.getY() > gy1) continue;
+            findAccess(mc.level, c);
+            if (c.reachable) out.add(c);
+        }
+        return out;
+    }
+
+    /** Bot thread: those chests are the build's from here on. */
+    private void takeNewChests() {
+        List<Container> now = fresh;
+        fresh = List.of();
+        for (Container c : now) {
+            containers.add(c);
+            supplies.add(c.pos);
+            McbcMod.event("a supply container more: the chest at " + c.pos.toShortString());
+            if (c.other == null) ModView.addSupply(builder, placeholder(c), c.pos.asLong()); else ModView.addSupply(builder, placeholder(c), c.pos.asLong(), c.other.asLong());
+        }
+    }
+    private volatile List<Container> fresh = List.of();
 
     /** What goes into this build; what an earlier build at this place already put in is not on the bill again. */
     private mcb.build.Fill fillFor(int ox, int oy, int oz) {
@@ -257,7 +293,9 @@ public final class Job {
     private static boolean standable(ClientLevel level, BlockPos s) {
         BlockState feet = level.getBlockState(s), head = level.getBlockState(s.above()), floor = level.getBlockState(s.below());
         return feet.getCollisionShape(level, s).isEmpty() && head.getCollisionShape(level, s.above()).isEmpty()
-            && floor.isFaceSturdy(level, s.below(), Direction.UP) && feet.getFluidState().isEmpty();
+            // (leaves carry a player, though vanilla calls no face of theirs sturdy: the bot's own site chests on a tree top, over ground too low for the
+            // builder, were left out with all that was gathered in them, "not started: short of" - 4 of 10 tries at one place)
+            && (floor.isFaceSturdy(level, s.below(), Direction.UP) || net.minecraft.world.level.block.Block.isFaceFull(floor.getCollisionShape(level, s.below()), Direction.UP)) && feet.getFluidState().isEmpty();
     }
 
     boolean running() { return state == State.RUNNING; }
@@ -288,6 +326,17 @@ public final class Job {
         char[] above = level.isOutsideBuildHeight(site.oy + target.sy) ? null : site.aboveLayer(mcb.mc.Convert.view(level));
         Judge.Result r = Judge.judge(target, now, new mcb.mc.GameSurvival(level), above,
             setup.grassDirt() ? mcb.build.GrassSpread.reachBuilt(target, now, around(level)) : null);
+        // (MCB_FLUIDS) The bot pours: a source or waterlogged cell it did not fill fails the build. (The judge's own
+        // count leaves fluid cells out, and its 3 % a section would pass one missing source anyway.)
+        if (Target.FLUIDS && target.fluid != null) {
+            int dry = 0;
+            for (int i = 0; i < target.fluid.length; i++) {
+                if (target.fluid[i] == 0) continue;
+                boolean source = target.fluid[i] == mcb.build.StateInfo.defaultState("water") || target.fluid[i] == mcb.build.StateInfo.defaultState("lava");
+                if (source ? now[i] != target.fluid[i] : mcb.build.StateInfo.dewater[now[i]] == now[i]) dry++;
+            }
+            if (dry > 0) { r.missing += dry; r.pass = r.passStrict = false; }
+        }
         if (r.grassLater > 0) {   // (the two verdicts side by side, for checking the rule)
             Judge.Result old = Judge.judge(target, now, new mcb.mc.GameSurvival(level), above);
             McbcMod.LOG.info("[mcbc] judge with dirt-for-grass: {} (wrong {}, {} grass cells as dirt); without it: {} (wrong {})",
@@ -338,7 +387,8 @@ public final class Job {
         left.grassForDirt = setup.grassDirt();
         Map<Integer, Integer> need = left.stillNeeded(mcb.mc.Convert.view(level));
         p.toolCells = left.toolCells(mcb.mc.Convert.view(level));
-        p.waterBuckets = left.waterBucketsNeeded(mcb.mc.Convert.view(level));
+        p.waterBuckets = left.bucketsNeeded(mcb.mc.Convert.view(level), false);
+        p.lavaBuckets = left.bucketsNeeded(mcb.mc.Convert.view(level), true);
         // (where none can get there, the block to
         // start from is asked for as grass; once it is known that it can't be had (gaps) dirt goes there all the same, and the text names the cells
         if (grass != null && grass.wanting() > 0 && !gaps.containsKey(grassItem())) {
@@ -450,6 +500,7 @@ public final class Job {
         lastHealth = mc.player.getHealth();
         appliedYaw = Float.NaN;
         installInput();
+        fresh = newChests();
         state = State.RUNNING;
         restockItem = -1; restockCount = 0;
         if (!Safety.CHAT.equals(pauseReason)) Driver.say("resumed");
@@ -963,11 +1014,15 @@ public final class Job {
         return best == null ? p : best;
     }
 
+    private static Site.Stock placeholder(Container c) {
+        Site.Stock st = new Site.Stock(mcb.build.ItemInfo.AIR, 0, c.pos.getX(), c.pos.getY(), c.pos.getZ(), 0);
+        st.ax = c.ax; st.ay = c.ay; st.az = c.az; st.px = c.px; st.py = c.py; st.pz = c.pz;
+        return st;
+    }
+
     private void addPlaceholders(Site s) {
         for (Container c : containers) {
-            Site.Stock st = new Site.Stock(mcb.build.ItemInfo.AIR, 0, c.pos.getX(), c.pos.getY(), c.pos.getZ(), 0);
-            st.ax = c.ax; st.ay = c.ay; st.az = c.az; st.px = c.px; st.py = c.py; st.pz = c.pz;
-            s.stock.add(st);
+            s.stock.add(placeholder(c));
             s.containerBlocks.add(c.pos.asLong());
             if (c.other != null) s.containerBlocks.add(c.other.asLong());
         }
@@ -1017,7 +1072,7 @@ public final class Job {
         long t0 = System.currentTimeMillis();
         while (true) {
             builder.idle(1);
-            if (state == State.RUNNING && System.currentTimeMillis() - t0 > 200) return !doWithout.contains(item);
+            if (state == State.RUNNING && System.currentTimeMillis() - t0 > 200) { takeNewChests(); return !doWithout.contains(item); }
         }
     }
 
