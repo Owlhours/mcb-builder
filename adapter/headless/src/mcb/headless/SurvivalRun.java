@@ -167,6 +167,10 @@ public final class SurvivalRun {
     static int slack(int n) { return !SLACK ? 0 : SLACK_PCT < 0 ? Math.max(4, n / 20) : Math.max(SLACK_MIN, (int) Math.ceil(n * SLACK_PCT / 100.0)); }
     /** MCB_RECOVER: full item recovery after a death (see recover()); off = the round-1 walk back and pick up. */
     static final boolean RECOVER = mcb.bot.Sw.env("MCB_RECOVER") != null;
+    /** MCB_SURV_TOOLHINT=off: the harness does not hand the bot its kit's item ids (tools,
+     *  sword); the bot picks them from its own inventory (Builder.pickKit, mcb.bot.KitPicker) at the start of every
+     *  segment, as the client mod does. Default: the hint, as before. With MCB_TOOLSCAN the client mod's whole path. */
+    static final boolean TOOLHINT = !"off".equals(System.getenv("MCB_SURV_TOOLHINT"));
     /** MCB_RECOVER_JUDGE=kit: kit items (armour, tools, food) replaced from the spare-kit chest count as recovered;
      *  default (strict): every item must come back by pickup. Only with MCB_RECOVER. */
     static final boolean JUDGE_KIT = RECOVER && "kit".equals(mcb.bot.Sw.env("MCB_RECOVER_JUDGE"));
@@ -371,12 +375,14 @@ public final class SurvivalRun {
         TraceWriter tw = null;
         Site traceSite = new Site(target, ox, oy, oz, new HashMap<>());
         for (ClientRun.Container c : containers) { traceSite.containerBlocks.add(c.pos.asLong()); if (c.other != null) traceSite.containerBlocks.add(c.other.asLong()); }
-        if (TraceWriter.ON) { TraceWriter.survival = true; tw = new TraceWriter(env, client, traceSite, target, grid); client.tap = tw; mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
+        if (TraceWriter.ON) { TraceWriter.survival = true; tw = new TraceWriter(env, client, traceSite, target, grid); client.addTap(tw); mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
         final TraceWriter tw0 = tw;
         // ---- per-tick statistics
         Map<Integer, Integer>[] lastCarried = new Map[] { ClientRun.carried(client) };
         final long moveChestAt = envInt("MCB_SURV_MOVECHEST", -1);
         if (client.timer != null) { timerBody = null; timerSite = new int[] { ox, oz, ox + target.sx - 1, oz + target.sz - 1 }; client.timerGate = timerGate(client); }
+        // the client mod's pause rule, asked every tick, read-only: the safetyWouldPause* columns
+        SafetyColumns safety = new SafetyColumns(mcb.bot.Sw.env("MCB_FIGHT") != null, mcb.bot.Sw.env("MCB_SWIM") != null, mcb.bot.Sw.env("MCB_CATCH") != null);
         client.afterTick = () -> {
             if (client.timer != null) {
                 // (timer) the run's clock, statistics and 48 h budget go by server (game) ticks; the bot counts sent ticks
@@ -411,6 +417,7 @@ public final class SurvivalRun {
             if (wallDeadline > 0 && System.currentTimeMillis() > wallDeadline) throw new IllegalStateException("wall limit");
             tickStats(env, client, st, tw0);
             if (st.ticks % 100 == 0) scafAvail(level, client, containers, st);
+            safety.tick(level, client.player);
             DetProbe.line("t", st.ticks, env, client);
             if (!client.player.isDeadOrDying()) lastCarried[0] = carriedAll(client);
             st.drops.update(client);
@@ -541,6 +548,7 @@ public final class SurvivalRun {
             client.player.setHealth(client.player.getMaxHealth());
             client.player.getFoodData().setFoodLevel(20);
             st.lastFood = -1; st.lastHp = -1;
+            safety.gap();
             for (int i = 0; i < 5; i++) client.tick();
             readGrid(level, grid, stone);
             client.clearChanges();
@@ -561,7 +569,7 @@ public final class SurvivalRun {
         Site jsite = new Site(target, ox, oy, oz, new HashMap<>());
         char[] snap = jsite.snapshot(mcb.mc.Convert.view(level));
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(level);
-        out.judge = Judge.judge(target, snap, surv, jsite.aboveLayer(mcb.mc.Convert.view(level)));   // (owner 12-11: grass under terrain above the box)
+        out.judge = Judge.judge(target, snap, surv, jsite.aboveLayer(mcb.mc.Convert.view(level)), jsite.grassReach(snap, mcb.mc.Convert.view(level)));   // (grass under terrain above the box)
         // terrain cleared: natural non-air cells in the grid that are no longer what they were
         long cleared = 0, outsideBroken = 0;
         for (int y = gy0; y <= gy1; y++) for (int z = gz0; z <= gz1; z++) for (int x = gx0; x <= gx1; x++) {
@@ -624,6 +632,11 @@ public final class SurvivalRun {
         c.put("surv_env", survEnvTag()); c.put("detshuffle", DETSHUFFLE ? "1" : "0"); c.put("bot_commit", botCommit()); c.put("hut_scaf", "" + SCAF); c.put("hut_loose", "" + LOOSE);
         c.put("scaf_min_avail", "" + st.scafMinAvail); c.put("scaf_zero_samples", "" + st.scafZeroSamples); c.put("scaf_zero_tick", "" + st.scafZeroTick);
         c.put("logoffs", "" + env.logoffs); c.put("logoff_ticks", "" + env.logoffTicks);   // (survmid) MCB_LOGOFF
+        // pause episodes by kind a client job would have had: today's client profile, stage A
+        c.put("safetyWouldPauseClient", safety.clientEp.toString());
+        c.put("safetyWouldPauseSurvival", safety.stageAEp.toString());
+        // MCB_LINT: what a Grim anticheat would flag (report only); the column only with the linter on
+        if (mcb.env.GrimLinter.column() != null) c.put("lint", mcb.env.GrimLinter.column());
         if (tw != null) {
             tw.judged(out.judge, snap, surv);
             Map<String, Object> meta = new HashMap<>();
@@ -687,9 +700,10 @@ public final class SurvivalRun {
     /** The survival behaviours' knowledge (they act only with their switches: MCB_EAT, MCB_TOOLS, MCB_SLEEP). */
     static void care(Builder b, Hut hut) {
         b.foods.add(Item.getId(Items.GOLDEN_CARROT)); b.foods.add(Item.getId(Items.COOKED_BEEF));
-        b.tools = new int[] { Item.getId(Items.NETHERITE_PICKAXE), Item.getId(Items.NETHERITE_AXE), Item.getId(Items.NETHERITE_SHOVEL), Item.getId(Items.NETHERITE_HOE), Item.getId(Items.SHEARS) };
+        if (TOOLHINT) b.tools = new int[] { Item.getId(Items.NETHERITE_PICKAXE), Item.getId(Items.NETHERITE_AXE), Item.getId(Items.NETHERITE_SHOVEL), Item.getId(Items.NETHERITE_HOE), Item.getId(Items.SHEARS) };
         b.torchItem = TORCH_KIT > 0 ? Item.getId(Items.TORCH) : -1;
-        b.swordItem = Item.getId(Items.NETHERITE_SWORD);
+        if (TOOLHINT) b.swordItem = Item.getId(Items.NETHERITE_SWORD);
+        else b.pickKit();   // MCB_SURV_TOOLHINT=off: the bot reads its kit from its inventory, as the client mod
         b.bottleItem = Item.getId(Items.EXPERIENCE_BOTTLE);
         b.bed = new int[] { hut.bedFoot.getX(), hut.bedFoot.getY(), hut.bedFoot.getZ(), hut.standX, hut.floorY, hut.standZ,
             hut.wx(2, 0), hut.floorY, hut.wz(2, 0), hut.wx(2, 1), hut.floorY, hut.wz(2, 1) };

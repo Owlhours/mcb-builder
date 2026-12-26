@@ -69,6 +69,9 @@ class SwTest {
         assertEquals("3%,1", Sw.resolve("MCB_SURV_SLACK", null, false));
         assertEquals("18", Sw.resolve("MCB_EAT_HP", null, false));
         assertEquals("4", Sw.resolve("MCB_LEVEL", null, false));
+        assertEquals("1", Sw.resolve("MCB_EATROUTE", null, false));    // (proven improvements are on)
+        assertEquals("1", Sw.resolve("MCB_SANDFLOOR", null, false));
+        assertEquals("1", Sw.resolve("MCB_BREATHE", null, false));
         assertNull(Sw.resolve("MCB_ENDDOWN", null, false), "MCB_ENDDOWN stays off (owner 12-14)");
         // owner 12-13: the catch fix, on by default everywhere; =off and MCB_STOCK turn it off
         for (String k : new String[] {"MCB_CATCHSIDE", "MCB_BLOCKDOWN", "MCB_EXACTSELF"}) {   // (+ EXACTSELF: owner 12-14)
@@ -158,4 +161,14 @@ class SwTest {
         assertTrue(unread.isEmpty(), "defaults that no code reads: " + unread);
         assertTrue(bypassed.isEmpty(), "defaults read past Sw.env (the default never applies): " + bypassed);
     }
+    @org.junit.jupiter.api.Test
+    void aClientSurvivalLaunchBuildsAsTheClientAndTakesOnlyTheFightingSwitches() {
+        for (String n : new String[] {"MCB_CLEARSTOCK", "MCB_PUTSPARE", "MCB_TREEFELL", "MCB_LEVEL", "MCB_LEFTCLEAR", "MCB_OOSMEMO", "MCB_SWIM", "MCB_LAVAGUARD"}) {
+            org.junit.jupiter.api.Assertions.assertEquals(Sw.resolveClient(n, null, false), Sw.resolveClientSurvival(n, null, false), n);
+            org.junit.jupiter.api.Assertions.assertEquals("1", Sw.resolveClientSurvival(n, "1", false), n);
+        }
+        for (String n : new String[] {"MCB_HOTFLOOR", "MCB_DECAYSTAND", "MCB_TOOLWORK", "MCB_FIGHT", "MCB_CREEPER", "MCB_EAT_HP"})
+            org.junit.jupiter.api.Assertions.assertNotNull(Sw.resolveClientSurvival(n, null, false), n);
+    }
+
 }

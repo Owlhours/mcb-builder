@@ -99,6 +99,8 @@ public final class BotClient implements mcb.game.Client {
         this.player = player;
         this.conn = conn;
         conn.sink = this::onPacket;
+        // MCB_LINT: the Grim linter watches this client's packets (report only)
+        if (GrimLinter.PROFILE != null) addTap(new GrimLinter(this, GrimLinter.PROFILE));
     }
 
     /** (survmid) MCB_LOGOFF: log off, let the server run (site unloaded) until {@code until} holds or maxTicks
@@ -108,6 +110,11 @@ public final class BotClient implements mcb.game.Client {
         if (timer != null) timer.gameLeft(n);   // (timer) the module resets on leaving the game; its clock follows the time offline
         return n;
     }
+
+    /** Adds a tap beside those there (TeeTap). */
+    public void addTap(TraceTap t) { tap = TeeTap.add(tap, t); }
+    /** Takes a tap out (also from inside tees). */
+    public void removeTap(TraceTap t) { tap = TeeTap.remove(tap, t); }
 
     void attach() {
         net = player.connection;
@@ -322,6 +329,7 @@ public final class BotClient implements mcb.game.Client {
     }
     @Override public mcb.game.Stack inventorySlot(int i) { return stack(player.getInventory().getItem(i)); } // 0-8 hotbar, 9-35 main
     @Override public int count(int item) { return mcb.mc.Convert.count(player.getInventory(), item); }
+    @Override public java.util.Map<String, Integer> enchantments(int i) { return mcb.mc.Convert.enchantments(player.getInventory().getItem(i)); }
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }
     @Override public boolean screenOpen() { return inventoryScreen || openContainerId >= 0; }
     @Override public boolean containerOpen() { return openContainerId >= 0; }
@@ -329,6 +337,9 @@ public final class BotClient implements mcb.game.Client {
     @Override public int menuSize() { return player.containerMenu.slots.size(); }
     @Override public mcb.game.Stack menuSlot(int slot) { return stack(player.containerMenu.getSlot(slot).getItem()); }
     @Override public mcb.game.Stack cursor() { return stack(player.containerMenu.getCarried()); }
+    @Override public boolean plain(int menuSlot) { return mcb.mc.Convert.plain(player.containerMenu.getSlot(menuSlot).getItem()); }
+    @Override public boolean plainInventory(int i) { return mcb.mc.Convert.plain(player.getInventory().getItem(i)); }
+    @Override public int[] carts(int x0, int y0, int z0, int x1, int y1, int z1) { return mcb.mc.Convert.carts(env.level, x0, y0, z0, x1, y1, z1); }
     @Override public String menuName() { return player.containerMenu.getClass().getSimpleName(); }
     /** The block face under the crosshair as of the last tick's pick (null if none within reach). */
     @Override public mcb.game.Hit lastHit() { return hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK ? mcb.mc.Convert.hit(b) : null; }

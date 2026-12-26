@@ -164,7 +164,8 @@ public final class MultiRun {
         }
         out.skipReasons = skips.toString();
         for (int i = 0; i < 5; i++) env.tickServer();
-        out.judge = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(env.level)), new mcb.mc.GameSurvival(env.level));
+        char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));
+        out.judge = Judge.judge(target, snap, new mcb.mc.GameSurvival(env.level), null, site.grassReach(snap, mcb.mc.Convert.view(env.level)));
         for (BotClient c : cl) if (env.server.getPlayerList().getPlayer(c.player.getUUID()) != null) env.server.getPlayerList().remove(c.player);
         env.wipe(g.x0, site.oy, g.z0, g.x0 + g.nx - 1, site.oy + g.ny, g.z0 + g.nz - 1);
         for (int i = 0; i < 3; i++) env.tickServer();

@@ -53,6 +53,9 @@ public interface Client {
     /** (huge round 2: shulker boxes) what the container item in inventory slot i holds: item, count, item, count ...;
      *  null when the slot holds no container item (or the client cannot tell). */
     default int[] containerItems(int i) { return null; }
+    /** (client parity, KitPicker) The enchantments of the item in inventory slot i, by name without the namespace
+     *  ({@code silk_touch} -> 1); empty when it has none (or the client cannot tell). */
+    default java.util.Map<String, Integer> enchantments(int i) { return java.util.Map.of(); }
     /** (debugging) anything the client wants to say about the block at x,y,z */
     default String debugBlock(int x, int y, int z) { return ""; }
     /** How many of the item (an id, see {@link mcb.build.ItemInfo}) the 36 inventory slots hold in all. An adapter may
@@ -75,6 +78,12 @@ public interface Client {
     Stack menuSlot(int slot);
     /** What the open screen's cursor holds (picked up with a click). */
     default Stack cursor() { return new Stack(mcb.build.ItemInfo.AIR, 0); }
+    /** The item in a slot of the open screen is as a fresh one of its kind: no name, no enchantment, nothing in it (wear does not count). */
+    default boolean plain(int menuSlot) { return true; }
+    /** The same for inventory slot i ({@link #inventorySlot}): no name and no enchantment of the player's on it. */
+    default boolean plainInventory(int i) { return true; }
+    /** The minecarts the client sees whose feet are in these cells (corners included), as {x, y, z, item} each: the item that puts such a cart down. */
+    default int[] carts(int x0, int y0, int z0, int x1, int y1, int z1) { return new int[0]; }
     /** What kind of screen is open, for log messages. */
     String menuName();
     /** The block face under the crosshair as of the last tick (null if none within reach). */

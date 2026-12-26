@@ -103,7 +103,7 @@ public final class Builder extends Supplies {
     final it.unimi.dsi.fastutil.ints.IntOpenHashSet outSeals = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     private boolean unstranding;
     @Override protected boolean mayBreak(int x, int y, int z) {
-        return super.mayBreak(x, y, z) || (unstranding && g.in(x, y, z) && outSeals.contains(g.idx(x, y, z)));
+        return super.mayBreak(x, y, z) || (hole != null && x == hole[0] && z == hole[2] && y < hole[1] && y >= hole[1] - 3) || (unstranding && g.in(x, y, z) && outSeals.contains(g.idx(x, y, z)));
     }
 
     /** FLOOD_SEAL: the bot stands in water (it ran into a dip, or the bot walked in) and cannot get to where it must:
@@ -541,7 +541,61 @@ public final class Builder extends Supplies {
             // 2 under the floor left a 1x1 pit between filled neighbours). The fill clears the plant first (levelAllow).
             || (LEVEL_GAP && StateInfo.walkThrough[s] && !StateInfo.lava[s] && !StateInfo.scaffolding[s]); }
 
+    /** MCB_SANDFLOOR: a falling block of the bottom layer (sand, gravel, concrete powder) over a hole gets one block right under it,
+     *  put against a neighbour. MCB_LEVEL fills whole columns, at most 4 deep and 512 blocks a run: what is left stayed "no way to
+     *  place" (seen: 44e2bf59 12 gravel, 5022b206 263 sand). The block lies outside the box like the fill. On by default in survival; =off turns it off. */
+    static final boolean SAND_FLOOR = Sw.env("MCB_SANDFLOOR") != null;
+
     public void levelSite() {
+        levelSite0();
+        if (SAND_FLOOR && !c.dead()) sandFloor();
+    }
+
+    private boolean holdsUp(int x, int y, int z) { return g.in(x, y, z) && !levelFillable(g.get(x, y, z)) && StateInfo.fullCube[g.get(x, y, z)]; }
+
+    private void sandFloor() {
+        if (!StateInfo.fullCube[scaffoldState] || StateInfo.gravity[scaffoldState]) return;
+        int y = g.oy - 1;
+        it.unimi.dsi.fastutil.ints.IntArrayList open = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int z = g.oz; z < g.oz + g.sz; z++) for (int x = g.ox; x < g.ox + g.sx; x++) {
+            int t = g.tgt[g.idx(x, g.oy, z)];
+            if (t != 0 && StateInfo.gravity[t] && g.in(x, y, z) && levelFillable(g.get(x, y, z))) open.add(g.idx(x, y, z));
+        }
+        if (open.isEmpty()) return;
+        String old = enter("level");
+        boolean wasStranded = stranded;
+        int all = open.size(), put = 0, trips = 0;
+        it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap tries = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
+        try {
+            while (!open.isEmpty() && !c.dead()) {
+                // the nearest one that has something to be put against; one that failed waits until the others are done
+                int best = -1; double bd = Double.MAX_VALUE;
+                for (int k = 0; k < open.size(); k++) {
+                    int i = open.getInt(k), x = g.xOf(i), z = g.zOf(i);
+                    if (!(holdsUp(x, y - 1, z) || holdsUp(x - 1, y, z) || holdsUp(x + 1, y, z) || holdsUp(x, y, z - 1) || holdsUp(x, y, z + 1))) continue;
+                    double dx = x + 0.5 - c.x(), dz = z + 0.5 - c.z(), d = dx * dx + dz * dz + 1e6 * tries.get(i);
+                    if (d < bd) { bd = d; best = k; }
+                }
+                if (best < 0) break;
+                if (count(scaffoldItem) <= LEVEL_CARRY) {
+                    if (count(scaffoldItem) + inDepot(scaffoldItem) <= LEVEL_KEEP || trips >= 40 || stranded) break;
+                    trips++;
+                    restock(g.oy);
+                    if (count(scaffoldItem) <= LEVEL_CARRY) break;
+                }
+                int i = open.getInt(best), x = g.xOf(i), z = g.zOf(i);
+                if (!levelFillable(g.get(x, y, z)) || attempt(x, y, z, scaffoldState, spec(scaffoldState), false) == PLACED) { open.removeInt(best); put++; }
+                else if (tries.addTo(i, 1) >= 1) open.removeInt(best);
+            }
+        } finally {
+            enter(old);
+            undoRope();
+            if (stranded && !wasStranded) stranded = false;
+            if (Trace.sink != null) Trace.sink.event(ticks, "sandfloor", Trace.NO, 0, 0, put + " of " + all + " put under falling blocks");
+        }
+    }
+
+    private void levelSite0() {
         if (LEVEL <= 0 || c.dead()) return;
         // the dip cells, column by column
         it.unimi.dsi.fastutil.ints.IntArrayList cells = new it.unimi.dsi.fastutil.ints.IntArrayList();
@@ -935,9 +989,9 @@ public final class Builder extends Supplies {
                 // near the end of the time allowed: what stands must still be cleared of scaffolding, and a few
                 // blocks short is better than scaffolding all over
                 if (timeShort()) { if (Trace.sink != null) Trace.sink.event(ticks, "time_short", Trace.NO, 0, 0, (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " temporary blocks standing"); if (verbose) log("time is running out: " + (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " scaffold blocks standing - on to the clean-up"); break; }
+                if (pour != null) pour.early();   // (MCB_FLUIDS_EARLY)
                 // COVER_TOUR: the spot nearby that serves the most cells first (coverTour)
                 if (coverTour()) { guard = 0; continue; }
-                if (pour != null) pour.early();   // (MCB_FLUIDS_EARLY)
                 boundCheck();   // (hugefix: BOUND)
                 dropWatch();    // (hugefix: DROPWATCH)
                 int i = pickNext();
@@ -1052,6 +1106,7 @@ public final class Builder extends Supplies {
         guardHealth();
         // what is allowed from here goes first (the step must not walk off from cells in reach)
         sweepHere();
+        if (comeAway()) guardHealth();
         if (!c.onGround()) return false;
         int bx = cx(), by = cy(), bz = cz();
         long now = ticks;
@@ -1813,6 +1868,7 @@ public final class Builder extends Supplies {
 
     boolean eligible(int x, int z) {
         int y = colNext[col(x, z)];
+        if (pour != null && y != NONE && pour.holds(x, y, z)) return false;   // (MCB_FLUIDS: lava goes in first)
         if (y == NONE) return false;
         if (STAIRS_FIRST && stairsFirstHere) {
             // the floor in front of a roofed stairs cell waits for the stairs (they are placed from the floor's own level, before it closes the gap)
@@ -1897,6 +1953,7 @@ public final class Builder extends Supplies {
         int best = -1;
         double bestCost = Double.MAX_VALUE;
         int maxR = Math.max(tilesX, tilesZ);
+        if (pour != null) pour.heldSkips = 0;
         carried.clear();
         for (int k = 0; k < 36; k++) { Stack st = c.inventorySlot(k); if (!st.isEmpty()) carried.add(st.getItem()); }
         addBoxKinds(carried);   // (SHULKER: what the boxes hold counts as carried)
@@ -1946,6 +2003,7 @@ public final class Builder extends Supplies {
             boolean car = carried.contains(StateInfo.item[g.tgt[best]]);
             Trace2.cell(this, 'P', best, (car ? 0 : 1) * 1_000_000_000 + dC * 1_000_000 + Math.min(999, dElig) * 1000 + Math.min(999, dAny));
         }
+        if (best < 0 && pour != null && pour.heldSkips > 0) { pour.release(); return pickNext(); }
         return best;
     }
     int escapeBudget = 40;
@@ -2137,6 +2195,9 @@ public final class Builder extends Supplies {
      *  first (undoRope), as the bed trip always did; and a hut trip whose way failed is tried again 100 ticks later
      *  (round 2 set the night as done and worked through it). */
     static final boolean ROPE_NIGHT = Sw.env("MCB_ROPENIGHT") != null;
+    /** MCB_EATROUTE: hunger is looked at from every route search too, not only between cells. Long restocks and tidying up go
+     *  without a cell for thousands of ticks: the bot starved with 80 meals on it (301e1d21). On by default; =off turns it off. */
+    static final boolean EAT_ROUTE = Sw.env("MCB_EATROUTE") != null;
     public long hutNights, hutTicks;
     /** (survmid) MCB_LOGOFF=night: see hideInHut. The harness sets the hook (server ticks passed while offline). */
     static final boolean LOGOFF_NIGHT = "night".equals(Sw.env("MCB_LOGOFF"));
@@ -2181,8 +2242,10 @@ public final class Builder extends Supplies {
     /** (SLEEP) From every route search (BuildState.careHook): at nightfall, once a night, when standing on the ground
      *  and not on a rope of temporary blocks, the trip to the bed. */
     @Override void careHook() {
+        if (mustBreathe() && !inCare) { inCare = true; try { breathe(); } finally { inCare = false; } }
         if (FIGHT && fightFooting()) fightHook();
         if (FLEE && !inCare && bed != null && bed.length >= 12 && fleeDue()) { inCare = true; try { hideInHut(false); } finally { inCare = false; } return; }
+        if (EAT_ROUTE && EAT && !inCare && !c.dead() && !foods.isEmpty() && c.food() <= 14) { inCare = true; try { eat(); } finally { inCare = false; } }
         if (!(SLEEP || HUTNIGHT) || inCare || bed == null) return;
         if (!night()) { nightDone = false; return; }
         if (nightDone || !c.onGround() || (!rope.isEmpty() && !(ROPE_NIGHT && !undoingRope && !restocking))) return;
@@ -2320,6 +2383,477 @@ public final class Builder extends Supplies {
     static final double FIGHT_R = Sw.envDouble("MCB_FIGHT_R", 3.5);
     /** (survival) the sword item id (set by the runner); -1 none. */
     public int swordItem = -1;
+    /** The sword in hand: {@link #swordItem}; with TOOLSCAN the best sword carried, by slot (none carried: as before). */
+    boolean holdSword(boolean mayOpenInventory) {
+        if (swordItem < 0) return true;   // (bareHands: whatever is in the hand)
+        if (TOOLSCAN) { int r = holdBest(KitPicker.SWORD, false, mayOpenInventory); if (r != HELD_NONE) return r != HELD_FAILED; }
+        return hold(swordItem, mayOpenInventory);
+    }
+    /** Fight without a sword too: with {@link #swordItem} as another tool, or (-1) with what the hand holds. A gathering
+     *  run starts with nothing, and a bot that only fights with a sword chops on until it is dead (recorded: tick 231, one zombie, hard). */
+    public boolean bareHands;
+    /** Step back between the strikes ({@link #keepAway}). Off: the builder's fight stands where it is (its kit takes 0.4 a hit). */
+    public boolean backStep;
+    public static long backSteps;
+    /** The target is an animal it hunts: after it, instead of away from it. */
+    public boolean chase;
+    /** A melee mob strikes from about 1.4 blocks (centre to centre), the player from 3 (eye to box), and the player walks
+     *  faster than all but the smallest: so the feet stay between the two. */
+    static final double KEEP_NEAR = 2.1, KEEP_FAR = 2.9, CREEPER_BLAST = 7.5, CREEPER_SWELL = 3.0;
+
+    /** The keys for this tick of a fight: away from the mobs that are too close, over ground that is safe to step on without
+     *  looking (the view stays on the target). */
+    private void keepAway(double[] hs) {
+        double px = c.x(), pz = c.z(), near = nearestMelee(hs, px, pz);
+        int go = -1;
+        if (near < KEEP_FAR && c.onGround()) {
+            double best = near + 0.15;
+            for (int k = 0; k < 8; k++) {
+                double a = Math.toRadians(c.yaw() + 45 * k), ux = -Math.sin(a), uz = Math.cos(a);
+                if (!stepOk(px + ux * 0.6, pz + uz * 0.6) || !stepOk(px + ux * 1.2, pz + uz * 1.2)) continue;
+                double d = nearestMelee(hs, px + ux * 1.2, pz + uz * 1.2);
+                if (d > best) { best = d; go = k; }
+            }
+            if (go >= 0 && near >= KEEP_NEAR && (attackWait >= 0 || c.attackStrength() >= 0.95)) go = -1;   // (the strike is due and it is not in its reach yet)
+        }
+        // (0 ahead, 1 ahead right, 2 right ... as the yaw turns)
+        c.keys(go == 0 || go == 1 || go == 7, go >= 3 && go <= 5, go >= 5, go >= 1 && go <= 3, false, false, false);
+        if (go >= 0) backSteps++;
+    }
+
+    private int circle = 1;
+    /** The keys for this tick of a fight against something that keeps its distance: after it; an archer is circled at arm's length
+     *  meanwhile (who crosses its line at 4 blocks is hit by 7 of 42 arrows, who stands by all, measured). */
+    private void goAfter(double[] hs, int k) {
+        double sx = hs[k + 2] - c.x(), sz = hs[k + 4] - c.z(), d = Math.max(0.01, Math.hypot(sx, sz)), ux = sx / d, uz = sz / d;
+        boolean on = d > 1.8 && stepOk(c.x() + ux * 0.8, c.z() + uz * 0.8), left = false, right = false;
+        if (mcb.game.MobKind.ranged((int) hs[k + 1])) {
+            // (to the right of the way to it is (-uz, ux): the yaw turns clockwise)
+            for (int n = 0; n < 2; n++) {
+                if (stepOk(c.x() - uz * circle * 0.8, c.z() + ux * circle * 0.8)) { right = circle > 0; left = !right; break; }
+                circle = -circle;
+            }
+        }
+        c.keys(on, false, left, right, false, false, on && !left && !right && d > 2.5);
+    }
+
+    /** The horizontal distance from (x, z) to the centre of the nearest mob that strikes at arm's length, on about the bot's level. */
+    private double nearestMelee(double[] hs, double x, double z) {
+        double d = 1e9;
+        for (int k = 0; k < hs.length; k += 8) {
+            if (mcb.game.MobKind.ranged((int) hs[k + 1]) || Math.abs(hs[k + 3] - c.y()) > 2.2) continue;
+            // (a creeper that hisses: its blast reaches 6 blocks, so it counts as that much nearer until it is that far away)
+            // One that does not hiss yet begins to within 3 blocks, and a sword reaches it from 3.2: struck from there it
+            // never begins, so the strike's near limit is 3 for it instead of KEEP_NEAR.
+            boolean creeper = (int) hs[k + 1] == mcb.game.MobKind.CREEPER;
+            double r = !creeper ? 0 : ((int) hs[k + 7] & 1) != 0 ? CREEPER_BLAST - KEEP_FAR : CREEPER_SWELL - KEEP_NEAR;
+            d = Math.min(d, Math.hypot(hs[k + 2] - x, hs[k + 4] - z) - (hs[k + 5] - 0.6) / 2 - r);
+        }
+        return d;
+    }
+
+    /** The player's box fits at (x, z) on the bot's level or one block lower, on a floor, with no lava, fire or water about its feet. */
+    private boolean stepOk(double x, double z) { return stepOk(x, z, (int) Math.floor(c.y() + 0.01)); }
+    private boolean stepOk(double x, double z, int y) {
+        for (int k = 0; k < 4; k++) {
+            int cx = (int) Math.floor(x + ((k & 1) == 0 ? -0.3 : 0.3)), cz = (int) Math.floor(z + ((k & 2) == 0 ? -0.3 : 0.3));
+            if (!g.passable(cx, y, cz) || !g.passable(cx, y + 1, cz)) return false;
+            int f = g.passable(cx, y - 1, cz) ? y - 2 : y - 1;
+            if (g.passable(cx, f, cz)) return false;
+            for (int q = f; q <= y; q++) { int s = g.get(cx, q, cz); if (StateInfo.lava[s] || StateInfo.water[s] || StateInfo.hazard[s] || StateInfo.hot[s]) return false; }
+        }
+        return true;
+    }
+
+    /** One look for a mob worth a fight now, and the fight: {@link #fightHook}, for a caller whose loop is not the builder's. */
+    public boolean careFight() { return fightFooting() && fightHook(); }
+    /** Whether {@link #careFight} would fight now: nothing is done. */
+    public boolean fightDue() { return !c.screenOpen() && wouldFight(); }
+    /** {@link #fightDue} were no menu open: is it worth shutting one for a fight? */
+    public boolean wouldFight() {
+        if (!FIGHT || c.dead() || (swordItem < 0 && !bareHands) || !fightFooting()) return false;
+        double[] hs = c.hostiles(CREEPER_R > 5 ? (int) Math.ceil(CREEPER_R + 1) : 6);
+        var e = c.eye();
+        for (int k = 0; k < hs.length; k += 8) if (!ignoredMob(hs, k) && fightThreat(hs, k, e) && clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4])) return true;
+        return false;
+    }
+    // ---- a creeper comes to the build: out to meet it
+    /** A creeper within this many blocks is met away from the build; this far outside the box (a blast breaks blocks to about 4). */
+    static final int MEET_R = 14, MEET_OUT = 5;   // (the client's grid ends 6 outside the box)
+    /** Set for a gathered build: nobody mends it, and inside it there is no room to step back. */
+    public boolean meetCreepers;
+    private boolean goingOut;
+    private long meetAfter;
+    public static long creepersMet;
+
+    /**
+     * (a creeper scene: 10 runs, 5 blasts) The bot stood in the two by two blocks of the hut it built and placed on until 12 ticks before
+     * the blast, with the creeper at the wall. So it goes out as soon as one is near, to a place beside the build on the creeper's side, and
+     * fights it there. Between two cells only, from the ground.
+     */
+    @Override boolean comeAway() { return creeperNear() != null; }
+
+    /** The nearest creeper the bot should go out to now, as {@link mcb.game.Client#hostiles} gives it (8 doubles); null: none, or not now. */
+    private double[] creeperNear() {
+        if (!meetCreepers || !FIGHT || goingOut || inFight || c.dead() || !c.onGround() || !rope.isEmpty() || ticks < meetAfter) return null;
+        double[] hs = c.hostiles(MEET_R);
+        int k = -1;
+        double bd = 1e9;
+        for (int i = 0; i < hs.length; i += 8) {
+            if ((int) hs[i + 1] != mcb.game.MobKind.CREEPER || Math.abs(hs[i + 3] - c.y()) > 5 || ignoredMob(hs, i)) continue;
+            double d = Math.hypot(hs[i + 2] - c.x(), hs[i + 4] - c.z());
+            if (d < bd) { bd = d; k = i; }
+        }
+        return k < 0 ? null : java.util.Arrays.copyOfRange(hs, k, k + 8);
+    }
+
+    /**
+     * A creeper hisses: turned round and away at a sprint, at once. It goes off 30 ticks later unless the player is more than 7
+     * blocks off by then; walking he must start within 5 ticks, sprinting within 10. Backing off with the view on it
+     * made 4 blocks in 28 ticks (scene creeper, sg20: 7 dead of 10). True if it ran in this tick.
+     */
+    /** For so many ticks after the first hiss it still strikes: a blow pushes the creeper back, and it shrinks again. Then it has to sprint. */
+    static final int HISS_STRIKE = 5;
+    private long hissFrom = -1, hissLast = -10;
+    private boolean runFromBlast(double[] hs) {
+        double px = c.x(), pz = c.z(), mx = 0, mz = 0, bd = CREEPER_BLAST;
+        boolean any = false;
+        for (int k = 0; k < hs.length; k += 8) {
+            if ((int) hs[k + 1] != mcb.game.MobKind.CREEPER || ((int) hs[k + 7] & 1) == 0) continue;
+            double d = Math.hypot(hs[k + 2] - px, hs[k + 4] - pz);
+            if (d < bd) { bd = d; mx = hs[k + 2]; mz = hs[k + 4]; any = true; }
+        }
+        if (!any) return false;
+        if (ticks - hissLast > 3) hissFrom = ticks;
+        hissLast = ticks;
+        if (ticks - hissFrom < HISS_STRIKE) return false;
+        float away = yawTo(px - mx, pz - mz), go = Float.NaN;
+        // (straight away, else as near to it as the ground allows; a gathered build first tries the ways that stay on its map, round the
+        // build: hiss after hiss drove it 28 blocks out, where it finds no way back and writes its cells off)
+        for (int n = meetCreepers ? 0 : 13; n < 26 && Float.isNaN(go); n++) {
+            int k = n % 13;
+            float yaw = away + (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 25f;
+            double r = Math.toRadians(yaw), ux = -Math.sin(r), uz = Math.cos(r);
+            if (n < 13 && !g.in((int) Math.floor(px + ux * 3), g.oy, (int) Math.floor(pz + uz * 3))) continue;
+            if (n >= 13 && k >= 9) break;
+            if (n < 13 && k >= 5) continue;   // (only while it still gets out of the blast: within 50 degrees of straight away)
+            if (stepOk(px + ux * 0.6, pz + uz * 0.6) && stepOk(px + ux * 1.3, pz + uz * 1.3)) go = yaw;
+        }
+        attackWait = -1;
+        if (Float.isNaN(go)) return false;
+        c.look(go, 0);
+        c.keys(true, false, false, false, false, false, true);
+        return true;
+    }
+
+    /**
+     * (MCB_FLURRY; off by default) Against two and more in reach: strike each as soon as it can be hurt again (10 ticks after its last
+     * blow), turned to it at once, without waiting for the full meter. The blows are weak, but every one throws its mob back, so few of them get
+     * to strike. The adviser's hint : in the game's own classes 3 zombies against an iron sword then kill 0 of 100 instead of 20, 4
+     * against a stone sword 5 instead of 69; against six he still has to run. A switch because it turns in one tick, as no mouse does.
+     */
+    static final boolean FLURRY = Sw.env("MCB_FLURRY") != null;
+    static final int HURT_AGAIN = 10;
+    private final java.util.HashMap<Integer, Long> struck = new java.util.HashMap<>();
+    /** One strike of it; true if it struck in this tick (the view and the attack are set). */
+    private boolean flurry(double[] hs) {
+        var e = c.eye();
+        int in = 0, best = -1;
+        double bd = 1e9;
+        for (int k = 0; k < hs.length; k += 8) {
+            if (mcb.game.MobKind.ranged((int) hs[k + 1]) || (int) hs[k + 1] == mcb.game.MobKind.CREEPER) continue;
+            double d = mobDist(hs, k, e);
+            if (d <= FIGHT_R) in++;
+            if (d > FIGHT_REACH || d >= bd || ticks - struck.getOrDefault((int) hs[k], -100L) < HURT_AGAIN || !clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4])) continue;
+            bd = d;
+            best = k;
+        }
+        if (in < 2 || best < 0) return false;
+        double tx = hs[best + 2] - e.x, ty = hs[best + 3] + hs[best + 6] * 0.6 - e.y, tz = hs[best + 4] - e.z;
+        c.look(yawTo(tx, tz), (float) -Math.toDegrees(Math.atan2(ty, Math.hypot(tx, tz))));
+        c.attackEntity((int) hs[best]);
+        struck.put((int) hs[best], ticks);
+        attacksMade++;
+        attackWait = -1;
+        return true;
+    }
+
+    /** This many melee mobs within {@link #RING} blocks are a ring; the bot runs until the nearest is {@link #RING_OUT} away, {@link #RING_TICKS} at most. */
+    static final int RING_MOBS = 3, RING_TICKS = 40;
+    static final double RING = 2.8, RING_OUT = 6;
+    private long ringUntil = -1, ringAgain = -1;
+    private float ringYaw;
+    public static long ringsBroken;
+
+    /**
+     * Out of a ring of mobs at a sprint, through its widest gap, so that they come one after the other instead of all at once.
+     * In iron a bot in the middle of six zombies traded blow for blow, 15 against 15, and died (horde/busy mining-iron). True while it runs.
+     */
+    private boolean breakOut(double[] hs) {
+        double px = c.x(), pz = c.z(), near = nearestMelee(hs, px, pz);
+        if (ticks < ringUntil) {
+            double r = Math.toRadians(ringYaw), ux = -Math.sin(r), uz = Math.cos(r);
+            // (in the air over the rim of a pit it goes on; on the ground the way ahead is level, one down, or a jump up)
+            int go = c.onGround() ? stepTo(px + ux * 0.7, pz + uz * 0.7) : 1;
+            if (near >= RING_OUT || go == 0) { ringUntil = -1; ringAgain = ticks + 20; return false; }
+            c.look(ringYaw, 0);
+            c.keys(true, false, false, false, go == 2, false, true);
+            return true;
+        }
+        if (ticks < ringAgain) return false;
+        int n = 0;
+        for (int k = 0; k < hs.length; k += 8)
+            if (!mcb.game.MobKind.ranged((int) hs[k + 1]) && Math.abs(hs[k + 3] - c.y()) < 2.2 && Math.hypot(hs[k + 2] - px, hs[k + 4] - pz) <= RING) n++;
+        if (n < (FLURRY ? 5 : RING_MOBS)) return false;
+        double best = 0.75;   // (a gap the player's box fits through: half of it and half a zombie's are 0.6)
+        float go = Float.NaN;
+        for (int a = 0; a < 360; a += 15) {
+            double r = Math.toRadians(a), ux = -Math.sin(r), uz = Math.cos(r), clear = 1e9;
+            // (out of a pit one deep, the kind it digs itself: up over the rim, then over the ground there. In it a bot in iron died 15 blows
+            // against 15, six zombies at the rim: horde/busy mining-iron)
+            boolean ok = true;
+            int up = 0, y = (int) Math.floor(c.y() + 0.01);
+            for (double s = 0.6; s <= 4.2 && ok; s += 0.6) {
+                if (stepOk(px + ux * s, pz + uz * s, y + up)) ok = true;
+                else if (up == 0 && g.passable(cx(), y + 2, cz()) && stepOk(px + ux * (s + 0.4), pz + uz * (s + 0.4), y + 1)) up = 1;
+                else ok = false;
+                clear = Math.min(clear, nearestMelee(hs, px + ux * s, pz + uz * s));
+            }
+            if (ok && clear > best) { best = clear; go = a; }
+        }
+        if (Float.isNaN(go)) { ringAgain = ticks + 5; return false; }   // (a corner, a hole, too tight: stand and fight)
+        ringYaw = go;
+        ringUntil = ticks + RING_TICKS;
+        ringsBroken++;
+        attackWait = -1;
+        c.look(go, 0);
+        double r = Math.toRadians(go);
+        c.keys(true, false, false, false, c.onGround() && stepTo(px - Math.sin(r) * 0.7, pz + Math.cos(r) * 0.7) == 2, false, true);
+        return true;
+    }
+
+    void meetCreeper() {
+        double[] hs = creeperNear();
+        if (hs == null) return;
+        int k = 0;
+        meetAfter = ticks + 200;
+        // from the middle of the box towards it, MEET_OUT beyond the edge; the nearest cell to stand in round there
+        double mx = g.ox + g.sx / 2.0, mz = g.oz + g.sz / 2.0, dx = hs[k + 2] - mx, dz = hs[k + 4] - mz, len = Math.max(0.1, Math.hypot(dx, dz));
+        double far = Math.min((g.sx / 2.0 + MEET_OUT) / Math.max(1e-6, Math.abs(dx / len)), (g.sz / 2.0 + MEET_OUT) / Math.max(1e-6, Math.abs(dz / len)));
+        int tx = (int) Math.floor(mx + dx / len * far), tz = (int) Math.floor(mz + dz / len * far);
+        int[] at = null;
+        int best = Integer.MAX_VALUE;
+        for (int y = g.oy - 2; y <= g.oy + 2; y++) for (int z = tz - 2; z <= tz + 2; z++) for (int x = tx - 2; x <= tx + 2; x++) {
+            int d = (x - tx) * (x - tx) + (z - tz) * (z - tz) + 2 * Math.abs(y - g.oy);
+            if (d < best && g.in(x, y, z) && g.stand16(x, y, z) >= 0) { best = d; at = new int[] {x, y, z}; }
+        }
+        if (Trace.sink != null) Trace.sink.event(ticks, "creeper", cx(), cy(), cz(), at == null ? "no place to meet it" : "out to " + at[0] + "," + at[1] + "," + at[2]);
+        if (at == null) return;
+        creepersMet++;
+        c.note("out to meet a creeper");
+        goingOut = true;
+        try { if (!walkTo(at[0], at[1], at[2], 8000)) return; } finally { goingOut = false; }
+        for (int t = 0; t < 200 && !c.dead(); t++) {
+            boolean there = false;
+            double[] now = c.hostiles(MEET_R + 4);
+            for (int i = 0; i < now.length && !there; i += 8) there = now[i] == hs[k];
+            if (!there) return;
+            // (no blow to be had, out of sight or footing: it still runs from the hiss; it stood at 2.7 blocks till the blast)
+            if (!careFight()) { if (!runFromBlast(now)) c.releaseKeys(); tick(); }
+        }
+    }
+
+    // ---- under fire
+    /** Archers farther than this shoot at nothing (their bow's range, and a block). */
+    static final int BOW = 16;
+
+    /** The nearest archer within bow range with a clear line to the bot's eye: where it stands, {x, y, z}; null: none. */
+    public double[] archer() {
+        double[] hs = c.hostiles(BOW), best = null;
+        var e = c.eye();
+        double bd = 1e9;
+        for (int k = 0; k < hs.length; k += 8) {
+            if (!mcb.game.MobKind.ranged((int) hs[k + 1])) continue;
+            double d = mobDist(hs, k, e);
+            if (d >= bd || !clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.85, hs[k + 4])) continue;
+            bd = d;
+            best = new double[] {hs[k + 2], hs[k + 3], hs[k + 4]};
+        }
+        return best;
+    }
+
+    /** 1: the bot can walk to (x, z), a step from here, on its level or one down ({@link #stepOk}); 2: it has to jump up one; 0: neither. */
+    private int stepTo(double x, double z) {
+        if (stepOk(x, z)) return 1;
+        int y = (int) Math.floor(c.y() + 0.01), cx = (int) Math.floor(x), cz = (int) Math.floor(z);
+        int f = g.get(cx, y, cz);
+        return !g.passable(cx, y, cz) && StateInfo.fullCube[f] && !StateInfo.hazard[f] && g.passable(cx, y + 1, cz) && g.passable(cx, y + 2, cz) && g.passable(cx(), y + 2, cz()) ? 2 : 0;
+    }
+
+    /** Below this health it does not go for an archer. */
+    public static final float CHARGE_HP = 8;
+    /** By hand it takes 20 blows: only from this health on. */
+    public static final float CHARGE_HP_BARE = 12;
+    /**
+     * Goes for an archer that shoots at the bot, and strikes it down. Not straight: a skeleton hits whoever stands with every arrow, and one
+     * who walks across its line with none at 8 and 12 blocks (42 arrows each). So it closes in at an angle, always
+     * across the line, and turns to the other side where the ground ends. A mob in reach on the way is fought first. Null: nothing shoots
+     * any more; else why it broke off.
+     */
+    public String charge(int max) {
+        long t0 = ticks;
+        int side = 1, lost = 0;
+        while (ticks - t0 < max && !c.dead()) {
+            if (c.health() <= CHARGE_HP) return "too weak";
+            double[] a = archer();
+            if (a == null) {   // (behind a corner, or dead)
+                c.releaseKeys();
+                if (++lost > 10) return null;
+                tick();
+                continue;
+            }
+            lost = 0;
+            double dx = a[0] - c.x(), dz = a[2] - c.z(), d = Math.hypot(dx, dz);
+            chase = d <= 3.5;
+            if (careFight()) continue;
+            double off = d > 5 ? 50 : d > 3 ? 25 : 0;
+            int go = 0;
+            float yaw = 0;
+            for (int k = 0; k < 3 && go == 0; k++) {
+                yaw = yawTo(dx, dz) + (float) (k == 2 ? 0 : off * (k == 0 ? side : -side));
+                double r = Math.toRadians(yaw);
+                go = stepTo(c.x() - Math.sin(r) * 0.8, c.z() + Math.cos(r) * 0.8);
+                if (go != 0 && k == 1) side = -side;
+            }
+            if (go == 0) { c.releaseKeys(); return "no way to it"; }
+            c.look(yaw, 0);
+            c.keys(true, false, false, false, go == 2 && c.onGround(), false, true);
+            tick();
+        }
+        c.releaseKeys();
+        return c.dead() ? "died" : "not caught";
+    }
+
+    // ---- shut in: a hole of its own size, three deep, closed over the head
+    /** The cell the bot stood in when it began to dig (x, y, z), while the hole is its own; null: none. */
+    private int[] hole;
+
+    /** Whether a hole can be dug under cell (x, y, z): three blocks a hand gets through quickly, firm ground round and under them, nothing
+     *  that flows or falls in. Null, or why not. */
+    public String holeProblem(int x, int y, int z) { return holeProblem(x, y, z, lidState() >= 0); }
+    /** Full blocks that stay where they are put and may close a hole besides the loose ones (no block the plan counted). */
+    private static final String[] LIDS = {"sandstone", "red_sandstone"};
+    /** What closes the hole, as a block state: a loose block carried, or a sandstone; -1: neither. Not sand: it would fall onto the bot. */
+    private int lidState() {
+        for (int st : looseStates) if (count(StateInfo.item[st]) > 0) return st;
+        for (String b : LIDS) { int st = StateInfo.defaultState(b); if (count(StateInfo.item[st]) > 0) return st; }
+        return -1;
+    }
+    public boolean hasLid() { return lidState() >= 0; }
+    /** Sand and gravel stay only on something: with a lid that does not fall they may floor and wall a hole. */
+    private boolean firm(int x, int y, int z, boolean lid) {
+        int s = g.get(x, y, z);
+        return StateInfo.fullCube[s] && (!StateInfo.gravity[s] || lid && StateInfo.fullCube[g.get(x, y - 1, z)]);
+    }
+    private String holeProblem(int x, int y, int z, boolean lid) {
+        for (int k = 1; k <= 4; k++) {
+            int s = g.get(x, y - k, z);
+            if (!firm(x, y - k, z, lid) || StateInfo.hazard[s]) return "no firm ground";
+            if (k == 4) break;
+            if (breakTicks(s) < 0 || breakTicks(s) > 60 || StateInfo.needsTool[s]) return "too hard to dig";   // (under 0: bedrock and the like)
+            for (int d = 2; d < 6; d++) {
+                if (!firm(x + DX[d], y - k, z + DZ[d], lid)) return "an open side";
+            }
+        }
+        for (int d = 0; d < 6; d++) { int n = g.get(x + DX[d], y + DY[d], z + DZ[d]); if (StateInfo.lava[n] || StateInfo.water[n]) return "a fluid beside it"; }
+        return null;
+    }
+
+    /** The nearest cell round (x, y, z) to stand in with a place for a hole under it, {x, y, z}; null: none within r. */
+    public int[] holeNear(int x, int y, int z, int r) {
+        int[] best = null;
+        int bd = Integer.MAX_VALUE;
+        boolean lid = lidState() >= 0;
+        for (int dy = -2; dy <= 2; dy++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
+            int d = dx * dx + dz * dz + 3 * dy * dy;
+            if (d >= bd || !g.passable(x + dx, y + dy, z + dz) || !g.passable(x + dx, y + dy + 1, z + dz) || holeProblem(x + dx, y + dy, z + dz, lid) != null) continue;
+            bd = d;
+            best = new int[] {x + dx, y + dy, z + dz};
+        }
+        return best;
+    }
+
+    /** Digs in where the bot stands, closes the hole, waits there (eating when due) until {@code out} says so, and opens it again. Null if it
+     *  was closed and waited, else why not. The way up is the caller's. */
+    public String shutIn(java.util.function.BooleanSupplier out) {
+        settle();
+        int x = cx(), y = cy(), z = cz();
+        String no = holeProblem(x, y, z);
+        if (no != null) return no;
+        // the middle of the cell, so that it falls in
+        for (int t = 0; t < 40 && Math.max(Math.abs(c.x() - x - 0.5), Math.abs(c.z() - z - 0.5)) > 0.15; t++) {
+            c.look(yawTo(x + 0.5 - c.x(), z + 0.5 - c.z()), c.pitch());
+            c.keys(true, false, false, false, false, true, false);
+            tick();
+        }
+        settle();
+        if (cx() != x || cz() != z || cy() != y) return "could not stand in the middle";
+        hole = new int[] {x, y, z};
+        try {
+            int over = g.get(x, y, z);   // (grass and the like in the cell itself goes with the block under it)
+            for (int k = 1; k <= 3; k++) {
+                var e = c.eye();
+                int s = g.get(x, y - k, z);
+                if (s != 0 && (!findBreak(x, y - k, z, e.x, e.y, e.z, click) || !breakBlock(x, y - k, z, click.ax, click.ay, click.az, Math.max(40, breakTicks(s) * 2)))) return "could not dig (" + breakRefusal + ")";
+                for (int t = 0; t < 20 && !(c.onGround() && cy() == y - k); t++) tick();
+                if (cy() != y - k) return "did not fall in";
+            }
+            if (Trace.sink != null) Trace.sink.event(ticks, "shutin", x, y, z, StateInfo.name(over));
+            // what it dug lies at its feet: a moment to pick it up
+            int have = -1;
+            for (int t = 0; t < 40 && have < 0; t++) {
+                have = lidState();
+                if (have < 0) tick();
+            }
+            if (have < 0) return "nothing to close it with";
+            scaffoldState = have; scaffoldItem = StateInfo.item[have];
+            boolean shut = false;
+            for (int t = 0; t < 4 && !shut; t++) { shut = putTemp(x, y - 1, z); if (!shut) tick(); }
+            if (!shut) return "could not close it";
+            while (!c.dead() && !out.getAsBoolean()) { for (int t = 0; t < 20 && !c.dead(); t++) tick(); careMeal(); }
+            var e = c.eye();
+            if (findBreak(x, y - 1, z, e.x, e.y, e.z, click)) breakBlock(x, y - 1, z, click.ax, click.ay, click.az, 120);
+            return null;
+        } finally {
+            hole = null;
+            c.releaseKeys();
+        }
+    }
+
+    /** A meal is due by the builder's own rule (MCB_EAT, MCB_EAT_HP) and there is one in the inventory. */
+    public boolean mealDue() {
+        if (!EAT || c.food() > 14 && !(c.food() < 20 && c.health() < EAT_HP)) return false;
+        for (int i = 0; i < 36; i++) { Stack s = c.inventorySlot(i); if (!s.isEmpty() && foods.contains(s.getItem())) return true; }
+        return false;
+    }
+    /** {@link #eat}, if one is due; true if it ate. */
+    public boolean careMeal() { if (!mealDue()) return false; int f = c.food(); eat(); return c.food() > f; }
+    /** What an earlier builder of the same run knew of the mobs it gave up on, {@code gap} ticks ago. */
+    public void rememberFights(Builder before, long gap) {
+        ticks = before.ticks + gap;
+        fightIgnore.putAll(before.fightIgnore);
+        staleMob = before.staleMob; staleIdle = before.staleIdle; staleEnd = before.staleEnd;
+    }
+    /** A hiss going on goes on in the next builder: care hands the player back and takes it again every few ticks beside a creeper, and
+     *  with the count begun anew each time it never ran (seen: from full health, 3 blocks off, till the blast). */
+    public void carryHiss(Builder before, long gap) {
+        long since = before.ticks - before.hissLast + gap;
+        if (before.hissLast < 0 || since > 3) return;
+        hissLast = ticks - since;
+        hissFrom = hissLast - (before.hissLast - before.hissFrom);
+    }
+    /** {@link Body#pickKit}, and the sword: the best one carried. */
+    @Override public KitPicker.Kit pickKit() { KitPicker.Kit k = super.pickKit(); swordItem = k.sword; return k; }
     /** (per JVM: the survival runner runs one build per JVM; recovery planners count too) */
     public static long fights, fightTicks, attacksMade;
     private boolean inFight;
@@ -2342,7 +2876,8 @@ public final class Builder extends Supplies {
     boolean fightThreat(double[] hs, int k, mcb.game.Vec3 e) {
         int kind = (int) hs[k + 1];
         double d = mobDist(hs, k, e), dy = hs[k + 3] - c.y();
-        if (kind == mcb.game.MobKind.CREEPER) return d <= (CREEPER_R > 0 ? CREEPER_R : 4.0);
+        if (kind == mcb.game.MobKind.CREEPER && backStep && ((int) hs[k + 7] & 1) != 0) return d <= CREEPER_BLAST;
+        if (kind == mcb.game.MobKind.CREEPER) return d <= (goingOut ? 3.0 : CREEPER_R > 0 ? CREEPER_R : 4.0);   // (on the way out only one that is upon it)
         if (kind == mcb.game.MobKind.ENDERMAN || kind == mcb.game.MobKind.PHANTOM) return d <= 3.0;
         if (mcb.game.MobKind.ranged(kind)) return d <= 3.0;
         // melee: only a mob on (about) the bot's level can strike it
@@ -2362,7 +2897,7 @@ public final class Builder extends Supplies {
     static final double CREEPER_R = Sw.envDouble("MCB_CREEPER", 0);
     static final int CREEPER_WAIT = Sw.envInt("MCB_CREEPER_WAIT", 100);
     @Override protected boolean fightHook() {
-        if (!FIGHT || inFight || c.dead() || c.screenOpen() || swordItem < 0 || ticks == lastFightCheck) return false;
+        if (!FIGHT || inFight || c.dead() || c.screenOpen() || (swordItem < 0 && !bareHands) || ticks == lastFightCheck) return false;
         lastFightCheck = ticks;
         double[] hs = c.hostiles(CREEPER_R > 5 ? (int) Math.ceil(CREEPER_R + 1) : 6);
         if (hs.length == 0) return false;
@@ -2446,9 +2981,12 @@ public final class Builder extends Supplies {
         try {
             c.releaseKeys();
             if (sneakWas) c.sneak(true);   // (keep a crouch held at an edge)
-            hold(swordItem, c.onGround() && !sneakWas);
+            holdSword(c.onGround() && !sneakWas);
             while (ticks - t0 < FIGHT_MAX && !c.dead()) {
                 double[] hs = c.hostiles(CREEPER_R > 5 ? (int) Math.ceil(CREEPER_R + 1) : 6);
+                if (backStep && runFromBlast(hs)) { idle = 0; tick(); continue; }
+                if (backStep && breakOut(hs)) { idle = 0; tick(); continue; }
+                if (FLURRY && backStep && flurry(hs)) { idle = 0; keepAway(hs); tick(); continue; }
                 var e = c.eye();
                 int best = -1; double bd = 1e9;
                 for (int k = 0; k < hs.length; k += 8) {
@@ -2480,7 +3018,7 @@ public final class Builder extends Supplies {
                     // human-like timing: a few ticks' random wait after the cooldown is full, new for each swing
                     if (attackWait < 0) attackWait = fightRng.nextInt(FIGHT_JITTER + 1);
                     if (attackWait-- == 0) {
-                        if (heldItem() != swordItem) hold(swordItem, false);
+                        if (swordItem >= 0 && heldItem() != swordItem) holdSword(false);
                         c.attackEntity((int) hs[best]);
                         attacksMade++;
                         attackWait = -1;
@@ -2494,6 +3032,8 @@ public final class Builder extends Supplies {
                     staleMob = -2;   // (given up: the finally block clears the carry)
                     break;
                 }
+                if (chase) goAfter(hs, best);
+                else if (backStep) keepAway(hs);
                 tick();
             }
         } finally {
@@ -2731,7 +3271,7 @@ public final class Builder extends Supplies {
     }
 
     @Override void guardHealth() {
-        if (FIGHT && fightFooting()) fightHook();
+        if (FIGHT && fightFooting()) { meetCreeper(); fightHook(); }
         if (EAT || SLEEP || HUTNIGHT || TORCHES || TOOL_REPAIR) survivalCare();
         if (Nav.SNOW_DIG && !c.dead()) snowEscape();
         if (c.health() >= 10 || c.dead()) return;
@@ -2754,11 +3294,17 @@ public final class Builder extends Supplies {
         // it waits (a sneaking player takes no harm from magma) instead of standing on it until the wait kills it
         boolean crouch = !holdSneak && (StateInfo.hot[g.get(cx(), cy() - 1, cz())] || StateInfo.hot[g.get(cx(), cy(), cz())]);
         if (crouch) c.keys(false, false, false, false, false, true, false);
-        for (int n = 0; n < 500 && c.health() < 18 && !c.dead(); n++) tick();
+        // (a gathered build in a survival launch eats what it has, and does not wait for healing that cannot come: food under 18 and nothing
+        // to eat, it stood 500 ticks here, again at every call)
+        for (int n = 0; n < 500 && c.health() < 18 && !c.dead() && !(meetCreepers && c.food() < 18 && !carriesFood()); n++) { if (meetCreepers && n % 40 == 0) careMeal(); tick(); }
         if (crouch) c.releaseKeys();
     }
 
     private int tryCount;
+    private boolean carriesFood() {
+        for (int i = 0; i < 36; i++) { Stack q = c.inventorySlot(i); if (!q.isEmpty() && foods.contains(q.getItem())) return true; }
+        return false;
+    }
 
     boolean safeSpot(int x, int y, int z) {
         if (g.stand16(x, y, z) < 0) return false;

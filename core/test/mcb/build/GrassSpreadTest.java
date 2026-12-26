@@ -53,6 +53,20 @@ class GrassSpreadTest {
         assertEquals(25, now.grassLater);
     }
 
+    /** the headless judges' question, asked of a box standing at world coordinates: open grass cells
+     *  holding dirt are right where grass can still get to them, and wrong where none can. */
+    @Test void aSiteKnowsWhereGrassStillGets() {
+        Target t = target(5, 1, 5, GRASS);
+        char[] world = filled(25, DIRT);
+        Site site = new Site(t, 100, 64, -200, null);
+        BlockView lawnRound = (x, y, z) -> y == 63 ? GRASS : y < 63 ? DIRT : 0;
+        Judge.Result r = Judge.judge(t, world, null, null, site.grassReach(world, lawnRound));
+        assertEquals(0, r.wrong);
+        assertEquals(25, r.grassLater);
+        r = Judge.judge(t, world, null, null, site.grassReach(world, NOTHING));
+        assertEquals(25, r.wrong);
+    }
+
     @Test void aWrongMissingOrExtraBlockStillFails() {
         Target t = target(5, 2, 5, GRASS);
         for (int i = 25; i < 50; i++) t.ids[i] = 0;

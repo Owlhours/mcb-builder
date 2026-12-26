@@ -21,8 +21,7 @@ public final class Sw {
         // it; glass is broken only when a spare one is carried; a block the build
         // waits for is first looked for where it lies about, on the roof too. =off turns each off.
         Map.entry("MCB_RETURNCELL", "1"), Map.entry("MCB_OWNRESERVE", "1"), Map.entry("MCB_OWNDROPS", "1"),
-        // The repair first makes its way without taking a finished block out (a leaf before a door). MCB_STRIPTRAP (a gathering
-        // bot stuck beside the base digs its way out) stays off: worse at one place.
+        // The repair first makes its way without taking a finished block out (a leaf before a door).
         Map.entry("MCB_REPAIRTWICE", "1"),
         // bridging experiment 2026-12-04: build hanging cells outward from structure (owner question open)
         Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"),
@@ -126,7 +125,10 @@ public final class Sw {
         // an item the stock picture shows none of; restock-loop-bcfe0ffa-s4: wasted trips 967 -> 11) and MCB_FIGHTSTALE
         // (back-to-back fights against one mob share their no-attack time, so the give-up is reached; offground-starve-
         // 005a5c50-s1 FAIL -> PASS). Seed-0 A/Bs NOT SHOWN (no harm). MCB_<X>=off turns each off.
-        Map.entry("MCB_OOSMEMO", "1"), Map.entry("MCB_FIGHTSTALE", "1"));
+        Map.entry("MCB_OOSMEMO", "1"), Map.entry("MCB_FIGHTSTALE", "1"),
+        // hunger is looked at from route searches too; one block
+        // under bottom-layer sand and gravel over holes
+        Map.entry("MCB_EATROUTE", "1"), Map.entry("MCB_SANDFLOOR", "1"), Map.entry("MCB_BREATHE", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
@@ -136,7 +138,7 @@ public final class Sw {
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
         "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_SUPPLYWAITCAP", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER",
-        "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP", "MCB_OOSMEMO", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_LEFTPAIR", "MCB_PUTSPARE");
+        "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP", "MCB_OOSMEMO", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_LEFTPAIR", "MCB_PUTSPARE", "MCB_SANDFLOOR", "MCB_BREATHE");
     /** (owner Q5 12-11) The recovery switches also take their survival-only defaults in a client world (the client env
      *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
     static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(
@@ -181,7 +183,7 @@ public final class Sw {
         String set = System.getenv(name);
         boolean world = survival || (client && (CLIENT_TOO.contains(name) || CLIENT_DEFAULTS.containsKey(name)));
         if (set == null && !STOCK && !world && (SURVIVAL_ONLY.contains(name) || CLIENT_DEFAULTS.containsKey(name))) readOutside.add(name);
-        return client && !survival ? resolveClient(name, set, STOCK) : resolve(name, set, STOCK, survival);
+        return client ? (survival ? resolveClientSurvival(name, set, STOCK) : resolveClient(name, set, STOCK)) : resolve(name, set, STOCK, survival);
     }
 
     /** {@link #env}'s rule, without the process environment: `set` = the variable's value (null = not set), `stock` =
@@ -197,6 +199,17 @@ public final class Sw {
     /** As above, in a client world ({@link #CLIENT_TOO}, {@link #CLIENT_DEFAULTS}). */
     static String resolveClient(String name, String set, boolean stock) {
         return set == null && !stock && CLIENT_DEFAULTS.containsKey(name) ? CLIENT_DEFAULTS.get(name) : resolve(name, set, stock, CLIENT_TOO.contains(name));
+    }
+
+    /** What a client's survival launch takes of the survival-only switches: the fight, the meal and the creeper. Water and lava are
+     *  the client's own (with MCB_SWIM it drowned, with MCB_LAVAGUARD it went on into lava; 4 dead of 43 runs, without them 0). The rest is the survival harness's building: with it on, builds that pass without them came out wrong, short or not at all
+     *  (seven test places; one of them 0 of 6, 6 of 6 without). */
+    static final java.util.Set<String> CLIENT_SURVIVAL = java.util.Set.of(
+        "MCB_FIGHT", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_CREEPER", "MCB_EAT_HP");
+
+    /** A client world with survival=true: the client's own settings, and {@link #CLIENT_SURVIVAL} on top. */
+    static String resolveClientSurvival(String name, String set, boolean stock) {
+        return set == null && CLIENT_SURVIVAL.contains(name) ? resolve(name, null, stock, true) : resolveClient(name, set, stock);
     }
 
     /** (survival3) A numeric switch value; d when unset or empty. */

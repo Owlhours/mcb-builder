@@ -831,7 +831,7 @@ final class TacticalHud {
                     bari && !busy && !gathering, confirm ? Look.PRIMARY : Look.NORMAL, () -> {
                         McbcBridge.command("gather " + args);
                         if (confirm) view.exit();
-                        else say(gather.looksInChestsFirst() ? "It looks in your chests first; the plan comes in the chat. Then press again within 60 s to start." : "Gathering plan in the chat; press again within 60 s to start.");
+                        else say(gather.looksInChestsFirst() ? "It looks in your supply chests first; the plan comes in the chat. Then press again within 60 s to start." : "Gathering plan in the chat; press again within 60 s to start.");
                     });
                 y += 38;
             }

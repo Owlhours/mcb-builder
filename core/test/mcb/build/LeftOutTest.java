@@ -47,6 +47,25 @@ public class LeftOutTest {
         return new Site(t, 0, 0, 0, Map.of()).stillNeeded((x, y, z) -> now[t.index(x, y, z)]);
     }
 
+    /** (MCB_COUNTDECOR) a plant that needs water beside what it stands on (moss stands in for sugar cane) and is not built
+     *  is missing when the schematic has that water; off, it counts as "cannot stay" and the judge says nothing. */
+    @Test void aPlantByTheSchematicsWaterIsNotExempt() {
+        boolean was = StateInfo.COUNT_DECOR;
+        String name = StateInfo.blockName[MOSS];
+        StateInfo.COUNT_DECOR = false;
+        StateInfo.blockName[MOSS] = "sugar_cane";
+        Survival cane = (st, x, y, z, w) -> st != MOSS || w.stateAt(x + 1, y - 1, z) == WATER;
+        int[][] rows = {{PLANKS, WATER}, {MOSS, 0}};
+        char[] built = {PLANKS, WATER, 0, 0};
+        try {
+            assertTrue(Judge.judge(wall(rows), built, cane).pass);
+            StateInfo.COUNT_DECOR = true;
+            Judge.Result r = Judge.judge(wall(rows), built, cane);
+            assertFalse(r.pass);
+            assertEquals(1, r.missing);
+        } finally { StateInfo.COUNT_DECOR = was; StateInfo.blockName[MOSS] = name; }
+    }
+
     @Test void blocksNoPlayerCanGetAreNotOnTheBill() {
         Target t = wall(new int[] {PLANKS, BEDROCK, GLASS, BEDROCK});
         LeftOut o = LeftOut.of(t, new char[4], NOTHING, SURVIVAL);
@@ -173,8 +192,12 @@ public class LeftOutTest {
     /** The judge's own list keeps decoration and operator blocks out (it exempts them before it looks here). */
     @Test void impossibleCellsNamesNoDecoration() {
         Target t = wall(new int[] {BEDROCK, BEDROCK, GLASS}, new int[] {LANTERN, TORCH, PLANKS});
-        assertEquals(java.util.Arrays.asList("no item in survival", "no item in survival", null, "cannot stay", null, null),
-            java.util.Arrays.asList(Judge.impossibleCells(t, SURVIVAL)));
+        boolean was = StateInfo.COUNT_DECOR;
+        StateInfo.COUNT_DECOR = false;   // (the old reading: with it on, a torch that cannot stay is named too)
+        try {
+            assertEquals(java.util.Arrays.asList("no item in survival", "no item in survival", null, "cannot stay", null, null),
+                java.util.Arrays.asList(Judge.impossibleCells(t, SURVIVAL)));
+        } finally { StateInfo.COUNT_DECOR = was; }
     }
 
     static List<Integer> ints(char[] a) { return new String(a).chars().boxed().toList(); }

@@ -49,6 +49,34 @@ files write block states: a compound tag `{Name, Properties}` (Litematica, struc
   `GameStates.reader()` gives a `SchemIO` that uses it. That is what the bot uses.
 - **Your own**: implement the three methods of `StateResolver`, for example to map blocks onto your own registry.
 
+## What is in and beside the blocks
+
+`SchemIO` reads blocks only. `SchemContents.read(path)` reads the rest of the same file, from all four formats: the block
+entities (what is in a chest or a dispenser, the text of a sign) and the entities (minecarts, item frames, animals),
+each with its position in the file's coordinates (`Schem.offX`), its id and its data as NBT. It changes nothing of what a
+`Schem` is, and a damaged file ends in an `IOException` or in fewer entries.
+
+```java
+SchemContents c = SchemContents.read(Path.of("farm.litematic"));
+for (var b : c.blocks) {
+    Contents.Verdict v = c.verdict(b);      // DISPENSER, NEEDED, {minecraft:water_bucket=1}
+    ...
+}
+for (var e : c.entities) c.verdict(e);      // MINECART, NEEDED, {minecraft:minecart=1}
+```
+
+`Contents` is the rule of what to make of them: NEEDED (the build works only with it), LEFT_OUT (not decor, but not
+done: for the player's list) or DECOR (skipped), with a reason for each kind. `ContentsCensus` counts the kinds over a
+corpus, originals, conversions and map cuts apart; `tools/contents-census.sh` runs it. When the rule changes, count into a
+new directory: the journal in the old one holds what the old rule said.
+
+`Filling.of(contents, items)` picks from that what the client mod's build puts in by now, and lists the rest with its reasons;
+`items` is the game's knowledge of items (`mcb.mc.GameItems`). It travels with the `Schem` (`Schem.filling`, null unless somebody sets it).
+`mcb.build.Fill` makes the bill and the order of it, `mcb.bot.Filler` does it.
+
+What an entity's position is measured from differs between formats and writers. `SchemContents.positions` says which origin
+was taken for the file and what every possible one would have given; the census adds that up (`origins.tsv`).
+
 ## The NBT reader
 
 Schematic files are NBT (Minecraft's binary tag format, usually gzip-compressed). `Nbt` is a small reader for

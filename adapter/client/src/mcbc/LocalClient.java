@@ -121,7 +121,9 @@ public final class LocalClient implements mcb.game.Client {
     public boolean awaitTurn(long ms) throws InterruptedException { return gameTurn.tryAcquire(ms, TimeUnit.MILLISECONDS); }
 
     /** Bot thread: hand the prepared frame to the game and wait for the next tick. */
-    private void handOff() {
+    void handOff() {
+        // (a stopped thread gets no more turns: a tick in a finally on the way out must not wait for one)
+        if (stopAsked) throw new Stop();
         thinkNanos += System.nanoTime() - turnStart;
         gameTurn.release();
         try { botTurn.acquire(); } catch (InterruptedException e) { throw new Stop(); }
@@ -151,9 +153,11 @@ public final class LocalClient implements mcb.game.Client {
     @Override public int food() { return player.getFoodData().getFoodLevel(); }
     // (survival3, MCB_FIGHT / MCB_REPAIR) what the client sees of hostile mobs; the attack is the vanilla client's own
     // (MultiPlayerGameMode.attack + swing), only on the entity the game's own crosshair pick hits
+    /** An animal the bot hunts: it counts as a hostile mob for the builder's fight; -1: none. */
+    public int prey = -1;
     @Override public double[] hostiles(double r) {
         java.util.List<net.minecraft.world.entity.Entity> es = new java.util.ArrayList<>();
-        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r) es.add(e);
+        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if ((e instanceof net.minecraft.world.entity.monster.Enemy || e.getId() == prey) && e.isAlive() && e.distanceTo(player) <= r) es.add(e);
         double[] out = new double[es.size() * 8];
         int k = 0;
         for (var e : es) {
@@ -268,6 +272,7 @@ public final class LocalClient implements mcb.game.Client {
     }
     @Override public mcb.game.Stack inventorySlot(int i) { return mcb.mc.Convert.stack(player.getInventory().getItem(i)); }
     @Override public int count(int item) { return mcb.mc.Convert.count(player.getInventory(), item); }
+    @Override public java.util.Map<String, Integer> enchantments(int i) { return mcb.mc.Convert.enchantments(player.getInventory().getItem(i)); }
     @Override public int selectedSlot() { return player.getInventory().getSelectedSlot(); }
     @Override public boolean screenOpen() { return mc.gui.screen() != null; }
     @Override public boolean ownServer() { return mc.getSingleplayerServer() != null; }
@@ -285,6 +290,10 @@ public final class LocalClient implements mcb.game.Client {
     @Override public mcb.game.Stack menuSlot(int slot) { return mcb.mc.Convert.stack(player.containerMenu.getSlot(slot).getItem()); }
     @Override public mcb.game.Stack cursor() { return mcb.mc.Convert.stack(player.containerMenu.getCarried()); }
     @Override public String menuName() { return player.containerMenu.getClass().getSimpleName(); }
+
+    @Override public boolean plain(int menuSlot) { return mcb.mc.Convert.plain(player.containerMenu.getSlot(menuSlot).getItem()); }
+    @Override public boolean plainInventory(int i) { return mcb.mc.Convert.plain(player.getInventory().getItem(i)); }
+    @Override public int[] carts(int x0, int y0, int z0, int x1, int y1, int z1) { return mcb.mc.Convert.carts(mc.level, x0, y0, z0, x1, y1, z1); }
 
     /** The block face under the crosshair (blocks only, as the headless client), from the current eye and view. */
     @Override public mcb.game.Hit lastHit() { BlockHitResult h = lastBlockHit(); return h == null ? null : mcb.mc.Convert.hit(h); }

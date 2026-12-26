@@ -26,7 +26,8 @@ Put your schematics (`.schem`, `.litematic`, `.nbt`, `.schematic`) in `.minecraf
 
 1. **Register supply containers.** Stand by your chests, barrels or placed shulker boxes and run
    `/mcbc supply here`, which registers every container within 4 blocks (`/mcbc supply here 8` reaches further).
-   You can also look at one and run `/mcbc supply add`. `/mcbc supply list` and `/mcbc supply clear` also exist.
+   You can also look at one and run `/mcbc supply add`. `/mcbc supply list` and `/mcbc supply clear` also exist. The
+   list is kept for each world and dimension (`config/mcb-supplies.txt`); a container that is gone drops off it.
    With no containers, the bot uses only what you carry.
 2. **Fill them,** or your inventory, with what the build needs. Add **32 or more temporary blocks** of a kind the
    build doesn't use (moss, dirt, netherrack or cobblestone), and **16 or more scaffolding**. The preview lists
@@ -126,6 +127,26 @@ for Start.
 **Settings** are kept in `config/mcb-client-tactical.properties` (view mode, distances, move speed, zoom step,
 right-click mode, ghost opacity, view-cube block...), written when the view closes.
 
+## What goes into and onto the build (off by default)
+
+Start the game with `-Dmcbc.fill=on` (or `MCBC_FILL=on`) and a build also gets the contents its machines need, after the last
+block and before the result is judged. It has not run in a real game yet, so it is off; without it the file's contents are not even read.
+
+- **Filled:** the items in dispensers and droppers, in hoppers a comparator reads (item filters, clocks, memories) and in rings of
+  hoppers; and minecarts on their rails, empty. `/mcbc build` and `/mcbc gather` count the items with the materials.
+- **Too little of something stops nothing.** Every slot gets one before any gets a second, and the rest is named at the end. The bot
+  can't fill a bucket yet: water, lava and powder snow buckets have to be in your inventory or a supply container.
+- **Item filters** get what they sort as in the file, and as fillers the file's items if you have them, else any cheap item of
+  the same stack size that lies in none of the build's hoppers, dispensers and droppers (buttons, as a rule). A filter whose slots can't all get
+  something stays empty: with a hole in it, it would sort wrong.
+- **Order:** dispensers and droppers, then filters, other hoppers, hopper clocks, and minecarts last, so that nothing starts half filled. A clock that
+  has something in it already (you ran the build twice) is left as it is.
+- **Not filled, but on the list "left out":** items with a name or data of their own (potions, enchanted tools), what is in crafters, on
+  lecterns and in containers kept at a signal level, chests that a hopper empties into a machine (yours to stock), carts' loads, sign texts, item frames
+  and so on. Contents of other chests are decor and not mentioned.
+- It puts nothing into your supply containers and takes nothing out of the build's. A named or enchanted item of yours is not used up.
+- With the contents in, a machine may run by the time the result is judged; pistons it has moved then count as wrong, and the end text says so.
+
 ## Settings (`config/mcb-client.properties`)
 
 | setting | default | what |
@@ -142,6 +163,7 @@ right-click mode, ghost opacity, view-cube block...), written when the view clos
 | `meteorOff` | (list) | Meteor modules switched off for the run and back on afterwards |
 | `autoFill` | true | in a singleplayer world with commands allowed, fill the supply containers with what the build needs when it starts or resumes |
 | `autoResumeAfterDeath` | false | after a death and respawn, start the build again by itself (otherwise: `/mcbc resume`) |
+| `survival` | true | this launch plays a survival world: the planner takes the survival switch set (fighting, swimming, harvesting ...) and picks its tools and sword from your inventory (best of each kind; silk touch where a block needs it). Read once when the game starts (`/mcbc reload` does not change it); a build in adventure or spectator mode is refused. With the environment variable `MCB_SAFETY_STAGE=A` it also pauses less (being hurt or in water no longer pauses; health 6 or less still does) |
 
 ## What the server sees
 

@@ -32,6 +32,9 @@ public final class Schem {
      * nothing in the bot or the judge reads it (only the client mod, to place a build where the file says).
      */
     public int offX, offY, offZ;
+    /** What goes into the build's containers and onto its rails (in the file's cells: see {@link Filling}), or null when nobody asked for
+     *  it. As the offsets: not saved, not hashed, and nothing in the bot or the judge reads it; only the client mod sets it. */
+    public Filling filling;
 
     public Schem(int sx, int sy, int sz, char[] ids) {
         if ((long) sx * sy * sz != ids.length) throw new IllegalArgumentException("size mismatch");
@@ -69,6 +72,7 @@ public final class Schem {
         Schem s = new Schem(nx, ny, nz, out);
         s.unknownCells = unknownCells; s.format = format; s.dataVersion = dataVersion;
         s.offX = offX + x0; s.offY = offY + y0; s.offZ = offZ + z0;
+        s.filling = filling;
         return s;
     }
 
@@ -85,6 +89,7 @@ public final class Schem {
         Schem s = new Schem(sx, sy + offY, sz, out);
         s.unknownCells = unknownCells; s.format = format; s.dataVersion = dataVersion;
         s.offX = offX; s.offY = 0; s.offZ = offZ;
+        s.filling = filling;
         return s;
     }
 

@@ -97,19 +97,43 @@ class JudgeTest {
      *  (inside the box: the world cell one up; on the top layer: the given layer above); with a solid block above it stays
      *  wrong; on the top layer with no layer given, as before. */
     @Test void dirtTargetHoldingGrassUnderAirIsRight() {
-        // two layers: y0 = dirt targets, y1 = target air; world: grass at y0, at y1 air over cell 0 and stone over cell 1
-        Target t = new Target(new Schem(2, 2, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT, 0, 0}));
-        char[] w = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS, 0, (char) SimplePalette.STONE};
-        Judge.Result r = Judge.judge(t, w);
-        assertEquals(1, r.dirtGrass);        // cell 0: air above -> right
-        assertEquals(1, r.wrong);            // cell 1: stone above -> wrong as before
-        // top layer: the layer above the box decides
-        Target t1 = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT}));
-        char[] w1 = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS};
-        r = Judge.judge(t1, w1, null, new char[] {0, (char) SimplePalette.STONE});
-        assertEquals(1, r.dirtGrass);
-        assertEquals(1, r.wrong);
-        assertEquals(2, Judge.judge(t1, w1).wrong);   // no layer given: as before
+        boolean[] kg = StateInfo.killsGrass;
+        StateInfo.killsGrass = new boolean[StateInfo.air.length];
+        StateInfo.killsGrass[SimplePalette.STONE] = true;
+        try {
+            // two layers: y0 = dirt targets, y1 = target air; world: grass at y0, at y1 air over cell 0 and stone over cell 1
+            Target t = new Target(new Schem(2, 2, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT, 0, 0}));
+            char[] w = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS, 0, (char) SimplePalette.STONE};
+            Judge.Result r = Judge.judge(t, w);
+            assertEquals(1, r.dirtGrass);        // cell 0: air above -> right
+            assertEquals(1, r.wrong);            // cell 1: stone above -> wrong as before
+            // top layer: the layer above the box decides
+            Target t1 = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT}));
+            char[] w1 = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS};
+            r = Judge.judge(t1, w1, null, new char[] {0, (char) SimplePalette.STONE});
+            assertEquals(1, r.dirtGrass);
+            assertEquals(1, r.wrong);
+            assertEquals(2, Judge.judge(t1, w1).wrong);   // no layer given: as before
+        } finally { StateInfo.killsGrass = kg; }
+    }
+
+    /** grass stays under anything that does not kill it - a sapling - so a dirt cell holding
+     *  it there counts right; under stone or water it does not. The made-up torch stands in for the sapling. */
+    @Test void dirtTargetHoldingGrassUnderASaplingIsRight() {
+        StateInfo.water[SimplePalette.WATER] = true;   // (the palette marks it a fluid only)
+        boolean[] kg = StateInfo.killsGrass;
+        StateInfo.killsGrass = new boolean[StateInfo.air.length];
+        StateInfo.killsGrass[SimplePalette.STONE] = true;
+        try {
+            char d = (char) SimplePalette.DIRT, g = (char) SimplePalette.GRASS, torch = (char) SimplePalette.TORCH;
+            char stone = (char) SimplePalette.STONE, water = (char) SimplePalette.WATER;
+            Target t = new Target(new Schem(3, 2, 1, new char[] {d, d, d, torch, stone, water}));
+            Judge.Result r = Judge.judge(t, new char[] {g, g, g, torch, stone, water});
+            assertEquals(1, r.dirtGrass);
+            assertEquals(2, r.wrong);
+            assertTrue(r.grassOk.get(0));
+            assertFalse(r.grassOk.get(1));
+        } finally { StateInfo.killsGrass = kg; }
     }
 
     /** (judge parity 12-12) one top-layer cell, judged WITH the layer above the box (what the survival harness and, from
@@ -131,11 +155,31 @@ class JudgeTest {
     }
 
     @Test void decorationIsExempt() {
+        // (the palette has no flower: its torch stands in under another name)
+        String torch = StateInfo.blockName[SimplePalette.TORCH];
         Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.TORCH}));
-        Judge.Result r = Judge.judge(t, new char[] {(char) SimplePalette.PLANKS, 0});
-        assertTrue(r.pass);
-        assertEquals(1, r.exemptCells);
-        assertEquals(1, r.targetCells);
+        try {
+            StateInfo.blockName[SimplePalette.TORCH] = "poppy";
+            Judge.Result r = Judge.judge(t, new char[] {(char) SimplePalette.PLANKS, 0});
+            assertTrue(r.pass);
+            assertEquals(1, r.exemptCells);
+            assertEquals(1, r.targetCells);
+        } finally { StateInfo.blockName[SimplePalette.TORCH] = torch; }
+    }
+
+    /** (MCB_COUNTDECOR, on) what does something is required, a torch included; off, it is decoration as before. */
+    @Test void aBlockThatDoesSomethingIsRequired() {
+        Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.TORCH}));
+        char[] built = {(char) SimplePalette.PLANKS, 0};
+        boolean was = StateInfo.COUNT_DECOR;
+        try {
+            StateInfo.COUNT_DECOR = true;
+            Judge.Result on = Judge.judge(t, built);
+            assertFalse(on.pass);
+            assertEquals(1, on.missing);
+            StateInfo.COUNT_DECOR = false;
+            assertTrue(Judge.judge(t, built).pass);
+        } finally { StateInfo.COUNT_DECOR = was; }
     }
 
     @Test void fluidsAreNotPartOfTheTarget() {

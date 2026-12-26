@@ -26,6 +26,8 @@ public final class Target {
      *  where poured fluid may run without flooding anything. */
     public final byte[] wet;
     public long waterSources, lavaSources, waterlogged;
+    /** (COUNT_DECOR) the schematic's water source cells; null when off. */
+    final java.util.BitSet springs;
     public static final int KIND_WATER = 1, KIND_LAVA = 2;
     /** (as mcb.bot.Sw.env, no baked-in default: set and not "off") */
     private static boolean on(String name) { String v = System.getenv(name); return v != null && !"off".equals(v); }
@@ -38,6 +40,8 @@ public final class Target {
         boolean fl = FLUIDS || FLUID_JUDGE || PASS_FULL;
         fluid = fl ? new char[ids.length] : null;
         wet = fl ? new byte[ids.length] : null;
+        springs = StateInfo.COUNT_DECOR ? new java.util.BitSet() : null;
+        if (springs != null) { int w = StateInfo.defaultState("water"); for (int i = 0; i < s.ids.length; i++) if (s.ids[i] == w) springs.set(i); }
         int water = fl ? StateInfo.defaultState("water") : -1, lava = fl ? StateInfo.defaultState("lava") : -1;
         for (int i = 0; i < ids.length; i++) {
             int id = s.ids[i];
@@ -68,6 +72,7 @@ public final class Target {
         ids = t.ids.clone();
         fluid = t.fluid == null ? null : t.fluid.clone();
         wet = t.wet;
+        springs = t.springs;
         fluidCells = t.fluidCells; floatingGravityCells = t.floatingGravityCells; technicalCells = t.technicalCells; blocks = t.blocks;
         waterSources = t.waterSources; lavaSources = t.lavaSources; waterlogged = t.waterlogged;
         for (int i = gone.nextSetBit(0); i >= 0; i = gone.nextSetBit(i + 1)) {

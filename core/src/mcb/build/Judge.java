@@ -19,6 +19,8 @@ public final class Judge {
         public long dirtGrass;
         /** Open grass cells standing as dirt that grass can still spread to, counted right. */
         public long grassLater;
+        /** The cells (indices into the target) the three rules above accept: the trace's judged cells follow them. */
+        public final java.util.BitSet grassOk = new java.util.BitSet();
         public long strictMismatch;            // judged cells whose exact state (ignoring waterlogging) differs
         public long fluidBad;                  // (MCB_FLUIDJUDGE) source cells without their source, waterlogged blocks dry
         public double worstRatio;              // worst bad/target over sections
@@ -109,8 +111,9 @@ public final class Judge {
         }
         return StateInfo.killsGrass[t.ids[i + t.sx * t.sz]];
     }
-    /** (owner 2026-12-11 Q9, "yes, symmetric") Target cell i (layer y) is dirt and the world has a grass block there with AIR
-     *  directly above it in the world (vanilla grass spreads onto lit dirt): counted right. Above = the world cell one up
+    /** Target cell i (layer y) is dirt and the world has a grass block
+     *  there that lives: air above it, or anything that does not kill grass - a sapling, a torch - and no fluid (until
+     *  then air only): counted right. Above = the world cell one up
      *  in the box, or on the top layer the layer above the box when the caller gave it (else no). */
     public static boolean dirtAsGrass(Target t, char[] world, int i, int y, int a, int w) {
         if (GRASS < 0) { GRASS = StateInfo.block[StateInfo.defaultState("grass_block")]; DIRT = StateInfo.block[StateInfo.defaultState("dirt")]; }
@@ -118,7 +121,8 @@ public final class Judge {
         int c;
         if (y + 1 < t.sy) c = world[i + t.sx * t.sz];
         else { char[] above = ABOVE.get(); if (above == null) return false; c = above[i % (t.sx * t.sz)]; }
-        return c == 0 || StateInfo.air[c];
+        return c == 0 || StateInfo.air[c]
+            || StateInfo.killsGrass != null && !(StateInfo.water[c] || StateInfo.lava[c] || StateInfo.killsGrass[c]);
     }
 
     /** As {@link #judge(Target, char[], Survival, char[])}; an open grass cell holding dirt is right too when it is in
@@ -173,6 +177,7 @@ public final class Judge {
         // come out of the test world as well, and what hangs from them falls with them; the final filter keeps them out)
         for (int i = 0; i < t.ids.length; i++) { int a = t.ids[i]; if (a != 0 && cls[i] == null && StateInfo.gameMaster(a) && (there == null || !there.get(i))) cls[i] = "game master"; }
         for (int i = 0; i < cls.length; i++) if (cls[i] != null) w[i] = 0;
+        if (t.springs != null) for (int i = t.springs.nextSetBit(0); i >= 0; i = t.springs.nextSetBit(i + 1)) if (w[i] == 0) w[i] = (char) StateInfo.defaultState("water");
         BlockView at = onGround(t, w);
         while (true) {
             IntArrayListLite gone = new IntArrayListLite();
@@ -383,10 +388,10 @@ public final class Judge {
                     tgt++;
                     // (the owner's decision of 2026-12-06, "accept dirt": a grass block whose block above in the target
                     // keeps it from staying alive - it turns to dirt on a random tick - is satisfied by dirt as by grass)
-                    if (w != 0 && grassAsDirt(t, i, y, a, w)) { if (StateInfo.block[w] != StateInfo.block[a]) r.grassDirt++; continue; }
+                    if (w != 0 && grassAsDirt(t, i, y, a, w)) { if (StateInfo.block[w] != StateInfo.block[a]) r.grassDirt++; r.grassOk.set(i); continue; }
                     // (owner 2026-12-11 Q9, symmetric) a dirt cell the grass has spread onto (air above) is right as well
-                    if (w != 0 && dirtAsGrass(t, world, i, y, a, w)) { r.dirtGrass++; continue; }
-                    if (grassLater(t, i, w)) { r.grassLater++; continue; }
+                    if (w != 0 && dirtAsGrass(t, world, i, y, a, w)) { r.dirtGrass++; r.grassOk.set(i); continue; }
+                    if (grassLater(t, i, w)) { r.grassLater++; r.grassOk.set(i); continue; }
                     if (w == 0) { bad++; r.missing++; note(r, "missing " + StateInfo.name(a), x, y, z); }
                     else if (!rightCell(a, w)) { bad++; r.wrong++; note(r, "wrong " + StateInfo.name(a) + " <- " + StateInfo.name(w), x, y, z); }
                     else if (fj != null && fj[i] != 0 && StateInfo.dewater[w] == w) { bad++; r.wrong++; r.fluidBad++; note(r, "dry " + StateInfo.name(fj[i]), x, y, z); }

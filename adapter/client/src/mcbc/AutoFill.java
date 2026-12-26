@@ -44,6 +44,7 @@ final class AutoFill {
             int n = e.getValue();
             want.merge(mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(4, n / 10), Integer::sum);
         }
+        if (job.fill != null) job.fill.need().forEach((it, n) -> want.merge(mcb.mc.BlockFacts.item(it), n, Integer::sum));
         for (Item t : new Item[] {Items.DIRT, Items.NETHERRACK, Items.COBBLESTONE})
             if (!want.containsKey(t)) { want.put(t, TEMP); break; }
         want.merge(Items.SCAFFOLDING, SCAFFOLDING, Integer::sum);

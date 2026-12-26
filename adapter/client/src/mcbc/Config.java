@@ -41,11 +41,26 @@ public final class Config {
     public static boolean autoFill = true;
     /** Write a line per bot event to logs/mcb-client.log. */
     public static boolean verboseLog = true;
+    /** This launch plays a survival world: the bot takes the survival switch set's defaults
+     *  (mcb.bot.Sw.survivalWorld: FIGHT, SWIM, HARVEST, ...) and picks its kit (tools, sword) from the inventory. Read
+     *  once per launch, at start-up, before any planner class loads: a change in the file takes effect at the next
+     *  start of the game (/mcbc reload says so). On by default ; it does not build in adventure or spectator mode. */
+    public static boolean survival = true;
+    /** {@link #survival} as it was read at start-up (the value in force for this launch). */
+    public static boolean survivalLaunch = false;
 
     static Path file;
     /** The file's lines as last read. Those this class does not know (settings of what is in {@link Hooks}) go back into the
      *  file whenever it is written. */
     static final Properties others = new Properties();
+
+    /** The pause thresholds as mcb.bot.SafetyRule takes them (a fresh copy each call). */
+    public static mcb.bot.SafetyRule.Profile safetyProfile() {
+        mcb.bot.SafetyRule.Profile p = new mcb.bot.SafetyRule.Profile();
+        p.hostileRadius = hostileRadius; p.playerRadius = playerRadius; p.hazardRadius = hazardRadius;
+        p.minHealth = minHealth; p.minFood = minFood; p.stopOnDamage = stopOnDamage;
+        return p;
+    }
 
     public static void load(Path configDir) {
         file = configDir.resolve("mcb-client.properties");
@@ -69,6 +84,10 @@ public final class Config {
         autoResumeAfterDeath = Boolean.parseBoolean(p.getProperty("autoResumeAfterDeath", "" + autoResumeAfterDeath));
         others.clear();
         others.putAll(p);
+        // (every start writes the whole file: an older version put survival=false, its default, into everybody's. Such a file is known by all its
+        // keys and no configVersion; its line is not the player's word)
+        if (!p.containsKey("configVersion") && p.containsKey("maxThinkMs") && p.containsKey("meteorOff")) p.remove("survival");
+        survival = Boolean.parseBoolean(p.getProperty("survival", "" + survival).trim());
         Hooks.configLoaded();
         save();
     }
@@ -94,6 +113,8 @@ public final class Config {
         p.setProperty("maxFall16", "" + maxFall16);
         p.setProperty("verboseLog", "" + verboseLog);
         p.setProperty("autoResumeAfterDeath", "" + autoResumeAfterDeath);
+        p.setProperty("survival", "" + survival);
+        p.setProperty("configVersion", "2");
         try (Writer w = Files.newBufferedWriter(file)) { p.store(w, "MCB Builder (client). Delete a line to get its default back."); } catch (IOException e) { McbcMod.LOG.warn("[mcbc] config", e); }
     }
 }

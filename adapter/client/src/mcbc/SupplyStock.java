@@ -34,7 +34,7 @@ public final class SupplyStock {
 
     /** One container's contents and when they were read. */
     public record Seen(Map<Item, Integer> items, Map<Item, Integer> plain, long atMs, boolean live) {
-        /** {@code plain}: without filled boxes and named items ({@link SupplyStock#plain}). */
+        /** {@code plain}: what the bot may take ({@link SupplyStock#mayTake}). */
         public Seen { }
     }
 
@@ -76,7 +76,7 @@ public final class SupplyStock {
             if (slot.container == inv) continue;
             ItemStack s = slot.getItem();
             if (!s.isEmpty()) items.merge(s.getItem(), s.getCount(), Integer::sum);
-            if (!s.isEmpty() && plain(s)) plain.merge(s.getItem(), s.getCount(), Integer::sum);
+            if (!s.isEmpty() && mayTake.test(s)) plain.merge(s.getItem(), s.getCount(), Integer::sum);
         }
         Seen seen = new Seen(items, plain, System.currentTimeMillis(), false);
         SEEN.put(clicked, seen);
@@ -106,12 +106,15 @@ public final class SupplyStock {
                 for (int i = 0; i < box.getContainerSize(); i++) {
                     ItemStack st = box.getItem(i);
                     if (!st.isEmpty()) items.merge(st.getItem(), st.getCount(), Integer::sum);
-                    if (!st.isEmpty() && plain(st)) plain.merge(st.getItem(), st.getCount(), Integer::sum);
+                    if (!st.isEmpty() && mayTake.test(st)) plain.merge(st.getItem(), st.getCount(), Integer::sum);
                 }
                 SEEN.put(p, new Seen(items, plain, System.currentTimeMillis(), true));
             }
         });
     }
+
+    /** What may be taken out of a supply container ({@link Seen#plain}). Plain material unless what comes with the builder says otherwise. */
+    public static volatile java.util.function.Predicate<ItemStack> mayTake = SupplyStock::plain;
 
     /** Plain material: not a box with things in it, not something the player gave a name. */
     public static boolean plain(ItemStack s) {
@@ -127,9 +130,10 @@ public final class SupplyStock {
         }
     }
 
-    public static Stock stock() {
+    public static Stock stock() { return stock(McbcBridge.supplies()); }
+
+    public static Stock stock(List<BlockPos> supplies) {
         Minecraft mc = Minecraft.getInstance();
-        List<BlockPos> supplies = McbcPort.supplies();
         readServer(mc, supplies);
         Map<Item, Integer> sum = new HashMap<>();
         int unknown = 0;

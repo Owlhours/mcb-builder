@@ -98,6 +98,9 @@ public final class ClientRun {
     /** (checks) Called with the bot and the container reader before the containers are read (the reader can move
      *  the bot: as mcbc.Job does after a death, to pick up what lies about). */
     public static java.util.function.BiConsumer<BotClient, Builder> beforeSurvey;
+    /** (checks) Called when the build is done, before it is judged: where mcbc.Job fills the build's containers. */
+    public interface AfterBuild { void accept(BotClient c, Builder b, Site site); }
+    public static AfterBuild afterBuild;
     /** (checks) The owner, asked when the bot is out of an item (Builder.shortage): true when it says there is more
      *  now. Null: an owner who never answers (the planner goes on as it would without one). */
     public static java.util.function.BiPredicate<BotClient, Integer> owner;
@@ -222,7 +225,7 @@ public final class ClientRun {
         mcb.bot.Body.hurtWhy = () -> { var ds = client.player.getLastDamageSource(); return ds == null ? "?" : ds.getMsgId(); };
         // MCB_REPLAY: traced from the main planner's start (after the survey); not with a scripted death (killAtPlaced)
         TraceWriter tw = null;
-        if (TraceWriter.ON && killAtPlaced < 0) { tw = new TraceWriter(env, client, site, target, grid); client.tap = tw; mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
+        if (TraceWriter.ON && killAtPlaced < 0) { tw = new TraceWriter(env, client, site, target, grid); client.addTap(tw); mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
         Builder b = build(client, grid, site, client, out, cur);
         long ticks0 = 0, placed0 = 0, broken0 = 0, trips0 = 0;
         client.afterTick = null;
@@ -300,6 +303,7 @@ public final class ClientRun {
             if (shortList.isEmpty()) b = build(client, grid, site2, client, out, cur);
             else b.status = "not started again: " + out.restart;
         }
+        if (afterBuild != null && b.status.equals("done")) afterBuild.accept(client, b, site);
         out.status = b.status;
         lastStats = mcb.bot.ModView.supplyStats(b) + " " + java.util.Arrays.toString(b.pickWhy);
         out.ticks = ticks0 + b.ticks; out.placed = placed0 + b.placed; out.broken = broken0 + b.broken; out.trips = trips0 + b.trips;
@@ -315,7 +319,7 @@ public final class ClientRun {
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(env.level);
         // (judge parity 12-12) the layer above the box, as SurvivalRun gives it (the Q9 soil rules read it); none above the build height
         char[] above = env.level.isOutsideBuildHeight(site.oy + target.sy) ? null : site.aboveLayer(mcb.mc.Convert.view(env.level));
-        out.judge = Judge.judge(target, snap, surv, above);
+        out.judge = Judge.judge(target, snap, surv, above, site.grassReach(snap, mcb.mc.Convert.view(env.level)));
         if (tw != null) try { tw.judged(out.judge, snap, surv); } catch (Throwable e) { tw = tw.drop("judged", e); }
         if (tw != null) {
             if (TraceWriter.deferWrite) TraceWriter.pending = tw;

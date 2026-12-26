@@ -1155,10 +1155,12 @@ abstract class Placing extends Moves {
         try {
             boolean again = true;
             int rounds = 0;
+            around:
             while (again && rounds++ < 40) {
                 again = false;
                 int bx = cx(), by = cy(), bz = cz();
                 for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
+                    if (comeAway()) break around;
                     int x = bx + dx, z = bz + dz;
                     if (x < g.ox || z < g.oz || x >= g.ox + g.sx || z >= g.oz + g.sz) continue;
                     int y = colNext[col(x, z)];

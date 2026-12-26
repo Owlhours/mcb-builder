@@ -246,7 +246,7 @@ abstract class BuildState extends Body {
         if (g.inBox(x, y, z)) return true;
         if (quarryAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == quarryAllow) return true;   // (hugefix: QUARRY)
         if (treeAllow != null && g.in(x, y, z) && treeAllow.contains(g.idx(x, y, z))) return true;   // (survmid: TREEFELL, the felled tree's logs)
-        if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && (naturalGround(g.get(x, y, z)) || StateInfo.walkThrough[g.get(x, y, z)] && !StateInfo.water[g.get(x, y, z)] && !StateInfo.hazard[g.get(x, y, z)])) return true;   // (a plant in the feet cell too)   // (survmid: PITESCAPE)
+        if (pitAllow != null && pitAllow[0] == x && pitAllow[1] == y && pitAllow[2] == z && y < g.oy && (naturalGround(g.get(x, y, z)) || pitIce && StateInfo.ice[g.get(x, y, z)] || StateInfo.walkThrough[g.get(x, y, z)] && !StateInfo.water[g.get(x, y, z)] && !StateInfo.hazard[g.get(x, y, z)])) return true;   // (a plant in the feet cell too)   // (survmid: PITESCAPE)
         if (untrapAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == untrapAllow) return true;   // (despawn: UNTRAP step-down, one natural leaf/plant cell)
         if (levelAllow >= 0 && g.in(x, y, z) && g.idx(x, y, z) == levelAllow) return true;   // (despawn: LEVELGAP, a plant in a dip cell)
         // (SNOWDIG) powder snow in the way may be broken anywhere (it drops nothing; the judge looks only at the box)
@@ -276,6 +276,8 @@ abstract class BuildState extends Body {
     int untrapAllow = -1;
     /** (survmid) MCB_PITESCAPE: the one cell over the bot's head it may break while climbing out of a pit below the floor. */
     int[] pitAllow;
+    /** (MCB_BREATHE) That cell may be ice too: the way up out of a frozen lake. */
+    boolean pitIce;
     /** (survmid) Natural ground a pit can be made of (as the quarry digs): never something a player could have built. */
     static boolean naturalGround(int s) {
         if (s == 0) return false;
@@ -546,6 +548,8 @@ abstract class BuildState extends Body {
         s.placeable = any;
         s.table = all ? null : t;
         if (StateInfo.bamboo[state]) { s.placeable = true; s.table = null; }   // (see shootFor)
+        // (MCB_COUNTDECOR) the probe has no water, so cane places nowhere there; beside the build's water it does
+        if (StateInfo.COUNT_DECOR && mcb.build.Target.FLUIDS && "block.minecraft.sugar_cane".equals(StateInfo.descriptionId[state])) { s.placeable = true; s.table = null; }
         return s;
     }
 
@@ -1091,6 +1095,8 @@ abstract class BuildState extends Body {
     abstract void spent(int state);
     abstract boolean unstick();
     abstract void guardHealth();
+    /** Something wants the bot away from its work now (a creeper near a gathered build): what goes on from one spot breaks off. */
+    boolean comeAway() { return false; }
     /** (survival) Called at the start of every route search (Builder: the night trip). */
     void careHook() { }
     abstract int mineTicks(int x, int y, int z);

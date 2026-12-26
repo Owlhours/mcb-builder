@@ -115,7 +115,7 @@ public final class BuildRun {
         long tSetup = System.currentTimeMillis() - t0;
         // MCB_REPLAY: the trace writer watches the client and the planner from here on (nothing else changes)
         TraceWriter tw = null;
-        if (TraceWriter.ON) { tw = new TraceWriter(env, client, site, target, grid); client.tap = tw; mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
+        if (TraceWriter.ON) { tw = new TraceWriter(env, client, site, target, grid); client.addTap(tw); mcb.bot.Trace.sink = tw; mcb.bot.Trace.full = TraceWriter.FULL; }
         // (logistics) the depot keeps block drops off, except for shulker boxes the bot breaks: BotClient.boxDrops turns
         // drops on for that one break (huge round 2 turned them on for everything, so every broken temporary block
         // dropped too and filled the inventory)
@@ -147,7 +147,7 @@ public final class BuildRun {
         for (int i = 0; i < 5; i++) { env.tickServer(); if (tw != null) try { tw.settleTick(); } catch (Throwable e) { tw = tw.drop("settleTick", e); } }
         char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(env.level);
-        out.judge = Judge.judge(target, snap, surv);
+        out.judge = Judge.judge(target, snap, surv, null, site.grassReach(snap, mcb.mc.Convert.view(env.level)));
         if (tw != null) try { tw.judged(out.judge, snap, surv); } catch (Throwable e) { tw = tw.drop("judged", e); }
         if (tw != null) {
             if (TraceWriter.deferWrite) TraceWriter.pending = tw;

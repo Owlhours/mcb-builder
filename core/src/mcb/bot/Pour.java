@@ -43,6 +43,9 @@ final class Pour {
     public long pours, poursFailed, refills, refillsFailed, fetches, unsafeCells, unreachedCells, doneAtStart;
     private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap fails = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
     private static boolean[] loggable;
+    /** Fence gates: an open one has no collision box and can't be waterlogged, yet the game lets no fluid into it . Signs, which
+     *  hold too, are {@link #loggable} already. */
+    private static boolean[] gate;
     static final int MAX_FAILS = 3;
     /** MCB_FLUIDS_SCAFMAX (default 32): pouring stops once it has put up more temporary blocks than this (a tower of
      *  seventy for three cells high up was left standing: lgfail c0844480). */
@@ -53,12 +56,23 @@ final class Pour {
     Pour(Builder b) {
         this.b = b; this.g = b.g; this.t = b.site.target;
         water = StateInfo.defaultState("water"); lava = StateInfo.defaultState("lava");
+        tables();
+    }
+
+    /** What {@link #enterable} needs of the block states (filled once). */
+    static void tables() {
         if (loggable == null || loggable.length != StateInfo.N) {
             boolean[] l = new boolean[StateInfo.N];
             for (int i = 0; i < StateInfo.N; i++) { String n = StateInfo.name(i); l[i] = n != null && n.contains("waterlogged="); }
             loggable = l;
+            boolean[] f = new boolean[StateInfo.N];
+            for (int i = 0; i < StateInfo.N; i++) { String n = StateInfo.blockName[i]; f[i] = n != null && n.endsWith("_fence_gate"); }
+            gate = f;
         }
     }
+
+    /** (tests) the tables of another palette are wanted next */
+    static void forget() { loggable = null; }
 
     // ---- target-local cells
     private int ti(int x, int y, int z) { return t.index(x - g.ox, y - g.oy, z - g.oz); }
@@ -71,8 +85,8 @@ final class Pour {
 
     /** Can fluid run into a cell holding w? Air, a fluid, or a block without collision that flowing fluid washes away
      *  (not one that holds water itself, nor a ladder: those stop it). */
-    private static boolean enterable(int w) {
-        return w == 0 || StateInfo.air[w] || StateInfo.fluid[w] || (StateInfo.noCollision[w] && !loggable[w] && !StateInfo.climbable[w]);
+    static boolean enterable(int w) {
+        return w == 0 || StateInfo.air[w] || StateInfo.fluid[w] || (StateInfo.noCollision[w] && !loggable[w] && !gate[w] && !StateInfo.climbable[w]);
     }
     /** MCB_FLUIDS_STRICT: poured fluid may run only into cells the schematic shows wet (else also into the build's air). */
     static final boolean STRICT = Sw.env("MCB_FLUIDS_STRICT") != null;
@@ -176,6 +190,12 @@ final class Pour {
         return why;
     }
 
+    /** The body's fluid lies somewhere under (x,y,z). */
+    private boolean overFlood(int bid, int x, int y, int z) {
+        for (int dy = 1; dy <= y - g.oy; dy++) if (g.in(x, y - dy, z) && bodyFlood.get(bid).contains(g.idx(x, y - dy, z))) return true;
+        return false;
+    }
+
     /** The bot (feet at x,y,z, head above) keeps clear of the body's fluid: not in water, two cells from lava. */
     private boolean clearOf(int bid, int x, int y, int z) {
         IntOpenHashSet f = bodyFlood.get(bid);
@@ -244,18 +264,26 @@ final class Pour {
         int x = wx(i), y = wy(i), z = wz(i);
         int nc = 0;
         int[] cx = new int[64], cy = new int[64], cz = new int[64], cd = new int[64];
-        for (int[] o : BuildState.RING) {
+        // lava behind its walls is seen from above them only: where no place to stand serves, one on temporary
+        // blocks is tried (the route puts them up)
+        boolean lava = bodyKind.getInt(bid) == Target.KIND_LAVA;
+        for (int pass = 0; pass < (lava ? 2 : 1) && nc == 0; pass++) for (int[] o : BuildState.RING) {
             for (int dy : Stances.DYS) {
                 int sx = x + o[0], sy = y + dy, sz = z + o[1];
                 if (!g.in(sx, sy, sz)) continue;
                 int h = g.stand16(sx, sy, sz);
+                if (pass == 1) {
+                    if (h >= 0 || sy <= y || !g.in(sx, sy + 1, sz) || !StateInfo.air[g.get(sx, sy, sz)] || !StateInfo.air[g.get(sx, sy + 1, sz)]) continue;
+                    if (overFlood(bid, sx, sy, sz)) continue;
+                    h = 0;
+                }
                 if (h < 0 || b.badStand.contains(g.idx(sx, sy, sz)) || !clearOf(bid, sx, sy, sz)) continue;
                 if (!findAim(i, sx + 0.5, sy + h / 16.0 + 1.62, sz + 0.5)) continue;
                 if (nc < cx.length) { cx[nc] = sx; cy[nc] = sy; cz[nc] = sz; cd[nc] = Math.abs(sx - b.cx()) + Math.abs(sz - b.cz()) + 3 * Math.abs(sy - b.cy()); nc++; }
             }
         }
         if (b.verbose) b.log("pour: " + nc + " stances for " + b.rel(x, y, z));
-        for (int tries = 0; tries < 4; tries++) {
+        for (int tries = 0; tries < (lava ? 8 : 4); tries++) {
             int k = -1;
             for (int j = 0; j < nc; j++) if (cd[j] >= 0 && (k < 0 || cd[j] < cd[k])) k = j;
             if (k < 0) return false;
@@ -266,6 +294,17 @@ final class Pour {
             if (!b.c.onGround()) b.settle();
             e = b.c.eye();
             if (b.cx() == cx[k] && b.cy() == cy[k] && b.cz() == cz[k] && findAim(i, e.x, e.y, e.z) && aimHolds(i)) return true;
+            // a look worked out from the middle of the cell, and the walk may stop at its edge: to the middle, once more
+            if (lava && b.cx() == cx[k] && b.cy() == cy[k] && b.cz() == cz[k] && b.centre(cx[k], cy[k], cz[k])) {
+                b.settle();
+                e = b.c.eye();
+                if (findAim(i, e.x, e.y, e.z) && aimHolds(i)) return true;
+                if (b.verbose) { Hit h = b.oracle.pick(b.c, yaw, pitch);
+                    b.log(String.format("pour: eye %.2f,%.2f,%.2f aim=%s hit=%s", e.x - g.ox, e.y - g.oy, e.z - g.oz, findAim(i, e.x, e.y, e.z), h == null ? "none" : b.rel(h.x, h.y, h.z) + " face " + h.face));
+                    StringBuilder sb = new StringBuilder("dbg lava " + b.rel(x, y, z));
+                    for (int yy = y - 1; yy <= y + 2; yy++) { sb.append(" | y").append(yy - g.oy).append(':'); for (int zz = z - 3; zz <= z + 3; zz++) { sb.append(' '); for (int xx = x - 3; xx <= x + 3; xx++) { int w = g.get(xx, yy, zz); sb.append(StateInfo.air[w] ? "." : StateInfo.name(w).substring(0, 1)); } } }
+                    b.log(sb.toString()); }
+            }
             if (b.verbose) b.log("pour: at " + b.rel(b.cx(), b.cy(), b.cz()) + " for " + b.rel(cx[k], cy[k], cz[k]) + ": the aim does not hold");
             b.badStand.add(g.idx(cx[k], cy[k], cz[k]));
         }
@@ -389,23 +428,62 @@ final class Pour {
     }
 
     /**
-     * MCB_FLUIDS_EARLY (with MCB_FLUIDS): water is poured while the build goes up, as soon as a body would stay in its
+     * MCB_FLUIDS_EARLY (with MCB_FLUIDS): water and lava are poured while the build goes up, as soon as a body would stay in its
      * own cells on the world as it stands (its rim and floor are built) and every block that stands in it (waterlogged,
      * plants) is placed - before a roof or wall above shuts it in. Each body gets one try; what is left waits for the
-     * pour phase at the end. Lava only at the end (no fire while the bot still works next to it).
+     * pour phase at the end. Lava : looked at after every block placed, so that it goes in while its walls are one
+     * layer high and there is still a place to pour from (an iron farm's lava lies under ten blocks of glass at the end);
+     * no temporary block goes into its cells for the rest of the build, and the client's lava stop passes over it.
      */
-    static final boolean EARLY = Sw.env("MCB_FLUIDS_EARLY") != null;
-    private long earlyAt = Long.MIN_VALUE / 2;
+    // (MCB_COUNTDECOR) cane is placed beside water only, and the end game does not come back to it after the last pour
+    static final boolean EARLY = Sw.env("MCB_FLUIDS_EARLY") != null || mcb.build.StateInfo.COUNT_DECOR;
+    private long earlyAt = Long.MIN_VALUE / 2, lavaAt = -1;
+    /** Cells with lava poured early: no temporary block there again (it would take the source away). */
+    private final IntOpenHashSet lavaIn = new IntOpenHashSet();
     private java.util.BitSet earlyDone;
     public long earlyPours, earlyBodies;
 
-    /** Called from the main loop: pours the bodies that are ready (every 32 blocks placed). */
+    /** Lava bodies not yet poured early, as boxes {x0, x1, top y, z0, z1, body}; null until the first {@link #early}. */
+    private java.util.List<int[]> lavaBoxes;
+    private boolean released;
+    /** Cells the last picking passed over because of {@link #holds}. */
+    int heldSkips;
+
+    /** A cell that waits: above lava that is still to be poured, within 2 sideways (up there it would shut the pour out: the
+     *  lava can only be seen over walls one layer high). */
+    boolean holds(int x, int y, int z) {
+        if (released || lavaBoxes == null) return false;
+        for (int[] l : lavaBoxes)
+            if (y > l[2] && x >= l[0] - 2 && x <= l[1] + 2 && z >= l[3] - 2 && z <= l[4] + 2 && !earlyDone.get(l[5])) { heldSkips++; return true; }
+        return false;
+    }
+
+    /** Nothing but held cells is left: they are built after all, and the pour at the end does what it can. */
+    void release() {
+        released = true;
+        if (b.verbose) b.log("pour: held cells released");
+    }
+
+    /** Called from the main loop: pours the bodies that are ready (water every 32 blocks placed, lava after every one). */
     void early() {
-        if (t.fluid == null || b.placed - earlyAt < 32 || b.timeShort()) return;
-        earlyAt = b.placed;
+        if (t.fluid == null || b.timeShort()) return;
+        boolean waterDue = b.placed - earlyAt >= 32, lavaDue = b.placed != lavaAt;
+        if (!waterDue && !lavaDue) return;
+        if (waterDue) earlyAt = b.placed;
+        lavaAt = b.placed;
         if (body == null) { findBodies(); earlyDone = new java.util.BitSet(); }
+        if (lavaBoxes == null) {
+            lavaBoxes = new java.util.ArrayList<>();
+            for (int id = 0; id < bodyKind.size(); id++) {
+                if (bodyKind.getInt(id) != Target.KIND_LAVA) continue;
+                int[] l = {Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, id};
+                for (int i : bodyCells.get(id)) { l[0] = Math.min(l[0], wx(i)); l[1] = Math.max(l[1], wx(i)); l[2] = Math.max(l[2], wy(i)); l[3] = Math.min(l[3], wz(i)); l[4] = Math.max(l[4], wz(i)); }
+                lavaBoxes.add(l);
+            }
+        }
         for (int id = 0; id < bodyKind.size(); id++) {
-            if (bodyKind.getInt(id) != Target.KIND_WATER || earlyDone.get(id)) continue;
+            int kind = bodyKind.getInt(id);
+            if (earlyDone.get(id) || !(kind == Target.KIND_WATER ? waterDue : lavaDue)) continue;
             int[] cells = bodyCells.get(id);
             boolean pending = false, blocks = true;
             for (int i : cells) {
@@ -415,9 +493,8 @@ final class Pour {
             if (!pending) { earlyDone.set(id); continue; }
             if (!blocks) continue;
             IntOpenHashSet flood = new IntOpenHashSet();
-            String why = simulate(Target.KIND_WATER, cells, flood, true);
+            String why = simulate(kind, cells, flood, true);
             if (why != null) continue;
-            earlyDone.set(id);
             earlyBodies++;
             bodyFlood.set(id, flood);
             IntArrayList todo = new IntArrayList();
@@ -432,7 +509,12 @@ final class Pour {
             b.tempBan = ban::contains;
             long p0 = pours;
             if (Trace.sink != null) Trace.sink.event(b.ticks, "phase", Trace.NO, 0, 0, "pour early");
-            try { pourCells(todo, Target.KIND_WATER); } finally { b.tempBan = was; }
+            try { pourCells(todo, kind); } finally { b.tempBan = was; }
+            earlyDone.set(id);   // (only now: the bot places blocks as it walks, and what holds() keeps back must stay back till the fluid is in)
+            if (kind == Target.KIND_LAVA) {
+                if (lavaIn.isEmpty()) { java.util.function.IntPredicate prev = was; b.tempBan = prev == null ? lavaIn::contains : j -> prev.test(j) || lavaIn.contains(j); }
+                lavaIn.addAll(flood);
+            }
             earlyPours += pours - p0;
             for (int k = 0; k < todo.size(); k++) fails.remove(todo.getInt(k));   // (the end pass tries again)
             if (Trace.sink != null) Trace.sink.event(b.ticks, "phase", Trace.NO, 0, 0, "main");

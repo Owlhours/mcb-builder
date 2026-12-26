@@ -74,11 +74,24 @@ public final class Job {
     final mcb.build.GapList notBuilt = new mcb.build.GapList();
     /** (gathered builds) Items the build ran out of and no more can be got: their cells are skipped and named at the end. */
     final java.util.Set<Integer> doWithout = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** (-Dmcbc.fill) What goes into the build's containers and onto its rails; null: nothing, or the switch is off. */
+    mcb.build.Fill fill;
+    /** What of it can't be had, as the gathering found out: item -> how many (why: {@link #gapWhy}). */
+    final Map<Integer, Integer> fillLack = new LinkedHashMap<>();
+    /** What it could not get for the filler slots of the item filters: another kind is taken. */
+    final java.util.Set<Integer> noFiller = new java.util.HashSet<>();
     /** What the build left out, for the end's text (null: nothing). */
     private String leftOutText;
     /** The cells the builder's grid wants: {@link LeftOut#gridIds}. */
     private char[] gridIds;
     final int ox, oy, oz;
+
+    /** (MCB_FLUIDS) Lava where the schematic has lava: the build's own, poured while it goes up, no reason to stop. */
+    boolean ownLava(net.minecraft.core.BlockPos q) {
+        int x = q.getX() - ox, y = q.getY() - oy, z = q.getZ() - oz;
+        return mcb.build.Target.FLUIDS && target.wet != null && x >= 0 && y >= 0 && z >= 0 && x < target.sx && y < target.sy && z < target.sz
+            && target.wet[target.index(x, y, z)] == mcb.build.Target.KIND_LAVA;
+    }
     // the grid (the bot's whole site), inclusive bounds
     final int gx0, gz0, gx1, gz1, gy0, gy1;
     /** The supply containers: the block clicked, its other half (or null), the stand cell and look point. */
@@ -134,6 +147,8 @@ public final class Job {
     List<int[]> notCleared = new ArrayList<>();
     String timerAtStart;
     boolean resumeAsked;
+    /** Set by whoever fetches for the build when it has rested the player and nothing heals it any more ({@link Safety#profile}). */
+    boolean weakOk;
     /** What {@link #plan} or the build's start decided about its grass cells ({@link BuildSetup#grassDirt}; null: nothing). */
     String grassText;
     /** What whoever started it asks of it. */
@@ -160,11 +175,14 @@ public final class Job {
         this.mc = mc;
         this.name = name;
         this.schem = schem;
-        this.supplies = new ArrayList<>(supplies);
+        // (the bot's own chests of other sites are not this build's: SupplyBook.elsewhere)
+        this.supplies = SupplyBook.at(supplies, new BlockPos(ox, oy, oz), schem.sx, schem.sy, schem.sz);
+        supplies = this.supplies;
         this.dimension = mc.level.dimension();
         this.startLevel = mc.level;
         this.target = wanted = new Target(schem);
         gridIds = target.ids;
+        if (schem.filling != null) fill = fillFor(ox, oy, oz);
         this.ox = ox; this.oy = oy; this.oz = oz;
         ClientLevel level = mc.level;
         int x0 = ox, z0 = oz, x1 = ox + target.sx - 1, z1 = oz + target.sz - 1;
@@ -189,9 +207,25 @@ public final class Job {
         if (vol > 60_000_000L) problem = "the site is too large (" + vol + " cells)";
         for (Container c : containers) {
             findAccess(level, c);
-            if (!c.reachable && problem == null) { problem = Blocked.message(level, c.pos, c.other); unreachable = c; }
+            if (!c.reachable && problem == null && !SupplyBook.isOwn(c.pos)) { problem = Blocked.message(level, c.pos, c.other); unreachable = c; }
         }
+        // (the bot's own chest with no place to stand by it any more: the build goes on without it)
+        containers.removeIf(c -> !c.reachable && SupplyBook.isOwn(c.pos));
         layoutProblem = problem;
+    }
+
+    /** What goes into this build; what an earlier build at this place already put in is not on the bill again. */
+    private mcb.build.Fill fillFor(int ox, int oy, int oz) {
+        mcb.build.Fill f = new mcb.build.Fill(schem, target);
+        notBuilt.addAll(f.left);
+        Job l = Driver.last;
+        if (l != null && l.fill != null && l.startLevel == startLevel && l.ox == ox && l.oy == oy && l.oz == oz && java.util.Arrays.equals(l.target.ids, target.ids))
+            f.known(l.fill, (x, y, z) -> standsAt(startLevel, ox + x, oy + y, oz + z, target.get(x, y, z)));
+        return f;
+    }
+    /** The block of that kind stands there, whichever way it is set. */
+    private static boolean standsAt(ClientLevel level, int x, int y, int z, int state) {
+        return LocalClient.loaded(level, x, z) && mcb.build.Fill.block(Block.getId(level.getBlockState(new BlockPos(x, y, z)))).equals(mcb.build.Fill.block(state));
     }
 
     /** A cell near the container to stand in (floor under it, two free cells), inside the grid, from which the
@@ -238,7 +272,7 @@ public final class Job {
     /** The supply containers hold some of the item as far as this client knows, or are filled with it at the start. */
     private boolean supplied(int item) {
         if (containers.isEmpty()) return false;
-        return setup.autoFill() && AutoFill.allowed(mc) || SupplyStock.stock().count(mcb.mc.BlockFacts.item(item)) > 0;
+        return setup.autoFill() && AutoFill.allowed(mc) || SupplyStock.stock(supplies).count(mcb.mc.BlockFacts.item(item)) > 0;
     }
 
     /** What the build leaves out, the box as it is now: {@code had} says which items the player has any of. */
@@ -262,20 +296,25 @@ public final class Job {
         return r;
     }
 
-    Preview.Plan plan() { return plan(this::supplied); }
+    Preview.Plan plan() {
+        if (fill == null) return plan(this::supplied);
+        SupplyStock.Stock s = SupplyStock.stock(supplies);
+        return plan(this::supplied, it -> s.count(mcb.mc.BlockFacts.item(it)));
+    }
+
+    Preview.Plan plan(java.util.function.IntPredicate stored) { return plan(stored, it -> 0); }
 
     /** Grass blocks in the supplies, for {@link #plan}: the caller that counts them sets it. */
     int grassStored;
 
     /** What is in the box now that the target does not want: count, and those too hard to break by hand; and what the build
-     *  needs, less what it leaves out ({@code stored}: which items the player has somewhere, besides those carried). */
-    Preview.Plan plan(java.util.function.IntPredicate stored) {
+     *  needs, less what it leaves out ({@code stored}: which items the player has somewhere, besides those carried; {@code count}: how many). */
+    Preview.Plan plan(java.util.function.IntPredicate stored, java.util.function.IntUnaryOperator count) {
         ClientLevel level = mc.level;
         Preview.Plan p = new Preview.Plan();
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
         Map<Integer, Integer> carried = carried();
         LeftOut out = leftOut(level, it -> carried.containsKey(it) || stored.test(it));
-        p.leftOut = out.text(Job::itemName, gapWhy::get, notBuilt);
         int i = 0;
         for (int y = 0; y < target.sy; y++) for (int z = 0; z < target.sz; z++) for (int x = 0; x < target.sx; x++, i++) {
             q.set(ox + x, oy + y, oz + z);
@@ -299,12 +338,22 @@ public final class Job {
         left.grassForDirt = setup.grassDirt();
         Map<Integer, Integer> need = left.stillNeeded(mcb.mc.Convert.view(level));
         p.toolCells = left.toolCells(mcb.mc.Convert.view(level));
+        p.waterBuckets = left.waterBucketsNeeded(mcb.mc.Convert.view(level));
         // (where none can get there, the block to
         // start from is asked for as grass; once it is known that it can't be had (gaps) dirt goes there all the same, and the text names the cells
         if (grass != null && grass.wanting() > 0 && !gaps.containsKey(grassItem())) {
             int dirt = StateInfo.item[StateInfo.defaultState("dirt")], n = Math.min(grass.wanting(), need.getOrDefault(dirt, 0));
             if (n > 0) { need.merge(dirt, -n, Integer::sum); need.remove(dirt, 0); need.merge(grassItem(), n, Integer::sum); }
         }
+        if (fill != null) {
+            fill.on(out.target);
+            Map<Integer, Integer> blocks = new java.util.HashMap<>(need);
+            fill.fillers(it -> carried.getOrDefault(it, 0) + count.applyAsInt(it) - blocks.getOrDefault(it, 0), noFiller::contains);
+            fill.need().forEach((it, n) -> { if (n > fillLack.getOrDefault(it, 0)) need.merge(it, n - fillLack.getOrDefault(it, 0), Integer::sum); });
+        }
+        mcb.build.GapList not = new mcb.build.GapList().addAll(notBuilt);
+        if (fill != null) not.addAll(fill.withoutFiller()).addAll(mcb.build.Fill.lacking(fillLack, Job::itemName, gapWhy::get));
+        p.leftOut = out.text(Job::itemName, gapWhy::get, not);
         for (var e : need.entrySet()) {
             int have = carried.getOrDefault(e.getKey(), 0);
             p.need.put(e.getKey(), e.getValue());
@@ -629,6 +678,9 @@ public final class Job {
         next.deaths = deaths;
         next.gaps.putAll(gaps);
         next.gapWhy.putAll(gapWhy);
+        next.fill = fill;   // (it knows what is in already)
+        next.fillLack.putAll(fillLack);
+        next.noFiller.addAll(noFiller);
         if (!Double.isNaN(aliveX)) { next.diedAt = new int[] { (int) Math.floor(aliveX), (int) Math.floor(aliveY), (int) Math.floor(aliveZ) }; next.dropped = dropsNow; }
         Compat.meteorOn(meteorSwitchedOff);   // (the new run switches them off again, and back on at its end)
         endText = "ended by a death; started again";
@@ -781,9 +833,21 @@ public final class Job {
         leftOutText = out.text(Job::itemName, gapWhy::get, notBuilt);
         if (leftOutText != null) Driver.say("left out of the build: " + leftOutText);
 
+        if (fill != null) startFill(level, have);
+
         builder = new Builder(client, grid, site, oracle, Rules.client(Config.maxFall16));
         builder.maxTicks = Long.MAX_VALUE;
         addFoods(builder.foods);   // (MCB_EAT, on by default) what the bot may eat from its inventory
+        // a survival launch: the kit (best tool of each class, the sword) from the inventory, as
+        // the survival harness hands it (mcb.bot.KitPicker; MCB_TOOLS breaks with it, MCB_FIGHT fights with the sword)
+        if (Config.survivalLaunch) {
+            var kit = builder.pickKit();
+            StringBuilder kb = new StringBuilder("kit:");
+            for (int k = 0; k < kit.tools.length; k++) kb.append(' ').append(mcb.build.ItemInfo.name(kit.tools[k])).append('@').append(kit.toolSlots[k]);
+            // an unwatched build fights with what it has, stepping back between the strikes, and meets creepers
+            if (setup.unwatched()) { builder.bareHands = builder.backStep = builder.meetCreepers = true; if (kit.sword < 0) builder.swordItem = mcb.bot.KitPicker.weapon(kit); }
+            McbcMod.event(kb.append(", sword ").append(mcb.build.ItemInfo.name(kit.sword)).append('@').append(kit.swordSlot).toString());
+        }
         builder.shortage = item -> askFor(item);
         builder.verbose = Boolean.getBoolean("mcbc.verbose");
         builder.grassDirtHere = builder.grassForDirt = setup.grassDirt();
@@ -819,15 +883,49 @@ public final class Job {
 
         phase = "building";
         builder.run();
+        String contents = fill == null ? "" : fillUp(level);
         phase = "finished: " + builder.status;
-        // (judge parity 12-12) the layer above the box, as the survival harness gives it; none above the build height
         result = judge(level);
         // (BuildSetup.strict) every cell right, not 3 % per section; the section count stays the judge's, for reference
         if (setup.strict()) result.pass = result.passStrict;
         endText = name + ": " + builder.status + " - " + (result.pass ? "PASS" : "FAIL") + " (" + result.failedSections + " of " + result.sections + " sections fail; missing " + result.missing + ", wrong " + result.wrong + ", left behind " + result.leftover + "); "
             + builder.placed + " placed, " + client.realTicks + " ticks (" + String.format(java.util.Locale.ROOT, "%.1f", client.realTicks / Math.max(1.0, builder.placed)) + " a block), " + setbacks + " setbacks."
             + (result.grassLater > 0 ? " " + result.grassLater + " grass cells hold dirt: grass spreads onto them by itself." : "")
-            + (leftOutText == null ? "" : " Not built: " + leftOutText + ".") + skippedText() + " /mcbc status for more.";
+            + (leftOutText == null ? "" : " Not built: " + leftOutText + ".") + contents + skippedText() + " /mcbc status for more.";
+    }
+
+    /** Whether the box passes now, by the rule the end goes by. */
+    private boolean right(ClientLevel level) {
+        Judge.Result r = judge(level);
+        return setup.strict() ? r.passStrict : r.pass;
+    }
+
+    // ------------------------------------------------------------------ the build's contents (bot thread)
+
+    /** Before the first block: what of the contents there is too little of, beyond the blocks' own needs ({@code have}: carried and stored). It is no
+     *  reason not to build. */
+    private void startFill(ClientLevel level, Map<Integer, Integer> have) {
+        fill.on(wanted);
+        boolean old = false;
+        for (var b : fill.boxes) old |= b.old = standsAt(level, ox + b.x, oy + b.y, oz + b.z, target.get(b.x, b.y, b.z));
+        Map<Integer, Integer> rest = new LinkedHashMap<>(have);
+        site.stillNeeded(mcb.mc.Convert.view(level)).forEach((it, n) -> rest.merge(it, -n, Integer::sum));
+        fill.fillers(it -> rest.getOrDefault(it, 0), noFiller::contains);
+        String lack = mcb.build.Fill.lacking(fill.share(rest), Job::itemName, gapWhy::get).addAll(fill.withoutFiller()).text();
+        if (lack != null) Driver.say("too little for all of the build's contents: " + lack + ". It is built all the same, and what is there by the end goes in." + (old ? " (Some containers stand already: what is in them is only seen then.)" : ""));
+    }
+
+    /** After the last block: what goes into the containers and onto the rails. Returns the sentence about it for the end's text. */
+    private String fillUp(ClientLevel level) {
+        String more = "";
+        if (builder.status.equals("done")) {   // (else the bot died or was stopped)
+            boolean right = right(level);
+            new mcb.bot.Filler(builder, fill, site, s -> phase = s).run();
+            // (a machine that runs moves its blocks, and the judge counts them where they are)
+            if (right && !right(level)) more = " Every section was right before the contents went in: the machine is running now.";
+        }
+        String done = fill.done(), not = fill.gaps(Job::itemName, gapWhy::get).text();
+        return (done == null ? "" : " Contents: " + done + (not == null ? "" : "; not put in: " + not) + ".") + more;
     }
 
     /** (MCB_EAT) Every item with food properties, except those that harm or teleport (rotten flesh, spider eye,

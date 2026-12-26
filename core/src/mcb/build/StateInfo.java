@@ -199,7 +199,21 @@ public final class StateInfo {
     public static int defaultState(String blockName) { return defaults.getOrDefault(blockName, -1); }
 
     /** "Decorative" for judging purposes: a block with no collision box at all (flowers, torches, signs, rails, redstone dust ...). */
-    public static boolean decorative(int id) { return noCollision[id] && !air[id]; }
+    public static boolean decorative(int id) { return noCollision[id] && !air[id] && !(COUNT_DECOR && does(blockName[id])); }
+
+    /** A block without a collision box that does something in a farm or a machine: cane, saplings, torches, rails, redstone.
+     *  Flowers, grass and the like are not: they stay decoration. */
+    static boolean does(String block) {
+        if (block == null) return false;
+        return block.equals("sugar_cane") || block.endsWith("_sapling") || block.equals("mangrove_propagule") || block.endsWith("torch")
+            || block.endsWith("rail") || block.equals("redstone_wire") || block.equals("lever") || block.endsWith("_button")
+            || block.endsWith("_pressure_plate") || block.equals("tripwire") || block.equals("tripwire_hook");
+    }
+
+    /** (MCB_COUNTDECOR, on; =off) cane, saplings, torches, rails and redstone are no decoration: judged and repaired like any
+     *  other block (a farm without them does nothing), and the judge's survival rule sees the schematic's own water. */
+    public static boolean COUNT_DECOR = countDecor();   // (not final: the test sets it)
+    private static boolean countDecor() { return !"off".equals(System.getenv("MCB_COUNTDECOR")); }
 
     /** The wider reading of "decorative" (see {@link #decorWide}). */
     public static boolean decorativeWide(int id) { return decorWide[id]; }

@@ -11,7 +11,7 @@ import mcbc.McbcPort;
  * A move order, being short and cheap to repeat, is the one thing a new build or area job cancels, and it says so.
  * Area jobs queue behind each other in {@link AreaJobRunner}; a paused area job does not drive the player.
  */
-final class PlayerDrive {
+public final class PlayerDrive {
     private PlayerDrive() { }
 
     /** Why a schematic build cannot start now, or null. */
@@ -69,7 +69,7 @@ final class PlayerDrive {
      * Cancels a move order in progress so a build or area job can take the player; true when one was cancelled. Call it
      * just before that build or job starts driving (it cancels whatever Baritone is doing).
      */
-    static boolean cancelMove() {
+    public static boolean cancelMove() {
         if (McbcPort.botDriving() || !baritoneBusy()) return false;
         try {
             BaritoneMoves.cancelEverything();

@@ -19,7 +19,7 @@ public final class TacticalWorldResolver {
         return r == null ? null : r.toString();
     }
 
-    static WorldRef resolve(Minecraft minecraft) {
+    public static WorldRef resolve(Minecraft minecraft) {
         if (minecraft == null || minecraft.level == null) return null;
         String serverKey;
         if (minecraft.hasSingleplayerServer()) {

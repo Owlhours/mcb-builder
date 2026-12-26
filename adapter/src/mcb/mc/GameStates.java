@@ -50,7 +50,7 @@ public final class GameStates implements StateResolver {
         return new SchemIO(new GameStates());
     }
 
-    private static DataFixer fixer() {
+    static DataFixer fixer() {
         if (fixer == null) fixer = DataFixers.getDataFixer();
         return fixer;
     }

@@ -3,7 +3,6 @@ package mcbc;
 import mcb.build.ItemInfo;
 import mcb.build.StateInfo;
 import mcb.mc.BlockFacts;
-import mcb.mc.GameStates;
 import mcb.schem.Schem;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,7 +44,7 @@ public final class McbcBridge {
         Path file = McbcPort.schematicDir().resolve(name);
         try {
             if (!Files.isRegularFile(file)) return failed(name, "file not found");
-            Schem schem = GameStates.reader().read(file).keepingHeight();
+            Schem schem = SchemFile.read(file).keepingHeight();
             SCHEMS.put(name, schem);
             Map<Item, Integer> need = new LinkedHashMap<>();
             if (StateInfo.N == 0) StateInfo.init();
@@ -59,6 +58,7 @@ public final class McbcBridge {
                 int extra = StateInfo.contentItem[id];
                 if (extra != ItemInfo.NONE) need.merge(BlockFacts.item(extra), perState[id], Integer::sum);
             }
+            if (schem.filling != null) new mcb.build.Fill(schem, new mcb.build.Target(schem)).need().forEach((it, n) -> need.merge(BlockFacts.item(it), n, Integer::sum));
             return new Info(name, schem.sx, schem.sy, schem.sz, schem.nonAir(), schem.offX, schem.offY, schem.offZ, need, null);
         } catch (Exception | LinkageError e) {
             return failed(name, e.getClass().getSimpleName() + ": " + e.getMessage());

@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import mcb.build.Judge;
-import mcb.mc.GameStates;
 import mcb.schem.Schem;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -49,9 +48,16 @@ public final class McbcMod implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         mcb.bot.Sw.clientWorld();   // (owner Q5 12-11) the recovery switches' defaults apply in the client mod too
+        // survival=true: this launch plays a survival world. Declared before anything else, so
+        // that no planner class has read a switch yet (Sw.survivalWorld fails if one did); per launch, not per job.
+        Config.load(FabricLoader.getInstance().getConfigDir());
+        Config.survivalLaunch = false;
+        if (Config.survival) {
+            try { mcb.bot.Sw.survivalWorld(); Config.survivalLaunch = true; LOG.info("[mcbc] survival launch: the survival switch set is on"); }
+            catch (IllegalStateException e) { LOG.error("[mcbc] survival=true ignored: " + e.getMessage()); }
+        }
         mcb.mc.BlockFacts.install();   // (the planner's block tables come from this game, filled at the first build)
         Path gameDir = FabricLoader.getInstance().getGameDir();
-        Config.load(FabricLoader.getInstance().getConfigDir());
         try {
             Files.createDirectories(gameDir.resolve("logs"));
             eventLog = new PrintWriter(Files.newBufferedWriter(gameDir.resolve("logs/mcb-client.log"), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND), true);
@@ -104,7 +110,12 @@ public final class McbcMod implements ClientModInitializer {
             .then(literal("stop").executes(c -> { if (Hooks.stop(c.getSource().getClient(), "/mcbc stop") && Driver.job == null) return 1; Job j = Driver.job; Driver.preview = null; if (j == null) return fail(c, "no build is running"); j.stop("/mcbc stop"); return 1; }))
             .then(literal("status").executes(McbcMod::status))
             .then(literal("judge").executes(McbcMod::judge))
-            .then(literal("reload").executes(c -> { Config.load(FabricLoader.getInstance().getConfigDir()); say(c, "settings read from config/mcb-client.properties"); return 1; }))
+            .then(literal("reload").executes(c -> {
+                Config.load(FabricLoader.getInstance().getConfigDir());
+                say(c, "settings read from config/mcb-client.properties");
+                String note = mcb.bot.SurvivalLaunch.reloadNote(Config.survivalLaunch, Config.survival);
+                if (note != null) say(c, note);
+                return 1; }))
             .then(literal("supply")
                 .then(literal("add").executes(McbcMod::supplyAdd)
                     .then(argument("x", IntegerArgumentType.integer()).then(argument("y", IntegerArgumentType.integer()).then(argument("z", IntegerArgumentType.integer())
@@ -157,7 +168,7 @@ public final class McbcMod implements ClientModInitializer {
         Path file = find(name);
         if (file == null) return fail(c, "no schematic " + name + " in " + schematicDir() + " (/mcbc list)");
         Schem schem;
-        try { schem = GameStates.reader().read(file); }
+        try { schem = SchemFile.read(file); }
         catch (IOException | RuntimeException e) { return fail(c, "cannot read " + file.getFileName() + ": " + e.getMessage()); }
         return start(c, file.getFileName().toString(), schem, origin, previewOnly);
     }
@@ -175,7 +186,7 @@ public final class McbcMod implements ClientModInitializer {
             Object rot = pl.getClass().getMethod("getRotation").invoke(pl), mir = pl.getClass().getMethod("getMirror").invoke(pl);
             if (!"NONE".equals(String.valueOf(rot)) || !"NONE".equals(String.valueOf(mir))) return fail(c, "the placement is rotated or mirrored (" + rot + ", " + mir + "); only unrotated placements are supported");
             if (file == null || !Files.isRegularFile(file)) return fail(c, "the placement has no schematic file on disk (an in-memory schematic): save it first");
-            Schem schem = GameStates.reader().read(file);
+            Schem schem = SchemFile.read(file);
             return start(c, file.getFileName().toString(), schem, origin, previewOnly);
         } catch (ReflectiveOperationException | IOException | RuntimeException e) {
             return fail(c, "cannot read the Litematica placement: " + e);
@@ -189,6 +200,11 @@ public final class McbcMod implements ClientModInitializer {
         if (Driver.job != null) return fail(c, "a build is running (" + Driver.job.name + "); /mcbc stop first");
         String busy = Hooks.busy();
         if (busy != null) return fail(c, busy + "; /mcbc stop first");
+        // a survival launch builds only in survival mode (the planner runs with the survival set)
+        if (!previewOnly) {
+            String refusal = mcb.bot.SurvivalLaunch.refusal(Config.survivalLaunch, mc.gameMode == null ? null : mc.gameMode.getPlayerMode().getName());
+            if (refusal != null) return fail(c, refusal);
+        }
         // The origin given (or Litematica's) is the file's origin, as schematic tools use it. The readers cropped the
         // file to its blocks; the empty layers below them are put back (a floating build floats, and the site still
         // starts on the origin's layer), and the box moves sideways by what was cropped off in x and z (Schem.offX).
@@ -226,6 +242,7 @@ public final class McbcMod implements ClientModInitializer {
             }
             if (k > 12) sb.append("... ").append(k - 12).append(" more kinds, ");
             say(c, "Materials: " + sb + "plus temporary blocks (32+ moss/dirt/netherrack/cobblestone) and 16+ scaffolding.");
+            if (SchemFile.line(schem) != null) say(c, SchemFile.line(schem));
             if (plan.leftOut != null) say(c, "Left out: " + plan.leftOut + "." + (!job.containers.isEmpty() && SupplyStock.stock().unknown() > 0 ? Preview.Plan.UNREAD : ""));
             if (plan.unloadedChunks > 0) say(c, "Warning: " + plan.unloadedChunks + " chunks of the site are not loaded: come closer or raise the render distance.");
             say(c, "Safety: it stops on damage, a hostile mob within " + (int) Config.hostileRadius + ", a player within " + (int) Config.playerRadius + ", lava or fire within " + Config.hazardRadius + ", low food, a fall, any key you press (and K). Timer: " + Compat.timerState() + ".");
@@ -287,6 +304,7 @@ public final class McbcMod implements ClientModInitializer {
             BlockPos other = p.relative(ChestBlock.getConnectedDirection(s));
             if (Driver.supplies.contains(other)) return false;
         }
+        SupplyBook.byPlayer(p);
         if (Driver.supplies.contains(p)) return false;
         Driver.supplies.add(p.immutable());
         return true;

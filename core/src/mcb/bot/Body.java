@@ -59,9 +59,13 @@ public class Body {
         trackFall();
         if (hp < hpBefore && hpBefore >= 0) noteHurt(hpBefore, hp);
         if (catchOn) catchAfter(hpBefore, hp);
+        headUnder = StateInfo.water[g.get(cx(), (int) Math.floor(c.eye().y), cz())] ? headUnder + 1 : 0;
         if (c.dead()) { died = true; Gap.deaths++; if (Trace.sink != null) Trace.sink.event(ticks, "death", cx(), cy(), cz(), "health " + hp); throw new OutOfTime(); }
         sync();
     }
+
+    /** Ticks the eyes have been in a water cell without a break (the air lasts 300). */
+    protected int headUnder;
 
     // ---- (descent experiment) how the bot gets down: falls (airborne drops), slow descent, ticks going down
     /** Falls of >= 2 blocks (peak to landing), their total and the longest; falls of 1-2 blocks; health lost. */
@@ -957,7 +961,13 @@ public class Body {
     /** Main inventory slot i (9..35) into the least recently used hotbar slot, and that slot into the hand. */
     private boolean swapToHand(int i) {
         int item = c.inventorySlot(i).getItem();
-        // least recently used hotbar slot (prefer an empty one; the player's own tools only when nothing else is left)
+        Stack now = c.inventorySlot(swapIn(i));   // (the slot change itself takes effect with the next tick)
+        return !now.isEmpty() && now.getItem() == item;
+    }
+
+    /** Main inventory slot i (9..35) into the least recently used hotbar slot (an empty one first; the player's own tools
+     *  only when nothing else is left), through the inventory screen, and that hotbar slot selected; returns it. */
+    private int swapIn(int i) {
         int best = 0;
         long bestStamp = Long.MAX_VALUE;
         for (int h = 0; h < 9; h++) {
@@ -971,8 +981,20 @@ public class Body {
         c.closeScreen(); tick();
         inventoryOpenByMe = false;
         c.selectSlot(best); hotbarStamp[best] = ++hotbarUse; tickSelect();
-        Stack now = c.inventorySlot(best);   // (the slot change itself takes effect with the next tick)
-        return !now.isEmpty() && now.getItem() == item;
+        return best;
+    }
+
+    /** (TOOLSCAN-1) Makes the main hand hold what inventory slot i (0..35) holds: its number key, or a swap into the
+     *  hotbar (only when mayOpenInventory). False if the slot is empty or the swap is not allowed. */
+    public boolean holdSlot(int i, boolean mayOpenInventory) {
+        Stack want = c.inventorySlot(i);
+        if (want.isEmpty()) return false;
+        if (i == c.selectedSlot()) { hotbarStamp[i] = ++hotbarUse; c.selectSlot(i); return true; }
+        if (i < 9) { c.selectSlot(i); hotbarStamp[i] = ++hotbarUse; tickSelect(); return true; }
+        if (!mayOpenInventory) return false;
+        int best = swapIn(i);
+        Stack now = c.inventorySlot(best);
+        return !now.isEmpty() && now.getItem() == want.getItem();
     }
 
     /** The slot change takes effect at the start of the next client tick, before that tick's clicks; nothing to wait for. */
@@ -1283,6 +1305,7 @@ public class Body {
         // touch), not by hand
         if (k == 0 && mcb.build.StateInfo.silk[state]) k = 1;
         if (k <= 0 || k > tools.length) return;
+        if (TOOLSCAN) { holdScanned(k, mcb.build.StateInfo.silk[state]); return; }
         int item = tools[k - 1];
         if (heldItem() == item || count(item) == 0) return;
         if (hold(item, !c.sneaking() && c.onGround())) toolSwaps++;
@@ -1328,6 +1351,40 @@ public class Body {
             if (r < rank) { rank = r; best = s.getItem(); }
         }
         return best;
+    }
+
+    /** (client parity, TOOLSCAN-1) MCB_TOOLSCAN: the tool for a break is the best one of its class the bot carries, by
+     *  slot ({@link KitPicker}: silk touch first for a block that drops itself only with it, then material, enchantments,
+     *  hotbar), not the first slot holding the class's item id: two pickaxes of one material (silk touch and fortune, a
+     *  worn and a fresh one) are told apart, and a class's best tool is found when {@link #tools} holds another id. */
+    public static final boolean TOOLSCAN = Sw.env("MCB_TOOLSCAN") != null;
+    public long scanSwaps;
+
+    void holdScanned(int kind, boolean wantSilk) {
+        if (holdBest(kind, wantSilk, !c.sneaking() && c.onGround()) == HELD_SWAPPED) { toolSwaps++; scanSwaps++; }
+    }
+
+    static final int HELD_NONE = 0, HELD_ALREADY = 1, HELD_SWAPPED = 2, HELD_FAILED = 3;
+
+    /** (TOOLSCAN-1) The best carried item of a kit class in hand (KitPicker.best): HELD_NONE (none carried),
+     *  HELD_ALREADY (the hand holds it or an equal one: same item, same enchantments), HELD_SWAPPED, HELD_FAILED. */
+    int holdBest(int kind, boolean wantSilk, boolean mayOpenInventory) {
+        KitPicker.Slot s = KitPicker.best(KitPicker.scan(c), kind, wantSilk);
+        if (s == null) return HELD_NONE;
+        int sel = c.selectedSlot();
+        if (sel == s.index()) return HELD_ALREADY;
+        Stack cur = c.inventorySlot(sel);
+        if (!cur.isEmpty() && cur.getItem() == s.item() && c.enchantments(sel).equals(s.ench() == null ? java.util.Map.of() : s.ench())) return HELD_ALREADY;
+        return holdSlot(s.index(), mayOpenInventory) ? HELD_SWAPPED : HELD_FAILED;
+    }
+
+    /** The kit from the bot's own inventory ({@link KitPicker}): {@link #tools} (null when it carries no
+     *  tool at all) and, in a Builder, the sword. What a run without the harness's hint (the client mod, the survival
+     *  harness with MCB_SURV_TOOLHINT=off) uses. */
+    public KitPicker.Kit pickKit() {
+        KitPicker.Kit k = KitPicker.pick(KitPicker.scan(c));
+        tools = k.anyTool() ? k.tools.clone() : null;
+        return k;
     }
 
     /** ANYFACE: the hit for breaking block (x,y,z) at aim point (ax,ay,az): the face is the side of the cell the point is

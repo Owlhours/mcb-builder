@@ -17,7 +17,8 @@ public final class Driver {
     public static Job last;
     /** Supply containers the player pointed at (one block per container), in the world and dimension the player is in. */
     public static final List<BlockPos> supplies = new ArrayList<>();
-    static final mcb.game.PerWorld<BlockPos> WORLD = new mcb.game.PerWorld<>(supplies);
+    // (which world this is; the supply list itself goes with the world in SupplyBook, which also keeps it over a restart)
+    static final mcb.game.PerWorld<BlockPos> WORLD = new mcb.game.PerWorld<>(new ArrayList<>());
     public static Preview preview;
 
     // what the bot asked for in this tick, for the keybind hook
@@ -29,15 +30,18 @@ public final class Driver {
         GameTime.tick(mc);
         // (a dry run shown in another world is none here)
         if (WORLD.tick(mc.level, () -> mcbc.tactical.TacticalWorldResolver.key(mc))) { preview = null; McbcMod.lastKey = null; }
+        SupplyBook.tick(mc);
         if (preview != null) preview.tick(mc);
         McbcMod.pollKey();
         Blocked.tick(mc);
         Dev.tick(mc);
         Hooks.tick(mc);
+        WaterHold.tick(mc);   // (after the runs: what they let go of in running water is held)
         Job j = job;
         if (j == null) return;
-        clicks = null;
-        attackHeld = false;
+        // (under a paused build something else ({@link Hooks#HANDS}) may have the player: what it has just set for this tick stays. Cleared here, it
+        // chewed and struck at nothing until that ended)
+        if (Hooks.hands() == null) { clicks = null; attackHeld = false; }
         try {
             j.mainTick();
         } catch (RuntimeException e) {
@@ -67,11 +71,19 @@ public final class Driver {
         }
     }
 
+    /** The client body that has the controls now: the running build's, or that of whatever else plugged in one ({@link Hooks#HANDS}); null: none. */
+    private static LocalClient hands() {
+        Job j = job;
+        if (j != null && j.running()) return j.client;
+        return Hooks.hands();
+    }
+
     /** Minecraft.handleKeybinds HEAD (only with no screen open). */
     public static void keybinds(Minecraft mc) {
         LocalClient.Frame f = clicks;
         Job j = job;
-        if (f == null || j == null || !j.running()) return;
+        LocalClient body = hands();
+        if (f == null || body == null) return;
         clicks = null;
         MinecraftAccessor acc = (MinecraftAccessor) mc;
         // ANYFACE: the click goes at the given face, seen or not (the vanilla server checks reach only)
@@ -81,21 +93,25 @@ public final class Driver {
             // (MCB_FIGHT) the vanilla client's attack, on what the real crosshair is on: Minecraft.startAttack with the
             // hit the game's own pick found this tick; dropped when that is not the entity the bot means
             net.minecraft.world.entity.Entity e = mc.level.getEntity(f.attackEntity);
-            if (e != null && e.isAlive() && mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult eh && eh.getEntity() == e)
+            if (e != null && e.isAlive() && mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult eh && eh.getEntity() == e) {
+                // (for the recording: did it strike back, at what, with what; the server's answer is not waited for)
+                McbcMod.event("strike " + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).getPath() + " with "
+                    + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(mc.player.getMainHandItem().getItem()).getPath());
                 acc.mcbc$startAttack();
-            else j.client.attackMisses++;
+            }
+            else body.attackMisses++;
         }
         if (f.attackClick) {
             // (too soon after the last break: the held attack begins it once the gap has passed)
-            if (!PACE.mayStart()) j.client.breakHolds++;
+            if (!PACE.mayStart()) body.breakHolds++;
             else if (hitMatches(mc, f)) instant = acc.mcbc$startAttack();
-            else j.client.droppedClicks++;
+            else body.droppedClicks++;
         }
         if (f.useClick) {
             boolean ok = hitMatches(mc, f);
             if (DEBUG) McbcMod.event("use: hit=" + describe(mc.hitResult) + " expect=" + f.expectPos + "/" + f.expectFace + " ok=" + ok + " yaw=" + mc.player.getYRot() + " pitch=" + mc.player.getXRot());
-            if (ok) { acc.mcbc$startUseItem(); j.client.usedThisTick = true; j.lastUseTick = j.client.realTicks; }
-            else j.client.droppedClicks++;
+            if (ok) { acc.mcbc$startUseItem(); body.usedThisTick = true; if (j != null && j.client == body) j.lastUseTick = body.realTicks; }
+            else body.droppedClicks++;
         }
         attackHeld = f.attackHeld && !instant;
         if (f.eatHeld && mc.player != null && mc.gameMode != null) {
@@ -119,13 +135,15 @@ public final class Driver {
     /** The argument of handleKeybinds' continueAttack(down): the bot's held attack counts as the button held. */
     public static boolean attackArg(boolean down) {
         Job j = job;
-        return down || (attackHeld && j != null && j.running());
+        return down || Hooks.attacking() || (attackHeld && hands() != null);
     }
 
     /** ClientLevel.sendBlockUpdated. */
     public static void blockChanged(BlockPos pos, BlockState now) {
         Job j = job;
         if (j != null && j.client != null) j.client.addChange(pos, now);
+        LocalClient other = Hooks.hands();
+        if (other != null) other.addChange(pos, now);
     }
 
     public static void chunkLoaded(int cx, int cz) {
@@ -158,6 +176,8 @@ public final class Driver {
      *  sooner than it takes at 20 ticks a second (Timer, catch-up ticks), and no new break is begun within
      *  BreakPace.GAP_MS of the last one; both in the bot's own time (GameTime). */
     public static boolean holdBreak(Minecraft mc, boolean down) {
+        // (something that is no build breaks the block itself: the vanilla "button not held" would stop the break every tick)
+        if (Hooks.holdsBreak()) return true;
         Job j = job;
         if (j == null || !j.running() || !down || mc.gameMode == null) return false;
         if (mc.gameMode.isDestroying()) {

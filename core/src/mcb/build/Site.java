@@ -148,6 +148,21 @@ public final class Site {
         addWorkTools(need, perState);
         return need;
     }
+    /**
+     * (MCB_FLUIDS) Water buckets a player has to bring for the water still missing: one for each source or waterlogged cell that is not so
+     * yet, {@link #FLUID_WATER_CAP} at most (as {@link #requirements} stocks them). 0 without the switch.
+     */
+    public int waterBucketsNeeded(BlockView world) {
+        if (!Target.FLUIDS || target.fluid == null) return 0;
+        char[] now = snapshot(world);
+        int n = 0;
+        for (int i = 0; i < target.ids.length; i++) {
+            int f = target.fluid[i];
+            if (f != 0 && !StateInfo.lava[f] && now[i] != f) n++;
+        }
+        return Math.min(n, FLUID_WATER_CAP);
+    }
+
     /** (MCB_FLUIDS) how many water buckets the owner's supply holds at most (MCB_FLUIDS_WCAP), lava buckets (MCB_FLUIDS_LCAP). */
     public static final int FLUID_WATER_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_WCAP", "16"));
     public static final int FLUID_LAVA_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_LCAP", "256"));
@@ -200,6 +215,15 @@ public final class Site {
             if (extra != ItemInfo.NONE) need.merge(extra, 1, Integer::sum);
         }
         return need;
+    }
+
+    /** The grass cells of the built box that grass still gets to on its own, for the judge
+     *  ({@link GrassSpread#reachBuilt}): dirt standing in one of them counts right. {@code now}: {@link #snapshot}. */
+    public java.util.BitSet grassReach(char[] now, BlockView world) {
+        return GrassSpread.reachBuilt(target, now, (x, y, z) -> {
+            int id = world.stateAt(ox + x, oy + y, oz + z);
+            return StateInfo.air[id] ? 0 : id;
+        });
     }
 
     /** The world's current content of the target box (for judging), as the given view sees it. */

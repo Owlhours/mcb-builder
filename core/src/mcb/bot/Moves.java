@@ -1961,6 +1961,104 @@ abstract class Moves extends BuildState {
         return hopeless;
     }
 
+    /** MCB_BREATHE: the head under water for BREATHE_AFTER ticks: up for air, before anything else. The bot drowned at work and at rest
+     *  (sites with water): caught with a shoulder under the edge of the hole it had come down, or sunk to the bottom of a
+     *  pool it found no way out of, where it stood for thousands of ticks. */
+    static final boolean BREATHE = Sw.env("MCB_BREATHE") != null;
+    static final int BREATHE_AFTER = 100, BREATHE_R = 16, BREATHE_UP = 40, AIR_FULL = 80, DIG_COST = 12;
+    public long breaths, breathFails, breathTicks;
+    private long breatheAgain;
+
+    boolean mustBreathe() { return BREATHE && headUnder > BREATHE_AFTER && ticks >= breatheAgain && !c.dead(); }
+
+    /** To the nearest air, through water (and natural ground, when there is no open way), then afloat until the lungs are full. */
+    void breathe() {
+        long t0 = ticks;
+        int x0 = cx(), y0 = cy(), z0 = cz();
+        boolean out = false;
+        for (int tries = 0; tries < 4 && !out && !c.dead(); tries++) {
+            int[] way = airWay();
+            if (way == null) break;
+            out = swimUpBy(way);
+        }
+        if (out) {
+            // (the surface is left again by its bank, also one block up: from here on the search may, and the jump in water carries the body over it)
+            nav.swimUp = true;
+            for (int k = 0; k < AIR_FULL && !c.dead(); k++) { c.keys(false, false, false, false, !c.onGround(), false, false); tick(); }
+            c.releaseKeys();
+            breaths++;
+        } else { breathFails++; breatheAgain = ticks + 100; }
+        breathTicks += ticks - t0;
+        if (Trace.sink != null) Trace.sink.event(ticks, out ? "breathe" : "breathe_fail", x0, y0, z0, (ticks - t0) + " ticks, now at " + rel(cx(), cy(), cz()));
+    }
+
+    /** What the body may pass, or dig through, on the way to air: 0 = open, DIG_COST = to be dug, -1 = neither. */
+    private int airCell(int x, int y, int z) {
+        int s = g.get(x, y, z);
+        if (StateInfo.lava[s] || StateInfo.hazard[s]) return -1;
+        if (StateInfo.walkThrough[s]) return 0;
+        if (g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0 || StateInfo.chest[s] || StateInfo.interactive[s]) return -1;
+        return y < g.oy && (naturalGround(s) || StateInfo.ice[s]) || mayBreak(x, y, z) ? DIG_COST : -1;
+    }
+
+    /** The cheapest way for the feet from where the body is to a cell with air at the head: x, y, z each step; null = none. */
+    private int[] airWay() {
+        int w = 2 * BREATHE_R + 1, x0 = cx() - BREATHE_R, y0 = cy() - 4, z0 = cz() - BREATHE_R, h = BREATHE_UP + 5;
+        int[] cost = new int[w * w * h], from = new int[w * w * h];
+        java.util.Arrays.fill(cost, Integer.MAX_VALUE);
+        var open = new java.util.PriorityQueue<long[]>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0]) : Long.compare(a[1], b[1]));
+        int s = ((cy() - y0) * w + BREATHE_R) * w + BREATHE_R;
+        cost[s] = 0; from[s] = -1;
+        open.add(new long[] {0, s});
+        while (!open.isEmpty()) {
+            long[] o = open.poll();
+            int i = (int) o[1];
+            if (o[0] != cost[i]) continue;
+            int ix = i % w, iz = i / w % w, iy = i / w / w, x = x0 + ix, y = y0 + iy, z = z0 + iz;
+            int head = g.get(x, y + 1, z);
+            if (StateInfo.walkThrough[head] && !StateInfo.water[head]) {
+                int n = 0;
+                for (int k = i; k >= 0; k = from[k]) n++;
+                int[] way = new int[3 * n];
+                for (int k = i; k >= 0; k = from[k]) { n--; way[3 * n] = x0 + k % w; way[3 * n + 1] = y0 + k / w / w; way[3 * n + 2] = z0 + k / w % w; }
+                return way;
+            }
+            for (int d = 0; d < 6; d++) {
+                int nx = ix + (d == 2 ? 1 : d == 3 ? -1 : 0), ny = iy + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = iz + (d == 4 ? 1 : d == 5 ? -1 : 0);
+                if (nx < 0 || nx >= w || nz < 0 || nz >= w || ny < 0 || ny >= h) continue;
+                int a = airCell(x0 + nx, y0 + ny, z0 + nz), b = airCell(x0 + nx, y0 + ny + 1, z0 + nz);
+                if (a < 0 || b < 0) continue;
+                int j = (ny * w + nz) * w + nx, c2 = cost[i] + 1 + (d == 0 ? b : d == 1 ? a : a + b);
+                if (c2 < cost[j]) { cost[j] = c2; from[j] = i; open.add(new long[] {c2, j}); }
+            }
+        }
+        return null;
+    }
+
+    /** Along the way of {@link #airWay}: over the middle of each cell first (a shoulder under an edge holds the body down), then up. */
+    private boolean swimUpBy(int[] way) {
+        for (int i = 0; i < way.length; i += 3) {
+            int x = way[i], y = way[i + 1], z = way[i + 2];
+            for (int k = 0; k < 2; k++) if (!StateInfo.walkThrough[g.get(x, y + k, z)]) {
+                var e = c.eye();
+                if (!findBreak(x, y + k, z, e.x, e.y, e.z, click)) return false;
+                pitAllow = new int[] {x, y + k, z}; pitIce = true;
+                try { if (!breakBlock(x, y + k, z, click.ax, click.ay, click.az, Math.max(60, Math.min(600, breakTicks(g.get(x, y + k, z)) * 5 + 40)))) return false; }
+                finally { pitAllow = null; pitIce = false; }
+            }
+            for (int t = 0; ; t++) {
+                double dx = x + 0.5 - c.x(), dz = z + 0.5 - c.z(), dist = Math.sqrt(dx * dx + dz * dz);
+                boolean mid = Math.abs(dx) < 0.18 && Math.abs(dz) < 0.18, last = i + 3 >= way.length;
+                if (mid && (last ? headUnder == 0 : c.y() > y - 0.3)) break;
+                if (t > 100 || c.dead()) return false;
+                c.look(yawTo(dx, dz), 0f);
+                c.keys(!mid && dist > 0.05, false, false, false, c.y() < y + 0.2 || last, false, false);
+                tick();
+            }
+        }
+        return headUnder == 0;
+    }
+
     /** (survmid) MCB_PITESCAPE: stranded below the site's floor (a dip it filled round itself, a cave it fell into): the
      *  last-resort searches never break ground under the floor (mineTicks), so the bot climbs out on its own column
      *  instead - the block over its head is broken (not a cell of the build, not lava/water), a loose block goes under its

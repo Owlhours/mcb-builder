@@ -45,7 +45,10 @@ public final class GameSurvival implements Survival {
             String n = m.getName();
             if (args != null && args.length >= 1 && args[0] instanceof BlockPos q) {
                 if (n.equals("getBlockState") && args.length == 1) return Block.stateById(world.stateAt(q.getX(), q.getY(), q.getZ()));
-                if (n.equals("getFluidState") && args.length == 1) return net.minecraft.world.level.material.Fluids.EMPTY.defaultFluidState();
+                // (no fluids, so sugar cane never "stays"; MCB_COUNTDECOR: the view's own, see StateInfo.COUNT_DECOR)
+                if (n.equals("getFluidState") && args.length == 1)
+                    return mcb.build.StateInfo.COUNT_DECOR ? Block.stateById(world.stateAt(q.getX(), q.getY(), q.getZ())).getFluidState()
+                        : net.minecraft.world.level.material.Fluids.EMPTY.defaultFluidState();
                 if (n.equals("getRawBrightness") || n.equals("getMaxLocalRawBrightness")) return 15;
                 if (n.equals("getBlockEntity") && args.length == 1) return null;
             }

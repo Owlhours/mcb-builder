@@ -878,7 +878,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); continue; }
             if (a == 0) { if (w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) { cls = 3; leftover++; } }
             else if (w == 0) { cls = 1; missing++; }
-            else if (!Judge.rightCell(a, w) && !Judge.grassAsDirt(target, i, y, a, w)) { cls = 2; wrong++; }   // (survival3: dirt for grass under a grass killer is right, as in Judge.judge)
+            else if (!Judge.rightCell(a, w) && !j.grassOk.get(i)) { cls = 2; wrong++; }   // (dirt for grass and grass for dirt: the cells the judge accepted)
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); }
         }
         right = j.targetCells - j.missing - j.wrong;
@@ -902,7 +902,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
             md.update(bb.array(), 0, bb.position());
             worldSha1 = hex(md.digest());
         } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
-        client.tap = null;
+        client.removeTap(this);
         Trace.sink = null;
         nanos += System.nanoTime() - n0;
     }
@@ -1160,7 +1160,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     /** A writer step failed: log it, detach from the client and the planner, the run goes on untraced. */
     TraceWriter drop(String step, Throwable e) {
         failed("trace dropped in " + step, e);
-        if (client.tap == this) client.tap = null;
+        client.removeTap(this);
         if (mcb.bot.Trace.sink == this) mcb.bot.Trace.sink = null;
         return null;
     }

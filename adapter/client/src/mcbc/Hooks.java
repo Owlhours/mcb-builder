@@ -2,6 +2,7 @@ package mcbc;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -32,6 +33,19 @@ public final class Hooks {
      *  asks it before it starts; a build does not. */
     public static final List<Supplier<String>> OTHERS = new CopyOnWriteArrayList<>();
 
+    /** Another body that has the controls while no build runs (or while one is paused), or null: its clicks are carried out,
+     *  and it hears of changed blocks, as the build's. */
+    public static final List<Supplier<LocalClient>> HANDS = new CopyOnWriteArrayList<>();
+
+    /** Whether something else holds the attack button down this tick. */
+    public static final List<BooleanSupplier> ATTACKING = new CopyOnWriteArrayList<>();
+
+    /** Whether something else is breaking a block itself, so that the button not being held must not stop the break. */
+    public static final List<BooleanSupplier> HOLDS_BREAK = new CopyOnWriteArrayList<>();
+
+    /** Whether something besides a build is moving the player just now ({@link WaterHold} then leaves the player alone). */
+    public static final List<BooleanSupplier> MOVING = new CopyOnWriteArrayList<>();
+
     /** Something that holds the player as a build does. Game thread only. */
     public interface Holder {
         /** What it is doing, when no build may start now ("... is running" for the player), else null. */
@@ -50,6 +64,22 @@ public final class Hooks {
     static void tick(Minecraft mc) { for (Consumer<Minecraft> h : TICK) h.accept(mc); }
 
     static void event(String m) { for (Consumer<String> h : EVENTS) h.accept(m); }
+
+    static LocalClient hands() {
+        for (Supplier<LocalClient> h : HANDS) { LocalClient c = h.get(); if (c != null) return c; }
+        return null;
+    }
+
+    static boolean attacking() { return any(ATTACKING); }
+
+    static boolean holdsBreak() { return any(HOLDS_BREAK); }
+
+    static boolean moving() { return any(MOVING); }
+
+    private static boolean any(List<BooleanSupplier> l) {
+        for (BooleanSupplier s : l) if (s.getAsBoolean()) return true;
+        return false;
+    }
 
     public static void mouseMoved() { for (Runnable h : MOUSE) h.run(); }
 

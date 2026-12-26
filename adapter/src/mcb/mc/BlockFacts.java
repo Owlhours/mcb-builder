@@ -375,7 +375,7 @@ public final class BlockFacts {
     }
 
     /** (survival, MCB_TOOLS) Blocks that drop something else (or nothing) unless broken with silk touch: by name. */
-    static boolean silkOnly(String n) {
+    public static boolean silkOnly(String n) {
         if (n == null) return false;
         if (n.contains("glass") || n.endsWith("_ore") || n.contains("sculk") || n.contains("coral") || n.contains("amethyst_") || n.startsWith("infested_")
             || n.endsWith("_leaves") || n.endsWith("campfire") || n.endsWith("mushroom_block")) return true;
