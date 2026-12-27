@@ -94,6 +94,8 @@ public interface Client {
     // ---------------------------------------------------------------- input for the next tick
     void look(float yaw, float pitch);
     void keys(boolean forward, boolean back, boolean left, boolean right, boolean jump, boolean sneak, boolean sprint);
+    /** The keys held for the next tick (bit 0 forward, 1 back, 2 left, 3 right, 4 jump, 5 sneak, 6 sprint); -1: this client does not say. */
+    default int heldKeys() { return -1; }
     default void releaseKeys() { keys(false, false, false, false, false, false, false); }
     void sneak(boolean s);
     void jump(boolean j);

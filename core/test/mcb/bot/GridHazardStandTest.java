@@ -91,6 +91,7 @@ class GridHazardStandTest {
 
     /** MCB_QUARRYHILL: a pond at the foot of the slope is no way for the bot; water where it always saw it stays as it was. */
     @Test void noStandInWaterInTheFartherPartOfTheWorld() {
+        org.junit.jupiter.api.Assumptions.assumeFalse(Grid.WATERMOVE);   // (MCB_WATERMOVE wades through a pond with the head dry)
         int sx = 3, sy = 6, sz = 3;
         Grid g = new Grid(0, 10, 0, sx, sy, sz, new char[sx * sy * sz], -8, 2, -8, 19, 19, 16, SimplePalette.STONE, true);
         int[][] ponds = {{1, 3, 1}, {1, 11, 1}, {-3, 10, 1}, {-7, 10, 1}, {1, 10, 10}};   // deep below; in the box; in the usual margin; beyond it

@@ -350,6 +350,8 @@ abstract class Supplies extends Scaffolds {
 
     /** (restock) Fetch just this, not the usual load; null: the usual. */
     Map<Integer, Integer> fetchOnly;
+    /** Kinds (how many in all) every restock brings and keeps beside its own list, or null (a row of the pour). */
+    Map<Integer, Integer> alsoFetch;
 
     /**
      * (The client mod, after a death, when what it picked up with {@link #pickUpAround} and what the containers hold
@@ -1366,6 +1368,7 @@ abstract class Supplies extends Scaffolds {
             }
         }
         if (fetchOnly != null) { need.clear(); need.putAll(fetchOnly); }
+        if (alsoFetch != null) for (var e : alsoFetch.entrySet()) need.merge(e.getKey(), e.getValue(), Math::max);
         List<Site.Stock> todo = new ArrayList<>();
         Map<Integer, Integer> missing = new LinkedHashMap<>();
         for (var e : need.entrySet()) { int m = e.getValue() - count(e.getKey()); if (m > 0) missing.put(e.getKey(), m); }

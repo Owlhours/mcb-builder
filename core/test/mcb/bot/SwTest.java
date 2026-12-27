@@ -46,6 +46,12 @@ class SwTest {
         assertNull(Sw.resolve("MCB_NOT_A_SWITCH", null, false));
     }
 
+    /** The hold in running water is on in every world and can be turned off (WaterHold asks for != null). */
+    @Test void waterHoldCanBeTurnedOff() {
+        assertNotNull(Sw.resolveClient("MCB_WATERHOLD", null, false)); assertNotNull(Sw.resolveClientSurvival("MCB_WATERHOLD", null, false));
+        assertNull(Sw.resolveClient("MCB_WATERHOLD", "off", false)); assertNull(Sw.resolveClientSurvival("MCB_WATERHOLD", "off", false));
+    }
+
     /** Owner decisions 2026-12-04 (micro-SUMMARY): ANYFACE and ATTACHFIRST on, FASTUNDO off; int2's defaults
      *  (2026-12-06, int2 REPORT) and int3's (2026-12-07, int3 REPORT). A change here is a change of the bot's defaults:
      *  update the test with the owner's decision. */
@@ -96,9 +102,9 @@ class SwTest {
         assertNull(Sw.resolve("MCB_LEVEL", null, true));
         // reach (2026-12-08): free look on (the owner's answer of 12-07: allowed on 9b9t), pistons only after the end game
         assertEquals("5", Sw.resolve("MCB_FREELOOK", null, false));
-        // owner Q14 12-12: MCB_FLUIDS off until it is fixed (was on in every env from 12-11); set, it acts
-        assertNull(Sw.resolve("MCB_FLUIDS", null, false, false));
-        assertNull(Sw.resolve("MCB_FLUIDS", null, false, true));
+        // MCB_FLUIDS on in every env (it was off until the bot no longer drowned in its own water)
+        assertEquals("1", Sw.resolve("MCB_FLUIDS", null, false, false));
+        assertEquals("1", Sw.resolve("MCB_FLUIDS", null, false, true));
         assertEquals("1", Sw.resolve("MCB_FLUIDS", "1", false, true));
         assertNull(Sw.resolve("MCB_FLUIDS", "off", false));
         assertNull(Sw.resolve("MCB_FLUIDS", null, true));

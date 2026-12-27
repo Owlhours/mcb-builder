@@ -320,6 +320,9 @@ public final class LocalClient implements mcb.game.Client {
     @Override public void keys(boolean forward, boolean back, boolean left, boolean right, boolean jump, boolean sneak, boolean sprint) {
         kForward = forward; kBack = back; kLeft = left; kRight = right; kJump = jump; kSneak = sneak; kSprint = sprint;
     }
+    @Override public int heldKeys() {
+        return (kForward ? 1 : 0) | (kBack ? 2 : 0) | (kLeft ? 4 : 0) | (kRight ? 8 : 0) | (kJump ? 16 : 0) | (kSneak ? 32 : 0) | (kSprint ? 64 : 0);
+    }
     @Override public void releaseKeys() { keys(false, false, false, false, false, false, false); }
     @Override public void sneak(boolean s) { kSneak = s; }
     @Override public void jump(boolean j) { kJump = j; }

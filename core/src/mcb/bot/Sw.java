@@ -23,11 +23,15 @@ public final class Sw {
         Map.entry("MCB_RETURNCELL", "1"), Map.entry("MCB_OWNRESERVE", "1"), Map.entry("MCB_OWNDROPS", "1"),
         // The repair first makes its way without taking a finished block out (a leaf before a door).
         Map.entry("MCB_REPAIRTWICE", "1"),
+        // vines that grew from the vines of the build are left where they are
+        Map.entry("MCB_VINEGROWN", "1"),
         // bridging experiment 2026-12-04: build hanging cells outward from structure (owner question open)
         Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"),
         // deaths experiment 2026-12-05 (int2 REPORT): a scaffolding block placed under a fall that would hurt (client
         // only; real-client pauses 164 -> 94, deaths 6 -> 1). Stays a switch for its fall pattern (anticheat).
         Map.entry("MCB_CATCH", "1"),
+        // (WaterHold) every env; it read "off" as not set and could not be turned off
+        Map.entry("MCB_WATERHOLD", "1"),
         // default3's catch fix (owner 12-13: "have both on, this only seems like a good thing"): the side catch onto a
         // neighbouring column for a landing with no full flat top (falls of 6+ blocks), and the loose-block descend when
         // stranded high. Every env (each only acts where it can: falls that hurt / a stranded bot). =off turns either off.
@@ -94,7 +98,10 @@ public final class Sw {
         // MCB_FLUIDS=off turns it off. The fluid judge (MCB_FLUIDJUDGE, MCB_PASSFULL) stays off: judging fluids is an
         // owner question of its own.
         // (owner Q14 2026-12-12: "FLUIDS off until it's fixed": no default; a759de13 drowned in the water it poured in the
-        // depot and client guards, and survival stocked buckets for fluid builds) MCB_FLUIDS=1 turns it on.
+        // depot and client guards, and survival stocked buckets for fluid builds).
+        // (the drowning is mended) On again in every
+        // env. It acts only in builds with water or lava to pour. MCB_FLUIDS=off turns it off.
+        Map.entry("MCB_FLUIDS", "1"),
         // default3's TOWERSTRIP (2026-12-11, owner rule: targeted BETTER on bad cells vs placebo 8/1 p 0.039, passes 2 -> 5;
         // no-harm seed 0 48 -> 49; depot + client guards OK): towers/pillars stay out of the columns next to a supply
         // container only, not the whole strip north of the box. Every env (the depot keeps the old rule); MCB_TOWERSTRIP=off.
@@ -102,6 +109,8 @@ public final class Sw {
         // timer+ in travel mode (owner 2026-12-11 Q2 "default-on candidate"; lab A/B NOT SHOWN: both-pass ticks x0.654
         // [0.581, 0.734], passes 46 -> 47, deaths 3 -> 0): Meteor+ Custom v2 timer while the bot walks a route, off in fights.
         // Needs the owner's own real-server setback check before 9b9t use (Q5); lab only. MCB_TIMER=off turns it off.
+        // in builds with something to pour (with MCB_FLUIDS); 1: in every build; off: never
+        Map.entry("MCB_TAKEBEHIND", "pour"),
         Map.entry("MCB_TIMER", "customv2"), Map.entry("MCB_TIMER_WHEN", "travel"),
         // despawn's UNTRAP + variance's EGESCAPE (owner OK 2026-12-11, narrow path: the end-game clean-up's untrap and its
         // water step; targeted 26 -> 28 passes, 2/0, NOT SHOWN; no-harm small43 40 -> 40): survival only (tested there).

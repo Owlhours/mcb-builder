@@ -876,7 +876,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
             else if (a != 0 && imp != null && imp[i] != null) cls = 5;
             else if (a != 0 && mw == a) exact++;
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); continue; }
-            if (a == 0) { if (w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) { cls = 3; leftover++; } }
+            if (a == 0) { if (w != 0 && !j.grassOk.get(i) && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) { cls = 3; leftover++; } }
             else if (w == 0) { cls = 1; missing++; }
             else if (!Judge.rightCell(a, w) && !j.grassOk.get(i)) { cls = 2; wrong++; }   // (dirt for grass and grass for dirt: the cells the judge accepted)
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); }

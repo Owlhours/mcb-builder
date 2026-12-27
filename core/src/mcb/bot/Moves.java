@@ -1113,6 +1113,44 @@ abstract class Moves extends BuildState {
     }
     void climbSweep() { }   // (Builder)
 
+    /** MCB_TAKEBEHIND (with MCB_FLUIDS): in the clean-up the bot takes the loose blocks of its way along before it leaves a level for one
+     *  three or more below. Left up there (the step and the bridge over the fence of a pen 17 up), they are gone back to later by a
+     *  new column from the ground and taken from the pen's inside, out of which the next way is built, and so on (iron farm:
+     *  36 blocks at the start, 24 to 38 for the next 5,000 ticks; scene pen). */
+    static final boolean TAKE_BEHIND_ALL = "1".equals(Sw.env("MCB_TAKEBEHIND")), TAKE_BEHIND = TAKE_BEHIND_ALL || mcb.build.Target.FLUIDS && Sw.env("MCB_TAKEBEHIND") != null;
+    public long takenBehind;
+
+    /** Step i of the way leads down, and the way ends three or more below where it starts from. */
+    private static boolean goesDown(int[] path, int i, int n) {
+        int y = path[i * 3 - 2];
+        return path[i * 3 + 1] < y && path[n * 3 - 2] <= y - 3;
+    }
+
+    private void takeBehind(int[] path, int i, int n) {
+        if (!c.onGround() || scaffold.isEmpty()) return;
+        IntOpenHashSet needed = new IntOpenHashSet();
+        for (int k = i - 1; k < n; k++) for (int dy = -1; dy <= 2; dy++) {
+            int px = path[k * 3], py = path[k * 3 + 1] + dy, pz = path[k * 3 + 2];
+            if (g.in(px, py, pz)) needed.add(g.idx(px, py, pz));
+        }
+        settle();
+        int x = cx(), y = cy(), z = cz();
+        boolean again = true;
+        while (again && !c.dead()) {
+            again = false;
+            // (the highest first: what hides the one below it goes before it)
+            for (int dy = 4; dy >= -4 && !again; dy--) for (int dz = -4; dz <= 4 && !again; dz++) for (int dx = -4; dx <= 4 && !again; dx++) {
+                int tx = x + dx, ty = y + dy, tz = z + dz;
+                if (!g.in(tx, ty, tz)) continue;
+                int cell = g.idx(tx, ty, tz);
+                if (!scaffold.contains(cell) || needed.contains(cell) || g.isTower(tx, ty, tz) || g.isTower(tx, ty + 1, tz)) continue;
+                var e = c.eye();
+                if (findBreak(tx, ty, tz, e.x, e.y, e.z, click) && breakBlock(tx, ty, tz, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(tx, ty, tz))))) { takenBehind++; again = true; }
+            }
+        }
+        settle();
+    }
+
     boolean travelImpl() {
         int n = nav.length;
         // nav's arrays are reused by later searches: copy the route
@@ -1132,6 +1170,7 @@ abstract class Moves extends BuildState {
         while (i < n) {
             byte m = move[i];
             tStep = i;
+            if (TAKE_BEHIND && (TAKE_BEHIND_ALL || g.noWade) && cleaning && goesDown(path, i, n)) takeBehind(path, i, n);
             noteMove(m);
             if (m == Nav.PILLAR) {
                 int x = path[i * 3], y = path[i * 3 + 1] - 1, z = path[i * 3 + 2];
@@ -1296,7 +1335,7 @@ abstract class Moves extends BuildState {
                 i++;
             } else {
                 int j = i;
-                while (j < n && move[j] <= Nav.DROP) j++;
+                while (j < n && move[j] <= Nav.DROP && !(TAKE_BEHIND && (TAKE_BEHIND_ALL || g.noWade) && cleaning && j > i && goesDown(path, j, n))) j++;
                 boolean off = stepOff && (path[i * 3] != behindX || path[i * 3 + 2] != behindZ);
                 if (off) j = i + 1;   // first only the step off the column, to take it down from there
                 if (!pendingClose.isEmpty()) j = i + 1;   // one step at a time until the gate behind is closed
@@ -1460,8 +1499,21 @@ abstract class Moves extends BuildState {
                 if (--budget < 0) { ok = false; break; }
                 boolean onRung = g.rung(cx(), cy(), cz()) != 0;
                 boolean jump = c.y() < ty + 0.02 && (!c.onGround() || onRung);
+                boolean fwd = dist > 0.06;
+                if (hang && !onRung && c.y() - wy > (c.onGround() ? 3 : 1)) {
+                    // into a shaft from above its top rung: over the edge slowly, and in the air towards where the body will be, not where
+                    // it is: at walking speed it came down on the ladder's upper edge, four below, and was hurt (iron farm)
+                    // (aimed a little short of the middle: there the body clears the plate of a ladder on the far side by 0.01)
+                    if (c.onGround()) fwd &= hspeed() < 0.02;
+                    else {
+                        var v = c.velocity();
+                        dx -= v.x * 9 + 0.12 * Integer.signum(wx - path[i * 3 - 3]); dz -= v.z * 9 + 0.12 * Integer.signum(wz - path[i * 3 - 1]);
+                        dist = Math.sqrt(dx * dx + dz * dz);
+                        fwd = dist > 0.03;
+                    }
+                }
                 if (dist > 1e-3) c.look(yawTo(dx, dz), c.pitch());
-                c.keys(dist > 0.06, false, false, false, jump, false, false);
+                c.keys(fwd, false, false, false, jump, false, false);
                 tick();
             }
             if (ok) closeHatches(opened);

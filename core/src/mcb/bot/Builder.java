@@ -32,6 +32,7 @@ public final class Builder extends Supplies {
     /** A builder for a world described by {@code rules} (the client mod passes {@link Rules#client(int)}). */
     public Builder(Client c, Grid g, Site site, Oracle oracle, Rules rules) {
         super(c, g, site, oracle, rules);
+        g.noWade = mcb.build.Target.FLUIDS && hasFluids();
         if (quarryHill() && g.y0 < g.oy - 1) g.farRules(6);   // (the usual margin: ModView.siteMargin)
     }
 
@@ -1335,12 +1336,20 @@ public final class Builder extends Supplies {
 
     // ------------------------------------------------------------------------------------------------ the repair pass
     /** What the judge would say of a cell, by the bot's picture: 0 right or not judged, 1 missing, 2 wrong, 3 left over. */
+    /** (MCB_VINEGROWN) A vine that grew from the build's own vines is right where it is, as the judge has it: not a stray to climb after. */
+    static final boolean VINE_GROWN = Sw.env("MCB_VINEGROWN") != null;
+    private final mcb.build.Judge.Cells vineCells = new mcb.build.Judge.Cells() {
+        public int target(int x, int y, int z) { return g.in(x, y, z) ? g.tgt[g.idx(x, y, z)] : 0; }
+        public int world(int x, int y, int z) { return g.in(x, y, z) ? g.cur[g.idx(x, y, z)] : 0; }
+    };
+    boolean grownVine(int i) { return VINE_GROWN && g.tgt[i] == 0 && mcb.build.Judge.grownVine(vineCells, g.xOf(i), g.yOf(i), g.zOf(i)); }
+
     int badKind(int i) {
         if (mine != null && !mine.test(i)) return 0;
         int a = g.tgt[i], w = g.cur[i];
         if (StateInfo.air[w]) w = 0;
         if (a != 0 && (StateInfo.decorative(a) || StateInfo.gameMaster(a))) return 0;
-        if (a == 0) return w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w] ? 3 : 0;
+        if (a == 0) return w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w] && !grownVine(i) ? 3 : 0;
         if (w == 0) return 1;
         return mcb.build.Judge.cellOk(a, w) || grassForDirt && mcb.build.Judge.grassOnDirt(a, w) ? 0 : 2;
     }
@@ -3928,6 +3937,7 @@ public final class Builder extends Supplies {
             if (wrong && grassForDirt && mcb.build.Judge.grassOnDirt(t, w)) wrong = false;
             // (TOOLWORK: nor onto the soil of a farmland or path cell that waits for its tool)
             if (wrong && t != 0 && StateInfo.workTool != null && StateInfo.workBase(w, StateInfo.workTool[t])) wrong = false;
+            if (wrong && t == 0 && grownVine(i)) wrong = false;
             if (!wrong) continue;
             strays++;
             if (verbose && strays < 20) log("STRAY " + StateInfo.name(w) + " at " + rel(x, y, z) + " (target " + StateInfo.name(t) + ")");

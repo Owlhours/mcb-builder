@@ -180,6 +180,8 @@ public final class Nav {
     public static final int C_CLIMB = 9, C_DESCEND = 7, C_TOWER = 13;
     /** Opening a door or gate, walking through and closing it again. */
     public static final int C_GATE = 14;
+    /** (MCB_WATERMOVE) a step into water on top of what the step costs: half the speed at best, a quarter of it against the stream. */
+    public static final int C_WADE = 12;
     /** Extra cost of walking or jumping off scaffolding that is then left standing (it has to be come back for). */
     public static final int C_ABANDON = 45;
     public static final int C_PIT = 150;
@@ -377,6 +379,7 @@ public final class Nav {
         if (PF_CHECK) relaxCheck(in, -1, x, y, z);
         if (!in) return;
         if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
+        if (Grid.WATERMOVE && StateInfo.water[g.get(x, y, z)]) c += C_WADE;
         int i = (dy * gnz + dz) * gnx + dx;
         if (PF_CHECK) relaxCheck(true, i, x, y, z);
         relaxAt(from, i, x, y, z, c, h);
@@ -384,6 +387,7 @@ public final class Nav {
     private void relaxOld(int from, int x, int y, int z, int c, byte h) {
         if (!g.in(x, y, z)) return;
         if (HOT_FLOOR && hotStand(x, y, z)) c += HOT_COST;
+        if (Grid.WATERMOVE && StateInfo.water[g.get(x, y, z)]) c += C_WADE;
         relaxAt(from, g.idx(x, y, z), x, y, z, c, h);
     }
     private void relaxAt(int from, int i, int x, int y, int z, int c, byte h) {
@@ -1708,7 +1712,7 @@ public final class Nav {
         if (how[i] == SNOW) headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)];
         // (FLOOD_SEAL) no jump up a block while the feet are in water deeper than a thin film (26.2: the jump in
         // water is a slow rise that ends short of the block's top - the bot waded into dips and stayed there)
-        boolean noJump = Body.FLOOD_SEAL && !virtualStand && !dug && wadeDeep(gAt(true, i, x, y, z, 0));
+        boolean noJump = !virtualStand && !dug && (Grid.WATERMOVE ? WaterSteer.noStepUp(gAt(true, i, x, y, z, 0)) : Body.FLOOD_SEAL && wadeDeep(gAt(true, i, x, y, z, 0)));
         boolean floorTower = onTower || StateInfo.scaffolding[gAt(true, i, x, y, z, -1)];
         boolean onScaffold = !virtualStand && !floorTower && h == 0 && g.in(x, y - 1, z) && scafHas(g.idx(x, y - 1, z));
         int leave = onScaffold ? C_ABANDON : 0;
@@ -1861,7 +1865,7 @@ public final class Nav {
         // GAP: a jump straight across 1+ open columns onto a floor at most one up (Gap's measured table)
         // (not from the top of a scaffolding column or the bot's own loose blocks - jumping off leaves them standing to
         // be come back for)
-        if (gapNow && h == 0 && !dug && headUp && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
+        if (gapNow && h == 0 && !dug && headUp && !(Grid.WATERMOVE && StateInfo.water[gAt(true, i, x, y, z, 0)]) && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
             && !(floorTower || onScaffold || virtualStand)) gapMoves(i, x, y, z, c);
         // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
         if (scaffoldOk != null && h == 0 && headUp && (gAt(true, i, x, y, z, 0) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 1)] && !StateInfo.fenceGate[gAt(true, i, x, y, z, 1)] && scaffoldOk.ok(x, y, z)   // (a gate at head height takes the click: towerBase)
@@ -1952,7 +1956,7 @@ public final class Nav {
             if (s16(nx, y, nz) >= 0 && s16(nx, y, nz) <= 9) { relax(i, nx, y, nz, c + C_SWIM, SWIM); continue; }
             // (out onto a bank one block up only with MCB_SWIMUP or swimUp: a live check saw the jump end 0.1-0.27 short of its top, but
             // 26.2's own player movement makes it from 2-4 deep water with a surface level of 0-3; thin flowing water, 6-7, does not)
-            if ((SWIM_UP || swimUp) && g.passable(x, y + 2, z) && s16(nx, y + 1, nz) == 0) relax(i, nx, y + 1, nz, c + C_SWIM + C_JUMP, SWIM);
+            if ((SWIM_UP || swimUp || Grid.WATERMOVE && WaterSteer.swimsOut(gAt(true, i, x, y, z, 0))) && g.passable(x, y + 2, z) && s16(nx, y + 1, nz) == 0) relax(i, nx, y + 1, nz, c + C_SWIM + C_JUMP, SWIM);
             else if (swimUp && extra != null && mine != null) extra.side(this, i, x, y, z, nx, nz, c, true);
         }
     }

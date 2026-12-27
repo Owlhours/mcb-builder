@@ -235,7 +235,7 @@ public final class Grid {
         if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;   // (a lit campfire, magma, cactus ...: it would hurt)
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
         // (MCB_FLUIDS) no stand in poured water or lava: feet in a fluid float, and the bot cannot step out of it
-        if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[get(x, y + 1, z)])) return -1;
+        if (noWade && (StateInfo.fluid[a] || StateInfo.fluid[get(x, y + 1, z)]) && !wadable(a, get(x, y + 1, z))) return -1;
         if (dryOnly && (wet(a) || wet(get(x, y + 1, z)))) return -1;
         if (dryFar >= 0 && offLimits(x, y, z, a, get(x, y + 1, z))) return -1;
         // (survival) SWIM: no wading along the bottom with the head under water
@@ -294,8 +294,12 @@ public final class Grid {
         return h;
     }
 
-    /** MCB_FLUIDS: the bot pours water and lava; it never stands in them. */
-    static final boolean NO_WADE = mcb.build.Target.FLUIDS;
+    /** MCB_FLUIDS: the bot pours water and lava; it never stands in them. Set by the {@link Builder} of a build that has
+     *  something to pour; every other build and walk goes as without the switch. */
+    boolean noWade;
+    /** MCB_WATERMOVE : the bot walks through shallow water, running or still, with the head dry ({@link WaterSteer}). */
+    public static final boolean WATERMOVE = Sw.env("MCB_WATERMOVE") != null;
+    static boolean wadable(int feet, int head) { return WATERMOVE && StateInfo.water[feet] && StateInfo.walkThrough[feet] && !StateInfo.fluid[head]; }
     /** The same while a client goes about a target cell that holds water (Builder.doCell0): the mod pauses the
      *  job as soon as the player is in water, so neither the stand for that cell nor the way there is in it. */
     boolean dryOnly;
@@ -324,7 +328,7 @@ public final class Grid {
     }
     /** No stand out there (or anywhere, on a trip): in water, or so near lava that the client mod would stop the job. */
     private boolean offLimits(int x, int y, int z, int feet, int head) {
-        return (trip || far(x, y, z)) && (wet(feet) || wet(head) || byLava != null && in(x, y, z) && byLava.get(idx(x, y, z)));
+        return (trip || far(x, y, z)) && ((wet(feet) || wet(head)) && !wadable(feet, head) || byLava != null && in(x, y, z) && byLava.get(idx(x, y, z)));
     }
     boolean far(int x, int y, int z) {
         return y < oy - 1 || x < ox - dryFar || x >= ox + sx + dryFar || z < oz - dryFar || z >= oz + sz + dryFar;
@@ -360,7 +364,7 @@ public final class Grid {
         if ((StateInfo.hazard[a] || StateInfo.hazard[b])) return -1;
         if (LAVA_MARGIN && lavaNear(x, y, z)) return -1;
         if (swimOn && StateInfo.water[a] && StateInfo.water[getAt(colIn, idx, x, y, z, 1)]) return -1;
-        if (NO_WADE && (StateInfo.fluid[a] || StateInfo.fluid[getAt(colIn, idx, x, y, z, 1)])) return -1;   // (idea-fluids)
+        if (noWade && (StateInfo.fluid[a] || StateInfo.fluid[getAt(colIn, idx, x, y, z, 1)]) && !wadable(a, getAt(colIn, idx, x, y, z, 1))) return -1;   // (idea-fluids)
         if (dryOnly && (wet(a) || wet(getAt(colIn, idx, x, y, z, 1)))) return -1;
         if (dryFar >= 0 && offLimits(x, y, z, a, getAt(colIn, idx, x, y, z, 1))) return -1;
         int h = footH(a, b);
@@ -444,7 +448,7 @@ public final class Grid {
     }
 
     /** (survival) MCB_SWIM: water is swum through at its surface (Nav.SWIM). */
-    public static final boolean SWIM = Sw.env("MCB_SWIM") != null;
+    public static final boolean SWIM = Sw.env("MCB_SWIM") != null || WATERMOVE;
     /** Whether routes over this grid swim: SWIM unless its owner sets it. */
     public boolean swimOn = SWIM;
     /** (SWIM) A cell to swim in at the surface: water in it, air (no water, nothing solid) above, nowhere to wade. */

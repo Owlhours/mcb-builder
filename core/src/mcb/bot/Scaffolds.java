@@ -322,7 +322,7 @@ abstract class Scaffolds extends Stances {
     static final int UNTRAP_MAX = Sw.envInt("MCB_UNTRAP_MAX", 3);
     public long untrapTries, untrapPits, untrapBroken, untrapSteps;
     /** (variance 12-11) MCB_EGESCAPE (with MCB_UNTRAP): the untrap's water step. With MCB_FLUIDS a cell with the feet in
-     *  water is no stand (Grid.stand16, NO_WADE), so a bot left in shallow water at the end game (q0e3/next3 e04823a5:
+     *  water is no stand (Grid.stand16, noWade), so a bot left in shallow water at the end game (seen:
      *  in a pond two below the floor, outside the box, dry land one step up) has no start for any route, and the pit
      *  escape cannot pillar there ("pillar did not lift (feet cell water)"). First: FLOOD_SEAL's unstrand (seal the water
      *  round it with loose blocks, the feet cell drains), then the pit escape / step-down / own blocks as before. */

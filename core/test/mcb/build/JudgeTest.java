@@ -187,4 +187,25 @@ class JudgeTest {
         Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.WATER}));
         assertEquals(1, t.blocks);
     }
+
+    /** what grew from a vine of the build is right; a vine from anywhere else is left over. */
+    @Test void grownVinesAreRight() {
+        String was = StateInfo.blockName[SimplePalette.TORCH];
+        StateInfo.blockName[SimplePalette.TORCH] = "vine";
+        try {
+            char v = (char) SimplePalette.TORCH, p = (char) SimplePalette.PLANKS;
+            // x: a vine of the build, room, room, room; planks above
+            Target t = new Target(new Schem(4, 2, 1, new char[] {v, 0, 0, 0, p, p, p, p}));
+            Judge.Result r = Judge.judge(t, new char[] {v, v, v, 0, p, p, p, p});
+            assertEquals(0, r.leftover);
+            assertEquals(2, r.vineGrown);
+            assertTrue(r.pass);
+            // the gap parts the last one from the build's vine
+            assertEquals(1, Judge.judge(t, new char[] {v, v, 0, v, p, p, p, p}).leftover);
+            // the vine of the build is not there: nothing grew from it
+            assertEquals(1, Judge.judge(t, new char[] {0, v, 0, 0, p, p, p, p}).leftover);
+            // a vine where a block belongs is wrong as before
+            assertEquals(1, Judge.judge(t, new char[] {v, v, 0, 0, p, v, p, p}).wrong);
+        } finally { StateInfo.blockName[SimplePalette.TORCH] = was; }
+    }
 }

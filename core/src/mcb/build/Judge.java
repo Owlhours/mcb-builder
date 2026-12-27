@@ -19,6 +19,8 @@ public final class Judge {
         public long dirtGrass;
         /** Open grass cells standing as dirt that grass can still spread to, counted right. */
         public long grassLater;
+        /** Vines that grew from the vines of the build into cells it leaves empty: right, not left over. */
+        public long vineGrown;
         /** The cells (indices into the target) the three rules above accept: the trace's judged cells follow them. */
         public final java.util.BitSet grassOk = new java.util.BitSet();
         public long strictMismatch;            // judged cells whose exact state (ignoring waterlogging) differs
@@ -140,6 +142,34 @@ public final class Judge {
     /** (owner 2026-12-11) The world's layer just above the box (sx*sz, x fastest), for {@link #grassAsDirt} on the top layer. */
     static final ThreadLocal<char[]> ABOVE = new ThreadLocal<>();
     static int GRASS = -1, DIRT = -1;
+
+    /** The cells {@link #grownVine} asks about: the target's and the world's state at a place, 0 outside. */
+    public interface Cells { int target(int x, int y, int z); int world(int x, int y, int z); }
+    private static final int VINE_REACH = 4096;
+    private static boolean vine(int s) { return s != 0 && "vine".equals(name(s)); }
+    private static String name(int s) { String n = StateInfo.blockName[s]; return n == null ? "" : n.substring(n.indexOf(':') + 1); }
+
+    /** (as grass that spreads) Is this a vine in a cell the build leaves empty that hangs together, over
+     *  other such vines, with a standing vine of the build? The ways are the game's: up, down, to the side and round a corner. */
+    public static boolean grownVine(Cells c, int x, int y, int z) {
+        if (c.target(x, y, z) != 0 || !vine(c.world(x, y, z))) return false;
+        java.util.ArrayDeque<int[]> todo = new java.util.ArrayDeque<>();
+        java.util.HashSet<Long> seen = new java.util.HashSet<>();
+        todo.add(new int[] {x, y, z}); seen.add(key(x, y, z));
+        while (!todo.isEmpty()) {
+            int[] p = todo.poll();
+            for (int k = 0; k < 11; k++) {
+                int dx = k < 9 ? k % 3 - 1 : 0, dz = k < 9 ? k / 3 - 1 : 0, dy = k < 9 ? 0 : k == 9 ? 1 : -1;
+                int qx = p[0] + dx, qy = p[1] + dy, qz = p[2] + dz;
+                if (!vine(c.world(qx, qy, qz)) || !seen.add(key(qx, qy, qz))) continue;
+                int t = c.target(qx, qy, qz);
+                if (vine(t)) return true;
+                if (t == 0 && seen.size() < VINE_REACH) todo.add(new int[] {qx, qy, qz});
+            }
+        }
+        return false;
+    }
+    private static long key(int x, int y, int z) { return (x & 0x3ffffffL) << 38 | (z & 0x3ffffffL) << 12 | y & 0xfffL; }
 
     /**
      * The cells whose target state cannot exist in survival, by class ("no item", "no item in survival", "live coral",
@@ -346,6 +376,11 @@ public final class Judge {
     public static Result judge(Target t, char[] world, Survival survival, boolean fluids) {
         StateInfo.init();
         Result r = new Result();
+        Cells cells = new Cells() {
+            public int target(int x, int y, int z) { return inside(x, y, z) ? t.ids[t.index(x, y, z)] : 0; }
+            public int world(int x, int y, int z) { return inside(x, y, z) ? world[t.index(x, y, z)] : 0; }
+            private boolean inside(int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < t.sx && y < t.sy && z < t.sz; }
+        };
         String[] imp = impossibleCells(t, survival);
         char[] fj = fluids ? t.fluid : null;
         int nx = (t.sx + 15) >> 4, ny = (t.sy + 15) >> 4, nz = (t.sz + 15) >> 4;
@@ -358,6 +393,7 @@ public final class Judge {
                     vol++;
                     int a = t.ids[i], w = world[i];
                     if (StateInfo.air[w]) w = 0;
+                    if (a == 0 && (fj == null || fj[i] == 0) && vine(w) && grownVine(cells, x, y, z)) { r.vineGrown++; r.grassOk.set(i); continue; }
                     // the wider reading, counted alongside
                     if (a == 0) { if (w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) badW++; }
                     else if (!StateInfo.gameMaster(a)) {

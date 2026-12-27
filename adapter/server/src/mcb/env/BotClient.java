@@ -357,6 +357,9 @@ public final class BotClient implements mcb.game.Client {
         kForward = forward; kBack = back; kLeft = left; kRight = right; kJump = jump; kSneak = sneak; kSprint = sprint;
     }
 
+    @Override public int heldKeys() {
+        return (kForward ? 1 : 0) | (kBack ? 2 : 0) | (kLeft ? 4 : 0) | (kRight ? 8 : 0) | (kJump ? 16 : 0) | (kSneak ? 32 : 0) | (kSprint ? 64 : 0);
+    }
     @Override public void releaseKeys() { keys(false, false, false, false, false, false, false); }
     @Override public void sneak(boolean s) { kSneak = s; }
     @Override public void jump(boolean j) { kJump = j; }
@@ -590,7 +593,7 @@ public final class BotClient implements mcb.game.Client {
             env.noteAction();
             if (tap != null) tap.beforeClick(TraceTap.USE, b.getBlockPos(), b.getDirection(), b.getLocation().x, b.getLocation().y, b.getLocation().z, hitForced);
             var held = player.getMainHandItem(); var heldItem = held.getItem(); int heldCount = held.getCount();
-            var menuBefore = player.containerMenu;
+            var menuBefore = player.containerMenu; var blockBefore = env.level.getBlockState(b.getBlockPos());
             net.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, b, ++sequence));
             if (tap != null) tap.afterClick();
             if (env.level.getBlockState(b.getBlockPos()).getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock) {
@@ -602,7 +605,8 @@ public final class BotClient implements mcb.game.Client {
             // nothing placed, no screen opened, nothing started), the vanilla client goes on to useItem for the same hand.
             // Without this an eat or a bottle throw with a block in the eye ray did nothing.
             boolean passed = (itemUse || bucket) && !held.isEmpty() && player.getMainHandItem().getItem() == heldItem && player.getMainHandItem().getCount() == heldCount
-                && player.containerMenu == menuBefore && !player.isUsingItem() && !(heldItem instanceof net.minecraft.world.item.BlockItem);
+                && player.containerMenu == menuBefore && !player.isUsingItem() && !(heldItem instanceof net.minecraft.world.item.BlockItem)
+                && env.level.getBlockState(b.getBlockPos()) == blockBefore;   // (seen: a door that swung took the click; the bucket in hand was emptied behind it, and the bot drowned in that)
             if (passed) {
                 net.handleUseItem(new net.minecraft.network.protocol.game.ServerboundUseItemPacket(InteractionHand.MAIN_HAND, ++sequence, yaw, pitch));
             } else {

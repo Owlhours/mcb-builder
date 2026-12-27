@@ -107,6 +107,14 @@ public final class Safety {
         /** (MCB_SWIM: the builder swims) not while it swims a way it planned, and it gets 5 s to find one; a minute in the water is stuck. */
         @Override public boolean inWater() {
             if (!p.isInWater()) { if (p.onGround() || ++j.dryTicks > 20) j.wetTicks = j.swamAt = 0; return false; }   // (with jump held it bobs out of the water for a moment)
+            // (MCB_WATERMOVE) wading with the head dry is walking, not an accident; two seconds under (a drop into it), or a
+            // minute in the water without getting anywhere, is one
+            if (mcb.bot.Grid.WATERMOVE) {
+                j.dryTicks = 0;
+                if (j.wadeFrom == null || j.wadeFrom.distanceToSqr(p.position()) > 4) { j.wadeFrom = p.position(); j.wetTicks = 0; }
+                j.underTicks = p.isUnderWater() ? j.underTicks + 1 : 0;
+                return ++j.wetTicks > 20 * 60 || j.underTicks > 40;
+            }
             if (!mcb.bot.Grid.SWIM) return true;
             j.wetTicks++;
             j.dryTicks = 0;

@@ -38,7 +38,14 @@ public class Body {
         this.g = g;
         this.rules = rules;
         Ray.init();
+        water = WaterSteer.ON ? new WaterSteer(c) : null;
     }
+    /** (MCB_WATERMOVE) the keys while any part of the body is in water; null: off. */
+    final WaterSteer water;
+    /** (MCB_WATERMOVE) Is any part of the body in water now? */
+    boolean wet() { return water != null && water.look(); }
+    /** Standing still, or as still as a body held against running water gets. */
+    boolean still(double v) { return hspeed() < v || hspeed() < 0.03 && wet(); }
 
     // ------------------------------------------------------------------ time & sync
     public void tick() {
@@ -46,7 +53,9 @@ public class Body {
         if (CATCH && rules.fallDamage) catchBefore();
         if (rules.fallDamage) edgeGuard();
         if (ATTACK_REL && c.screenOpen()) screenSeen = true;
+        if (water != null) water.before();
         c.tick();
+        if (water != null) water.after();
         g.outsideEpoch++;   // (Grid's outside cache: the world outside the grid may have changed)
         ticks++;
         float hp = c.health();
@@ -671,6 +680,11 @@ public class Body {
     public int cy() {
         int y = (int) Math.floor(c.y() + 1e-4);
         if (Grid.HOPPER_BOWL) { double f = c.y() - y; if (f > 0.6 && f < 0.75 && StateInfo.hopper[g.get(cx(), y, cz())]) return y + 1; }
+        // (MCB_WATERMOVE) afloat, the feet bob between the cell with the surface, the one below and the one above: it is in the one with the surface
+        if (water != null && !c.onGround()) {
+            int x = cx(), z = cz(), s = g.get(x, y, z);
+            if (StateInfo.water[s] ? g.swimCell(x, y + 1, z) : StateInfo.air[s] && g.swimCell(x, y - 1, z)) return StateInfo.water[s] ? y + 1 : y - 1;
+        }
         return y;
     }
     public double hspeed() { Vec3 v = c.velocity(); return Math.sqrt(v.x * v.x + v.z * v.z); }
@@ -728,24 +742,30 @@ public class Body {
             }
             if (Double.isNaN(feet)) { c.releaseKeys(); return false; }
             boolean atHeight = c.onGround() && Math.abs(c.y() - feet) < 0.02;
-            if (atHeight && cx() == wx && cz() == wz && (last ? dist < 0.18 && hspeed() < 0.03 : dist < 0.38)) { i++; continue; }
+            if (atHeight && cx() == wx && cz() == wz && (last ? dist < 0.18 && still(0.03) : dist < 0.38)) { i++; continue; }
             if (--budget < 0) { c.releaseKeys(); return false; }
             boolean fwd = true, jump = false, sneak = false;
             double rise = feet - c.y();
-            if (c.onGround()) {
+            boolean wet = wet();
+            // (MCB_WATERMOVE) deeper than 0.4 there is no jump off the ground: the key is held, the body rises in the water, and
+            // against the bank the game lifts it over an edge one up
+            if (wet && !(c.onGround() && water.depth <= WaterSteer.JUMP_DEPTH)) {
+                if (rise > 0.05 && dist < 1.6) jump = true;
+                else if (last && dist < 0.12) fwd = false;
+            } else if (c.onGround()) {
                 if (rise > 0.6) {
                     if (dist < 1.25) jump = true;
                 } else if (last && rise > -0.6) {
                     double coast = hspeed() * 2.2;
                     if (dist <= coast + 0.02) fwd = false;
-                    else if (dist < 0.45 && !onTower()) sneak = true; // fine approach (sneaking on scaffolding means sinking into it)
+                    else if (dist < 0.45 && !wet && !onTower()) sneak = true; // fine approach (sneaking on scaffolding means sinking into it)
                 }
             }
             // (survival3) MCB_HOTFLOOR: over magma the walk sneaks (a sneaking player takes no harm from magma)
             if (HOT_WALK && c.onGround() && !jump && (StateInfo.hot[g.get(cx(), cy() - 1, cz())] || StateInfo.hot[g.get(wx, wy - 1, wz)]) && !onTower()) { sneak = true; hotSneaks++; }
             // sprint along straight, level stretches (and stop sprinting well before the end or a turn)
             boolean sprint = false;
-            if (fwd && !sneak && !jump && c.onGround() && i + 3 < n) {
+            if (fwd && !sneak && !jump && !wet && c.onGround() && i + 3 < n) {
                 sprint = true;
                 int ddx = path[(i + 1) * 3] - wx, ddz = path[(i + 1) * 3 + 2] - wz;
                 for (int k = i; k < i + 3 && sprint; k++) {
@@ -801,7 +821,7 @@ public class Body {
         for (int n = 0; n < 40; n++) {
             double dx = x + 0.5 - c.x(), dz = z + 0.5 - c.z();
             double dist = Math.sqrt(dx * dx + dz * dz);
-            if (dist < 0.12 && hspeed() < 0.01) { c.releaseKeys(); return true; }
+            if (dist < 0.12 && still(0.01)) { c.releaseKeys(); return true; }
             c.look(yawTo(dx, dz), c.pitch());
             c.keys(dist > hspeed() * 2.2 + 0.05, false, false, false, false, false, false);
             tick();
@@ -828,7 +848,7 @@ public class Body {
             tick();
         }
         c.releaseKeys();
-        for (int n = 0; n < 30 && !(c.onGround() && hspeed() < 0.003); n++) tick();
+        for (int n = 0; n < 30 && !(c.onGround() && still(0.003)); n++) tick();
         return c.onGround() && cy() == toY && cx() == x && cz() == z;
     }
 
@@ -872,7 +892,7 @@ public class Body {
         c.keys(false, false, false, false, false, true, false);
         for (int n = 0; n < budget && c.y() > toY + 0.155; n++) tick();
         c.releaseKeys();
-        for (int n = 0; n < 30 && !(c.onGround() && hspeed() < 0.003); n++) tick();
+        for (int n = 0; n < 30 && !(c.onGround() && still(0.003)); n++) tick();
         return c.onGround() && cy() == toY && cx() == x && cz() == z;
     }
 
@@ -883,7 +903,7 @@ public class Body {
         // (a bot sneaking at an edge keeps sneaking: letting go would drop it off)
         if (holdSneak) c.keys(false, false, false, false, false, true, false); else c.releaseKeys();
         long t0 = ticks;
-        for (int i = 0; i < 40 && !(c.onGround() && hspeed() < 0.003); i++) tick();
+        for (int i = 0; i < 40 && !(c.onGround() && still(0.003)); i++) tick();
         settleTicks += ticks - t0;
     }
     /** (SWIM) Feet or eyes in a water cell and not standing. */

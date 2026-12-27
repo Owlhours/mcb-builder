@@ -121,7 +121,9 @@ public final class Job {
     LocalClient client;
     Builder builder;
     /** (MCB_SWIM) Ticks in water without a break, and the last of them on a planned swim ({@link Safety}). */
-    int wetTicks, swamAt, dryTicks;
+    int wetTicks, swamAt, dryTicks, underTicks;
+    /** (MCB_WATERMOVE) where the player was when the count of wet ticks began. */
+    net.minecraft.world.phys.Vec3 wadeFrom;
     Site site;
     Grid grid;
     Thread thread;

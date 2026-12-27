@@ -16,7 +16,10 @@ import net.minecraft.world.phys.Vec3;
 public final class WaterHold {
     private WaterHold() {}
 
-    static final boolean ON = !"off".equals(mcb.bot.Sw.env("MCB_WATERHOLD"));
+    static final boolean ON = mcb.bot.Sw.env("MCB_WATERHOLD") != null;
+
+    /** Blocks from the place to hold at which it is given up; the last dry footing is at most 3 away when the hold begins. */
+    private static final double FAR = 6;
 
     private static boolean drove;
     private static Vec3 dry, target;
@@ -61,6 +64,13 @@ public final class WaterHold {
             p.input = input;
         }
         double dx = target.x - p.getX(), dz = target.z - p.getZ(), hd = Math.hypot(dx, dz);
+        // the place to hold is beside the player. Far from it he was moved (/tp, a server's teleport: the same player
+        // object) or carried off: it is no place to go to. The bot walked off towards one 250 blocks away, also after /mcbc stop.
+        // In running water again he is kept where he is now, else the hold is over.
+        if (hd > FAR || Math.abs(target.y - p.getY()) > FAR) {
+            if (!p.isInWater() || !pushed(mc, p)) { letGo(mc); return; }
+            target = p.position(); dx = dz = hd = 0;
+        }
         if (!p.isInWater() && p.onGround() && hd < 0.3) { letGo(mc); return; }
         input.release();
         if (hd > 0.15) {

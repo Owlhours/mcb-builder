@@ -25,8 +25,8 @@ rubble	PASS	done	174	973	180	4	0	0	0	0	6	0	1	0	0	0	false	378b2f505d9454b6
 slabs	PASS	done	140	2116	222	44	0	0	0	0	55	0	1	0	0	0	false	d2780b8188d77b11
 spire	PASS	done	560	7431	674	63	0	0	0	0	109	0	2	0	8	0	false	ea406da22f7af06f
 stairs	PASS	done	168	1274	182	10	0	0	0	0	14	0	1	0	0	0	false	f6c65995983a094c
-tower	PASS	done	235	1401	263	16	0	0	0	0	28	0	2	0	2	0	false	9d93975d40e0c617
+tower	PASS	done	235	1401	263	16	0	0	0	0	28	0	2	0	2	0	false	4f6d18b10aa61bf0
 trapdoors	PASS	done	52	1242	77	20	0	0	0	0	25	0	1	0	0	0	false	87535ae5064b5ecd
-village	PASS	done	1172	8951	1274	64	0	0	0	0	106	0	2	0	4	0	false	d2fb37e3bafea2bd
+village	PASS	done	1172	10654	1289	80	0	0	0	0	121	0	3	0	2	0	false	4fcf3617db26673d
 webs	PASS	done	94	374	94	0	0	0	0	0	0	0	2	0	0	0	false	f6b74b3f6b70853a
-wet	PASS	done	28	98	28	0	0	0	0	0	0	0	1	0	0	0	false	8cf1fa4ccf782956
+wet	PASS	done	28	130	28	0	0	0	0	0	0	0	1	0	0	0	false	b659c8a8ef66a8d0
