@@ -9,6 +9,9 @@ import mcb.bot.Builder;
  * a death takes it over.
  *
  * @param tempLeast   the temporary blocks to have before it starts
+ * @param goesOn      whether it was begun before and broken off: it starts with what temporary blocks are left (some of them
+ *                    stand in it by now), asks for what is short when it comes to it, and at its end takes down what the
+ *                    round before left standing
  * @param scaffolding whether it wants scaffolding before it starts
  * @param autoFill    whether the supply containers may be filled for it ({@link AutoFill})
  * @param clearPasses how often it goes over the box before building, while each pass leaves fewer blocks (the first included)
@@ -26,6 +29,6 @@ import mcb.bot.Builder;
  *                    then pauses for them (-Dmcbc.moreTemp=off: never)
  * @param builder     sets the planner's own switches, before anything is broken or placed (bot thread)
  */
-public record BuildSetup(int tempLeast, boolean scaffolding, boolean autoFill, int clearPasses, boolean strict, boolean toolWork, boolean grassDirt, boolean unwatched, boolean ringPlants, boolean clearOres, BooleanSupplier fetchesTemp, Consumer<Builder> builder) {
-    public static final BuildSetup PLAYER = new BuildSetup(32, true, true, 1, false, false, false, false, false, false, () -> false, b -> { });
+public record BuildSetup(int tempLeast, boolean goesOn, boolean scaffolding, boolean autoFill, int clearPasses, boolean strict, boolean toolWork, boolean grassDirt, boolean unwatched, boolean ringPlants, boolean clearOres, BooleanSupplier fetchesTemp, Consumer<Builder> builder) {
+    public static final BuildSetup PLAYER = new BuildSetup(32, false, true, true, 1, false, false, false, false, false, false, () -> false, b -> { });
 }

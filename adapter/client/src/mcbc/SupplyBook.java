@@ -34,6 +34,11 @@ public final class SupplyBook {
 
     /** How far beside a build the bot's own chest still belongs to it. */
     private static final int SITE = 16;
+    /** So far off a supply container may be named while it is out of sight: whoever sets this walks there for what is in it,
+     *  the builder does not. 0: only one in sight. */
+    public static volatile int far;
+    /** Beyond this beside a build, a supply container that is not in sight is not the builder's. */
+    public static final int BUILDER_REACH = 64;
 
     /** A chest the bot put down for a build is a supply container, for that site. */
     public static void addOwn(BlockPos p) {
@@ -57,6 +62,10 @@ public final class SupplyBook {
     public static List<BlockPos> at(List<BlockPos> list, BlockPos origin, int sx, int sy, int sz) {
         List<BlockPos> out = new ArrayList<>(list);
         out.removeIf(p -> elsewhere(p, origin.getX(), origin.getY(), origin.getZ(), sx, sy, sz));
+        // (one far off, not even in sight: the builder does not walk there, see {@link #far})
+        Minecraft mc = Minecraft.getInstance();
+        if (far > 0 && mc.level != null) out.removeIf(p -> !LocalClient.loaded(mc.level, p.getX(), p.getZ())
+            && Math.max(Math.max(origin.getX() - p.getX(), p.getX() - (origin.getX() + sx - 1)), Math.max(origin.getZ() - p.getZ(), p.getZ() - (origin.getZ() + sz - 1))) > BUILDER_REACH);
         return out;
     }
 

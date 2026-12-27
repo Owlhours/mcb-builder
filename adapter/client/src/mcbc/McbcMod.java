@@ -356,6 +356,13 @@ public final class McbcMod implements ClientModInitializer {
             say(c, "supply container at " + r.toShortString() + " removed (" + Driver.supplies.size() + " left)");
             return 1;
         }
+        if (SupplyBook.far > 0 && !LocalClient.loaded(mc.level, p.getX(), p.getZ())) {   // (a farm's chest far off: looked into when a plan is made)
+            if (Driver.supplies.contains(p)) return fail(c, "already a supply container: " + p.toShortString());
+            SupplyBook.byPlayer(p);
+            Driver.supplies.add(p.immutable());
+            say(c, "supply container at " + p.toShortString() + " (" + Driver.supplies.size() + " in all); too far to see: /mcbc gather walks there and looks into it");
+            return 1;
+        }
         if (!isContainer(mc.level.getBlockState(p))) return fail(c, "no chest, barrel or shulker box at " + p.toShortString());
         if (!addSupply(mc, p)) return fail(c, "already a supply container: " + p.toShortString());
         say(c, "supply container at " + p.toShortString() + " (" + Driver.supplies.size() + " in all)");

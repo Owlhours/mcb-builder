@@ -286,6 +286,9 @@ public final class Builder extends Supplies {
         return k == 1 || k == 2;
     }
 
+    /** CLEAR_FRESH: -Dmcb.clearFresh=off. */
+    static final boolean CLEAR_FRESH = !"off".equals(System.getProperty("mcb.clearFresh"));
+
     public java.util.List<int[]> clearBox(java.util.function.IntPredicate allowed) {
         if (clearAllowed == null) clearAllowed = allowed;
         java.util.List<int[]> left = new java.util.ArrayList<>();
@@ -297,6 +300,10 @@ public final class Builder extends Supplies {
             }
             if (any) { colNext = new int[g.nx * g.nz]; java.util.Arrays.fill(colNext, NONE); restock(g.oy); }
         }
+        // CLEAR_FRESH: what an earlier pass could not reach is asked again. Those marks only end when the bot moves or places a block; the
+        // undoRope at the end of a pass does neither when it breaks from where the bot stands. (Seen: shut in on a jungle tree by a
+        // block of its own way at head height, 67 cells marked; undoRope took the block, and the next pass refused all 67 without a search.)
+        if (CLEAR_FRESH) { unreachable.clear(); badStand.clear(); }
         String old = enter("clear");
         long clear0 = ticks;
         try {
@@ -731,7 +738,10 @@ public final class Builder extends Supplies {
                 // (LEFTCLEAR) refused because the bot stands where the break would drop it: not this stand again
                 if (LEFT_CLEAR && leftClearHere && breakRefusal != null && !breakRefusal.equals("rules")) badStand.add(g.idx(cx(), cy(), cz()));
             }
-            Stance st = planStance(x, y, z, null, true);
+            Stance st;
+            boolean clearingWas = clearingCell;
+            clearingCell = true;
+            try { st = planStance(x, y, z, null, true); } finally { clearingCell = clearingWas; }
             if (st == null) { clearWhy += ", no stance"; return false; }
             // (MCB_CLEARTRAP) a stance at the foot of a pit the clear itself is digging has no way out that needs no
             // digging: wayOut() refuses it as a trap and goTo() fails ("stance not reached"). The clear may dig its way
@@ -739,7 +749,8 @@ public final class Builder extends Supplies {
             boolean trapsWas = acceptTraps;
             if (CLEAR_TRAP && clearTrapHere) { acceptTraps = true; clearGo = true; }
             boolean reached;
-            try { reached = goTo(st); } finally { acceptTraps = trapsWas; clearGo = false; }
+            clearingCell = true;
+            try { reached = goTo(st); } finally { acceptTraps = trapsWas; clearGo = false; clearingCell = clearingWas; }
             if (!reached) { badStand.add(g.idx(st.x, st.y, st.z)); replans++; clearWhy += ", stance " + rel(st.x, st.y, st.z) + " not reached from " + rel(cx(), cy(), cz()) + " (" + goToWhy + ")"; }
         }
         return !clearWanted(i);

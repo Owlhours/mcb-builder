@@ -597,11 +597,23 @@ abstract class Supplies extends Scaffolds {
         return quarryDug > d0;
     }
 
+    /** The quarry digs only where a full block lies under the one it takes: over a hollow (the gatherer had
+     *  dug the sand out from under the turf beside the box) the bot fell below the bottom of its map, had no way back, and
+     *  wrote the whole rest off "no way to place" (3153 of 5009 cells). -Dmcb.quarryFloor=off: as before. */
+    static final boolean QUARRY_FLOOR = !"off".equals(System.getProperty("mcb.quarryFloor"));
+    static final boolean QUARRY_WALK = !"off".equals(System.getProperty("mcb.quarryWalk"));
+    /** Is there ground left to stand on once the block at x,y,z is gone? Sand and the like count only on a full block. */
+    static boolean floorUnder(Grid g, int x, int y, int z) {
+        int b = g.get(x, y - 1, z);
+        return StateInfo.fullCube[b] && (!StateInfo.gravity[b] || StateInfo.fullCube[g.get(x, y - 2, z)]);
+    }
+
     void quarry(int qi) {
         int y = g.oy - 1;
         if (!g.in(g.ox, y, g.oz)) return;
         int grass = StateInfo.block[StateInfo.defaultState("grass_block")], dirtB = StateInfo.block[StateInfo.defaultState("dirt")];
         int bx = cx(), bz = cz();
+        long dug0 = quarryDug;
         for (int round = 0; round < QUARRY_N && freeSlots() > 1; round++) {
             // the nearest diggable ground cell
             int best = -1; long bestD = Long.MAX_VALUE;
@@ -612,6 +624,7 @@ abstract class Supplies extends Scaffolds {
                 int w = g.cur[i];
                 if (w == 0 || (StateInfo.block[w] != grass && StateInfo.block[w] != dirtB)) continue;
                 if (g.cur[g.idx(x, y + 1, z)] != 0 || g.cur[g.idx(x, y + 2, z)] != 0) continue;
+                if (QUARRY_FLOOR && !floorUnder(g, x, y, z)) continue;
                 boolean nearChest = false;
                 for (int dz = -2; dz <= 2 && !nearChest; dz++) for (int dx = -2; dx <= 2 && !nearChest; dx++) for (int dy = 0; dy <= 2 && !nearChest; dy++) nearChest = isSupplyChest(x + dx, y + dy, z + dz);
                 if (nearChest) { quarryBad.add(i); continue; }
@@ -624,7 +637,12 @@ abstract class Supplies extends Scaffolds {
             // QUARRYWALK (int2, where falls hurt): route() only plans the way, so the bot walks it (travel) before
             // breaking the cell; before, centre() went straight at the cell from wherever the bot stood and walked
             // off its pillar (a 36-block fall to death, 4517063c client). Depot and capped runs (no fall damage) as before.
-            if (route(x, y + 1, z, 6000) && (!rules.fallDamage || travel())) {
+            // From the second block on it only walks: with temporary blocks allowed it put about as many down on its way as it
+            // took up (seen: 192 dug, 192 pieces of its own way, 52 carried, again and again until the time was up). -Dmcb.quarryWalk=off: as before.
+            boolean nsn = noScaffoldNav, there;
+            if (QUARRY_WALK && quarryDug > dug0) noScaffoldNav = true;
+            try { there = route(x, y + 1, z, 6000) && (!rules.fallDamage || travel()); } finally { noScaffoldNav = nsn; }
+            if (there) {
                 quarryAllow = best;
                 try { ok = breakUnderfoot(x, y + 1, z, x, y, z); } finally { quarryAllow = -1; }
                 if (ok) { for (int t = 0; t < 10; t++) tick(); collectFresh(); }

@@ -728,6 +728,12 @@ abstract class BuildState extends Body {
     /** Counts cells in a row for which places to stand existed but none could be reached: the bot is shut in. */
     int shutIn;
 
+    /** The clearing pass also looks for lower columns under a block it can't reach otherwise, and may stand them where the target
+     *  comes later ({@code -Dmcb.clearLow=off}: as before). */
+    static final boolean CLEAR_LOW = !"off".equals(System.getProperty("mcb.clearLow"));
+    /** Set by {@link Builder#clearCell} while it plans a stance and goes there. */
+    boolean clearingCell;
+
     /** Temporary blocks may go where the target has nothing, or where its turn has not come yet (they are removed before it does). */
     /** (idea-fluids) while set: cells where no temporary block may go (the wet cells of the pour phase) */
     java.util.function.IntPredicate tempBan;
@@ -736,7 +742,9 @@ abstract class BuildState extends Body {
         if (tempBan != null && tempBan.test(g.idx(x, y, z))) return false;
         if (stripClosed(x, z) || pistonFaces(x, y, z)) return false;
         if (g.tgt[g.idx(x, y, z)] == 0 || (brokenOut.contains(g.idx(x, y, z)) && g.cur[g.idx(x, y, z)] == 0)) return true;
-        if (!g.inBox(x, y, z) || colNext == null) return false;
+        if (!g.inBox(x, y, z)) return false;
+        // (no order of work yet: the clear before the build. Nothing of the target is due, so its columns may stand on the floor-to-be)
+        if (colNext == null) return CLEAR_LOW && clearingCell;
         // (relaxNext: also in the column's next cell itself. Only for ways out and for routes that cannot be had
         // otherwise - the way off a spot may be a pillar there (f20cfe46); as a general rule it put loose blocks
         // next to observers and pistons and cost three small redstone builds their pass.)

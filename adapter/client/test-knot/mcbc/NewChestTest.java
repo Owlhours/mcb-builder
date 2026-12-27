@@ -25,7 +25,7 @@ class NewChestTest {
         mcb.build.StateInfo.init();
         char glass = (char) Block.getId(Blocks.GLASS.defaultBlockState());
         return new Job(mc, "t", new Schem(2, 1, 2, new char[] {glass, glass, glass, glass}), BOX.getX(), BOX.getY(), BOX.getZ(), Driver.supplies,
-            unwatched ? new BuildSetup(32, false, false, 1, false, true, true, true, true, false, () -> false, b -> { }) : BuildSetup.PLAYER);
+            unwatched ? new BuildSetup(32, false, false, false, 1, false, true, true, true, true, false, () -> false, b -> { }) : BuildSetup.PLAYER);
     }
 
     @Test

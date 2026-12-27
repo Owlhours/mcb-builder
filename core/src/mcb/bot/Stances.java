@@ -186,9 +186,14 @@ abstract class Stances extends Placing {
         return best;
     }
 
+    /** (Scaffolds.CLEAN_FOOT) No column higher than this is planned. */
+    int columnMax = Integer.MAX_VALUE;
+
     /** planStance step 3: a temporary column near the cell; or null (the spots for step 4 noted in floating). */
     private Stance columnStance(int x, int y, int z, Spec sp, boolean breaking, boolean touchesInteractive) {
-        boolean lowCol = LOW_COL && !breaking && sp != null && sp.table != null;
+        // CLEAR_LOW: a block of a closed ceiling (the top layer of a box dug into a hillside, rock above it) is had only from
+        // a column that ends lower: from top = y - 2 the head would be level with the block, in the rock beside it
+        boolean lowCol = LOW_COL && !breaking && sp != null && sp.table != null || CLEAR_LOW && breaking && clearingCell;
         for (int pass = 0; pass < (lowCol ? 2 : 1); pass++)
         for (int[] o : RING) {
             boolean under = o[0] == 0 && o[1] == 0;
@@ -208,7 +213,7 @@ abstract class Stances extends Placing {
                     // find the base of the column
                     int base = top;
                     while (base >= g.y0 && g.isAir(qx, base, qz) && (tw ? towerOk(qx, base, qz) : scaffoldOk(qx, base, qz))) base--;
-                    if (base == top || base < g.y0) continue;
+                    if (base == top || base < g.y0 || top - base > columnMax) continue;
                     int floor = g.get(qx, base, qz);
                     if (tw) {
                         if (!StateInfo.scaffolding[floor] && (!StateInfo.sturdyTop[floor] || scaffold.contains(g.idx(qx, base, qz)))) continue;

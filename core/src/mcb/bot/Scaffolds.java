@@ -648,6 +648,70 @@ abstract class Scaffolds extends Stances {
         return !scaffold.contains(i);
     }
 
+    /** CLEAN_FOOT: -Dmcb.cleanFoot=off. */
+    static final boolean CLEAN_FOOT = !"off".equals(System.getProperty("mcb.cleanFoot"));
+    static final int CLEAN_FOOT_D = 12, CLEAN_FOOT_MAX = 40;
+    public long footWalks;
+    private boolean footFirst;
+
+    /**
+     * CLEAN_FOOT: the clean-up could not get at piece i and stands far from it: walks to the ground below it, true when there. From the chests of a
+     * wide site the route search spends all its steps on the ground around before it climbs a column of its own at the other end (seen: a
+     * hanging way of 29 pieces, 90 blocks off, 52 places for a column and "no route" to each).
+     */
+    boolean walkToFoot(int i) {
+        if (!CLEAN_FOOT || noScaffoldNav || footWalks >= CLEAN_FOOT_MAX || !scaffold.contains(i) || !c.onGround()) return false;
+        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
+        if (Math.abs(x - cx()) + Math.abs(z - cz()) < CLEAN_FOOT_D) return false;
+        int[] f = footBelow(g, x, y, z);
+        if (f == null) return false;
+        footWalks++;
+        boolean old = noScaffoldNav, there;
+        noScaffoldNav = true;
+        try { there = search(f[0], f[1], f[2], 60000) && travel(); } finally { noScaffoldNav = old; }
+        // (the place by the chests can be a hole of the quarry: no way out of it without a block under the feet)
+        // The bot does not go back for it before its next way (undoRope): that led it 90 blocks back and into the hole again, at every
+        // piece. It stays an ordinary temporary block, for the clean-up when it is there next.
+        if (!there && c.onGround()) {
+            int had = rope.size();
+            there = search(f[0], f[1], f[2], 60000) && travel();
+            if (there) while (rope.size() > had) { rope.remove(rope.size() - 1); ropeOrphaned++; }
+        }
+        if (verbose) log("cleanup: walked to " + rel(f[0], f[1], f[2]) + " below " + rel(x, y, z) + (there ? "" : ": not reached"));
+        return there;
+    }
+
+    /** The highest piece below i, at most 3 blocks beside it, that is not in done; -1: none. */
+    private int lowerPiece(int i, IntOpenHashSet done) {
+        int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i), best = -1;
+        for (int k : scaffold)
+            if (g.yOf(k) < y && Math.abs(g.xOf(k) - x) <= 3 && Math.abs(g.zOf(k) - z) <= 3 && !done.contains(k) && (leaveAlone == null || !leaveAlone.contains(k))
+                && (best < 0 || g.yOf(k) > g.yOf(best))) best = k;
+        return best;
+    }
+
+    /** One piece; from the ground below it (atFoot) no column is planned that takes more blocks than the bot carries. */
+    private boolean removeFrom(int i, boolean atFoot) {
+        columnMax = atFoot ? count(scaffoldItem) - 2 + (haveTower ? count(towerItem) : 0) : Integer.MAX_VALUE;
+        try { return removeScaffold(i); } finally { columnMax = Integer.MAX_VALUE; }
+    }
+
+    /** The nearest cell beside column (x, z) to stand in, on the first thing below height y; null: none within 3 blocks. */
+    static int[] footBelow(Grid g, int x, int y, int z) {
+        int[] best = null;
+        int bestD = Integer.MAX_VALUE;
+        for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+            int d = dx * dx + dz * dz;
+            if (d == 0 || d >= bestD || !g.in(x + dx, y, z + dz)) continue;
+            int yy = y;
+            while (yy > g.y0 && g.stand16(x + dx, yy, z + dz) < 0 && g.passable(x + dx, yy, z + dz)) yy--;
+            if (g.stand16(x + dx, yy, z + dz) < 0) continue;
+            best = new int[] {x + dx, yy, z + dz};
+            bestD = d;
+        }
+        return best;
+    }
+
     int cleanupLogs;
     long lastCleanupRestock = -100000;
 
@@ -666,6 +730,7 @@ abstract class Scaffolds extends Stances {
         boolean progress = false;
         cleaning = true;
         nav.climbH = 0;
+        footFirst = false;
         try {
         while (scaffold.size() > hopeless.size() && guard++ < 100000) {
             // going round in circles (taking one block away at the price of leaving others) is not progress
@@ -750,7 +815,18 @@ abstract class Scaffolds extends Stances {
             long t0 = ticks, pm = nPillarMoves, dm = nDigMoves;
             int logTry = scafLog.size();
             if (wingsHang && StateInfo.scaffolding[g.cur[best]] && Grid.scafDistance(g.cur[best]) != 0) hangTried.add(best | (forceMine ? 1 : 0) << 30);
-            boolean okRemove = removeScaffold(best);
+            // CLEAN_FOOT: from afar first, until that has failed once (each such failure is a search of 20,000 steps for some 50 places)
+            boolean atFoot = footFirst && walkToFoot(best);
+            boolean okRemove = removeFrom(best, atFoot);
+            if (!okRemove && !atFoot && !footFirst && walkToFoot(best)) { footFirst = atFoot = true; okRemove = removeFrom(best, true); }
+            // (the rest of that column from here, highest first: the way back and here again costs more than all of these)
+            while (!okRemove && atFoot) {
+                hopeless.add(best); badStand.clear();
+                int low = lowerPiece(best, hopeless);
+                if (low < 0) break;
+                best = low;
+                okRemove = removeFrom(best, true);
+            }
             if (okRemove) comesBack.addTo(best, 1);
             if (okRemove) sweepScaffold();
             // TOWER_SERVE (revision "hungtower"): a try that put up a column or a long way (6+ pieces): what it reaches goes

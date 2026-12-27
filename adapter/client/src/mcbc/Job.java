@@ -156,6 +156,34 @@ public final class Job {
     /** What whoever started it asks of it. */
     final BuildSetup setup;
 
+    /** The temporary blocks a round of a build left standing: cell to what stands there. */
+    record LeftTemp(String name, int x, int y, int z, Map<Long, Integer> cells) { }
+    private static volatile LeftTemp leftTemp;
+
+    /** How many temporary blocks of its own the last round left standing. */
+    public static int leftStanding() { LeftTemp l = leftTemp; return l == null ? 0 : l.cells.size(); }
+
+    static LeftTemp leave(Builder b, String name, int x, int y, int z) {
+        Map<Long, Integer> cells = new java.util.HashMap<>();
+        for (int i : b.tempCells()) cells.put(BlockPos.asLong(b.g.xOf(i), b.g.yOf(i), b.g.zOf(i)), (int) b.g.cur[i]);
+        return new LeftTemp(name, x, y, z, cells);
+    }
+
+    /** The next round of the same build knows them as its own: to it they were ground in the way, "could not be cleared" from below, and stayed to the
+     *  end with every block of the build in place (seen with wooden towers). */
+    static int takeOver(Builder b, LeftTemp left, String name, int x, int y, int z) {
+        if (left == null || !left.name.equals(name) || left.x != x || left.y != y || left.z != z) return 0;
+        long before = b.adopted;
+        for (var e : left.cells.entrySet()) {
+            int cx = BlockPos.getX(e.getKey()), cy = BlockPos.getY(e.getKey()), cz = BlockPos.getZ(e.getKey());
+            if (b.g.in(cx, cy, cz) && b.g.cur[b.g.idx(cx, cy, cz)] == e.getValue()) b.adoptStray(b.g.idx(cx, cy, cz));
+        }
+        return (int) (b.adopted - before);
+    }
+
+    /** Temporary blocks too few to start with {@code loose} of them. */
+    static int tempShort(int loose, int least, boolean goesOn) { return goesOn ? 0 : Math.max(0, least - loose); }
+
     static final class Container {
         BlockPos pos, other;
         int ax, ay, az;
@@ -279,9 +307,7 @@ public final class Job {
             BlockPos s = b.offset(dx, dy, dz);
             if (s.getX() < gx0 || s.getX() > gx1 || s.getZ() < gz0 || s.getZ() > gz1 || s.getY() < oy - 1) continue;
             if (s.equals(c.pos) || s.equals(c.other) || !standable(level, s)) continue;
-            double ex = s.getX() + 0.5, ey = s.getY() + 1.62, ez = s.getZ() + 0.5;
-            double nx = Math.max(b.getX(), Math.min(b.getX() + 1, ex)), ny = Math.max(b.getY(), Math.min(b.getY() + 1, ey)), nz = Math.max(b.getZ(), Math.min(b.getZ() + 1, ez));
-            double dist = Math.sqrt((ex - nx) * (ex - nx) + (ey - ny) * (ey - ny) + (ez - nz) * (ez - nz));
+            double dist = reach(s, b);
             if (dist > 4.2) continue;
             double score = dist + (Math.abs(dx) + Math.abs(dz) > 1 ? 0.3 : 0) + (s.getY() != oy ? 0.2 : 0);
             if (score < best) {
@@ -290,6 +316,27 @@ public final class Job {
                 c.px = b.getX() + 0.5; c.py = b.getY() + 0.45; c.pz = b.getZ() + 0.5; c.reachable = true;
             }
         }
+    }
+
+    /** Whether a chest put at {@code b} has a cell the builder can use it from ({@link #findAccess}'s search), for a build with its floor at {@code oy}, that
+     *  is still there when the trees round it are cut: leaves and logs do not count as its floor. */
+    public static boolean standBy(ClientLevel level, BlockPos b, int oy) {
+        for (int dy = -3; dy <= 1; dy++) for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) {
+            BlockPos s = b.offset(dx, dy, dz);
+            // (not right over or under it: the chest itself is the floor or the ceiling there)
+            if (dx == 0 && dz == 0 || s.getY() < oy - 1 || !standable(level, s)) continue;
+            BlockState floor = level.getBlockState(s.below());
+            if (floor.getBlock() instanceof net.minecraft.world.level.block.LeavesBlock || floor.is(net.minecraft.tags.BlockTags.LOGS)) continue;
+            if (reach(s, b) <= 4.2) return true;
+        }
+        return false;
+    }
+
+    /** From the eye of who stands at {@code s} to the nearest point of the block {@code b}. */
+    private static double reach(BlockPos s, BlockPos b) {
+        double ex = s.getX() + 0.5, ey = s.getY() + 1.62, ez = s.getZ() + 0.5;
+        double nx = Math.max(b.getX(), Math.min(b.getX() + 1, ex)), ny = Math.max(b.getY(), Math.min(b.getY() + 1, ey)), nz = Math.max(b.getZ(), Math.min(b.getZ() + 1, ez));
+        return Math.sqrt((ex - nx) * (ex - nx) + (ey - ny) * (ey - ny) + (ez - nz) * (ez - nz));
     }
 
     private static boolean standable(ClientLevel level, BlockPos s) {
@@ -870,7 +917,8 @@ public final class Job {
                     shortList.add("1 " + suffix.substring(1) + " (for " + work[kind] + (kind == 4 ? " farmland)" : " dirt path)"));
             }
             int loose = have.getOrDefault(site.scaffoldItem, 0), tower = have.getOrDefault(mcb.build.ItemInfo.SCAFFOLDING, 0);
-            if (loose < setup.tempLeast()) shortList.add((setup.tempLeast() - loose) + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
+            int fewer = tempShort(loose, setup.tempLeast(), setup.goesOn());
+            if (fewer > 0) shortList.add(fewer + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
             if (tower < 16 && setup.scaffolding()) shortList.add((16 - tower) + " scaffolding");
             // short, and some of what was dropped still lies there (up on the build, out of walking reach): climb to it
             if (shortList.isEmpty() || attempt > 0 || reader == null || diedAt == null || !dropped.worthClimbing()) break;
@@ -887,6 +935,8 @@ public final class Job {
             client.clearChanges();
             client.takeLoadedChunks();
         }
+        // (gone on with half-way: what is short, one log lost on the way, it asks for when it comes to it, and the gathering run fetches it)
+        if (setup.goesOn() && !shortList.isEmpty()) { Driver.say("short of " + String.join(", ", shortList) + ": the build goes on and asks for it"); shortList.clear(); }
         if (!shortList.isEmpty()) {
             endText = "not started: short of " + String.join(", ", shortList) + ". Put them in your inventory or a supply container, then /mcbc build again.";
             phase = "short of materials";
@@ -915,6 +965,18 @@ public final class Job {
         builder.grassDirtHere = builder.grassForDirt = setup.grassDirt();
         if (grassCells && grassText != null) Driver.say(grassText);
         setup.builder().accept(builder);
+
+        // (once its own work is through, not before: taken over at the start they cost the temporary blocks the build itself was short of, 78 and 46 cells
+        // missing where 2 and none had been)
+        LeftTemp before = setup.goesOn() ? leftTemp : null;
+        boolean[] asked = {false};
+        if (before != null) builder.helpClean = () -> {
+            if (asked[0]) return false;
+            asked[0] = true;
+            int n = takeOver(builder, before, name, ox, oy, oz);
+            if (n > 0) McbcMod.event(n + " temporary blocks of the round before are taken over");
+            return n > 0;
+        };
 
         // what is in the box and not wanted there: out first
         phase = "clearing the box";
@@ -947,6 +1009,8 @@ public final class Job {
         builder.run();
         String contents = fill == null ? "" : fillUp(level);
         phase = "finished: " + builder.status;
+        if (!asked[0]) takeOver(builder, before, name, ox, oy, oz);   // (the round ended early: they are still there for the next one)
+        leftTemp = leave(builder, name, ox, oy, oz);
         result = judge(level);
         // (BuildSetup.strict) every cell right, not 3 % per section; the section count stays the judge's, for reference
         if (setup.strict()) result.pass = result.passStrict;
@@ -1047,7 +1111,11 @@ public final class Job {
     }
 
     /** Bot thread: out of an item. Pause and ask; true when the owner resumed (there may be more now). */
-    private boolean askFor(int item) {
+    boolean askFor(int item) {
+        boolean loose = item == mcb.bot.ModView.looseItem(builder);   // (before the walk to them: on it the bot may change to another kind)
+        // nothing to wait for, and in a gathered build nobody to end it: "out of Cobblestone: 0 more needed" stood for ever. Before the
+        // containers are read, or each cell that asks sends the bot there
+        if (!loose && stillShort(item) == 0) { McbcMod.event("out of " + itemName(item) + ", which no cell needs any more: it goes on"); return false; }
         // first look again: the bot's picture of the containers comes from reading them and from what it took since,
         // and a container read wrong once (a slot looked empty) must not stop the build. The planner reads them again
         // itself after a true answer.
@@ -1057,9 +1125,13 @@ public final class Job {
             phase = "building";
             for (Site.Stock s : site.stock) if (s.item == item && s.count > 0) { McbcMod.event("the containers had more " + itemName(item) + " than the bot knew of"); return true; }
         }
+        if (loose && item != mcb.bot.ModView.looseItem(builder)) {
+            item = mcb.bot.ModView.looseItem(builder);
+            if (builder.count(item) > 0) return true;
+        }
         if (doWithout.contains(item)) return false;
         String msg;
-        if (item == mcb.bot.ModView.looseItem(builder)) {
+        if (loose) {
             // no pause: nobody may be there to answer, and the build can go on without them (what can only be reached
             // with temporary blocks is skipped and listed at the end); blocks put in a container later are taken at the
             // next visit
@@ -1086,10 +1158,10 @@ public final class Job {
             return false;
         } else {
             Map<Integer, Integer> need = site.stillNeeded(mcb.mc.Convert.view(mc.level));
-            int still = need.getOrDefault(item, 0);
-            if (still == 0 && toolFor(item) != 0 && site.toolCells(mcb.mc.Convert.view(mc.level))[toolFor(item)] > 0) still = 1;   // (a hoe or shovel worn out: no cell asks for it by itself)
+            int still = stillShort(item);
+            if (still == 0) return false;   // (its last cell was filled meanwhile)
             msg = "out of " + itemName(item) + ": " + still + " more needed. Put them in a supply container (or your inventory), then /mcbc resume.";
-            if (setup.unwatched() && still > 0) { restockNeed = need; restockCount = still; restockItem = item; }
+            if (setup.unwatched()) { restockNeed = need; restockCount = still; restockItem = item; }
         }
         mc.execute(() -> pause(msg));
         // the pause takes effect at the next tick: tick until the owner resumes (the bot does nothing meanwhile)
@@ -1097,6 +1169,13 @@ public final class Job {
         client.holdAttack(false);
         waitResumed();
         return !doWithout.contains(item);
+    }
+
+    /** How many of the item the cells left still take. */
+    private int stillShort(int item) {
+        int still = site.stillNeeded(mcb.mc.Convert.view(mc.level)).getOrDefault(item, 0);
+        if (still == 0 && toolFor(item) != 0 && site.toolCells(mcb.mc.Convert.view(mc.level))[toolFor(item)] > 0) still = 1;   // (a hoe or shovel worn out: no cell asks for it by itself)
+        return still;
     }
 
     /** Bot thread, after {@link #pause} was asked for: ticks until the build runs again. */

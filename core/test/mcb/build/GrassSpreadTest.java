@@ -167,6 +167,16 @@ class GrassSpreadTest {
         assertEquals(2, s.stillNeeded(lawn).values().stream().mapToInt(Integer::intValue).sum());
     }
 
+    /** Dirt wanted, natural grass there and a block on top: the game turns it into dirt, so it counts right. */
+    @Test void buriedGrassWhereDirtIsWantedIsRight() {
+        Target t = new Target(new Schem(1, 2, 1, new char[] {DIRT, PLANKS}));
+        assertTrue(Judge.judge(t, new char[] {GRASS, PLANKS}, null, null).passStrict);
+        Judge.Result other = Judge.judge(t, new char[] {PLANKS, PLANKS}, null, null);
+        assertFalse(other.passStrict);
+        assertEquals(1, other.wrong);
+        assertFalse(Judge.judge(t, new char[] {0, PLANKS}, null, null).passStrict, "a hole is a hole");
+    }
+
     @Test void aSlabRoofKeepsTheSkyOffAsAFullBlockDoes() {
         // the same row as under planks, the roof now a block with a body that is no full cube
         boolean was = StateInfo.fullCube[PLANKS];

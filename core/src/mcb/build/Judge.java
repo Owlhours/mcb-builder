@@ -111,10 +111,9 @@ public final class Judge {
         }
         return StateInfo.killsGrass[t.ids[i + t.sx * t.sz]];
     }
-    /** Target cell i (layer y) is dirt and the world has a grass block
-     *  there that lives: air above it, or anything that does not kill grass - a sapling, a torch - and no fluid (until
-     *  then air only): counted right. Above = the world cell one up
-     *  in the box, or on the top layer the layer above the box when the caller gave it (else no). */
+    /** Target cell i (layer y) is dirt and the world has a grass block there: counted right, whether that grass lives (air
+     *  above it, a sapling, a torch) or a block stands on it that kills it (it turns to dirt by itself). Not under a fluid.
+     *  Above = the world cell one up in the box, or on the top layer the layer above the box when the caller gave it (else no). */
     public static boolean dirtAsGrass(Target t, char[] world, int i, int y, int a, int w) {
         if (GRASS < 0) { GRASS = StateInfo.block[StateInfo.defaultState("grass_block")]; DIRT = StateInfo.block[StateInfo.defaultState("dirt")]; }
         if (StateInfo.block[a] != DIRT || StateInfo.block[w] != GRASS) return false;
@@ -122,7 +121,7 @@ public final class Judge {
         if (y + 1 < t.sy) c = world[i + t.sx * t.sz];
         else { char[] above = ABOVE.get(); if (above == null) return false; c = above[i % (t.sx * t.sz)]; }
         return c == 0 || StateInfo.air[c]
-            || StateInfo.killsGrass != null && !(StateInfo.water[c] || StateInfo.lava[c] || StateInfo.killsGrass[c]);
+            || StateInfo.killsGrass != null && !(StateInfo.water[c] || StateInfo.lava[c]);
     }
 
     /** As {@link #judge(Target, char[], Survival, char[])}; an open grass cell holding dirt is right too when it is in

@@ -94,8 +94,8 @@ class JudgeTest {
     }
 
     /** (owner 2026-12-11 Q9) the reverse: a dirt target holding grass counts right with AIR directly above in the world
-     *  (inside the box: the world cell one up; on the top layer: the given layer above); with a solid block above it stays
-     *  wrong; on the top layer with no layer given, as before. */
+     *  (inside the box: the world cell one up; on the top layer: the given layer above); with a block above that kills grass
+     *  it is right too (it turns to dirt by itself); on the top layer with no layer given, as before. */
     @Test void dirtTargetHoldingGrassUnderAirIsRight() {
         boolean[] kg = StateInfo.killsGrass;
         StateInfo.killsGrass = new boolean[StateInfo.air.length];
@@ -105,20 +105,20 @@ class JudgeTest {
             Target t = new Target(new Schem(2, 2, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT, 0, 0}));
             char[] w = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS, 0, (char) SimplePalette.STONE};
             Judge.Result r = Judge.judge(t, w);
-            assertEquals(1, r.dirtGrass);        // cell 0: air above -> right
-            assertEquals(1, r.wrong);            // cell 1: stone above -> wrong as before
+            assertEquals(2, r.dirtGrass);        // cell 0: air above; cell 1: stone above, it will be dirt
+            assertEquals(0, r.wrong);
             // top layer: the layer above the box decides
             Target t1 = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT}));
             char[] w1 = {(char) SimplePalette.GRASS, (char) SimplePalette.GRASS};
             r = Judge.judge(t1, w1, null, new char[] {0, (char) SimplePalette.STONE});
-            assertEquals(1, r.dirtGrass);
-            assertEquals(1, r.wrong);
+            assertEquals(2, r.dirtGrass);
+            assertEquals(0, r.wrong);
             assertEquals(2, Judge.judge(t1, w1).wrong);   // no layer given: as before
         } finally { StateInfo.killsGrass = kg; }
     }
 
-    /** grass stays under anything that does not kill it - a sapling - so a dirt cell holding
-     *  it there counts right; under stone or water it does not. The made-up torch stands in for the sapling. */
+    /** grass stays under anything that does not kill it - a sapling - so a dirt cell holding it there counts right; under
+     *  stone too (it turns to dirt), under water it does not. The made-up torch stands in for the sapling. */
     @Test void dirtTargetHoldingGrassUnderASaplingIsRight() {
         StateInfo.water[SimplePalette.WATER] = true;   // (the palette marks it a fluid only)
         boolean[] kg = StateInfo.killsGrass;
@@ -129,10 +129,11 @@ class JudgeTest {
             char stone = (char) SimplePalette.STONE, water = (char) SimplePalette.WATER;
             Target t = new Target(new Schem(3, 2, 1, new char[] {d, d, d, torch, stone, water}));
             Judge.Result r = Judge.judge(t, new char[] {g, g, g, torch, stone, water});
-            assertEquals(1, r.dirtGrass);
-            assertEquals(2, r.wrong);
+            assertEquals(2, r.dirtGrass);
+            assertEquals(1, r.wrong);
             assertTrue(r.grassOk.get(0));
-            assertFalse(r.grassOk.get(1));
+            assertTrue(r.grassOk.get(1));
+            assertFalse(r.grassOk.get(2));
         } finally { StateInfo.killsGrass = kg; }
     }
 
@@ -144,7 +145,7 @@ class JudgeTest {
         StateInfo.killsGrass[SimplePalette.STONE] = true;
         try {
             int G = SimplePalette.GRASS, D = SimplePalette.DIRT, S = SimplePalette.STONE, A = SimplePalette.AIR;
-            int[][] cases = { {G, D, S, 1, 0}, {G, D, A, 0, 0}, {D, G, A, 1, 0}, {D, G, S, 0, 0}, {D, D, A, 1, 1} };   // target, world, above, pass with, pass without
+            int[][] cases = { {G, D, S, 1, 0}, {G, D, A, 0, 0}, {D, G, A, 1, 0}, {D, G, S, 1, 0}, {D, D, A, 1, 1} };   // target, world, above, pass with, pass without
             for (int[] k : cases) {
                 Target t = new Target(new Schem(1, 1, 1, new char[] {(char) k[0]}));
                 char[] w = {(char) k[1]};
