@@ -151,7 +151,10 @@ public final class Sw {
         "MCB_TOOLWORK", "1", "MCB_GRASSDIRT", "1",
         // the client mod pauses a build that hurts the player: magma is gone round where it can be (the walk sneaks over it), and it
         // stands for its work neither on magma nor on leaves that are about to decay
-        "MCB_HOTFLOOR", "1", "MCB_DECAYSTAND", "1");
+        "MCB_HOTFLOOR", "1", "MCB_DECAYSTAND", "1",
+        // a cell a tree's leaves or log still stand in (the clearing before the build could not get at it) is cleared once it is in reach, not
+        // skipped as occupied for good (seen: up to 21 wrong cells in a corner over lower ground)
+        "MCB_CELLCLEAR", "1");
     private static volatile boolean client;
     /** This process runs a client world (ClientRun, the client mod): the CLIENT_TOO and CLIENT_DEFAULTS
      *  switches take their defaults from here on. Fails if one of them was already read (its reader would keep the off value). */

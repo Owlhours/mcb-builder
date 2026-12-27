@@ -1138,6 +1138,8 @@ public final class Builder extends Supplies {
             noScaffoldNav = true;
             try {
                 if (!route(sx, sy, sz, 4000)) continue;
+                // (nothing may be put up here, so a drop past running water can be the only way: the tour can do without that spot)
+                if (nav.goalCost >= Nav.C_STREAM) continue;
                 coverMoves++;
                 Stance st = new Stance();
                 st.x = sx; st.y = sy; st.z = sz; st.lean = -1; st.cost = nav.goalCost;
@@ -3464,8 +3466,9 @@ public final class Builder extends Supplies {
      *  stance and then placed, instead of being skipped as "occupied by another block". */
     static final boolean CELL_CLEAR = Sw.env("MCB_CELLCLEAR") != null;
     public long cellCleared;
-    boolean cellClearable(int w) {
+    boolean cellClearable(int i, int w) {
         if (StateInfo.fluid[w] || StateInfo.technical[w] || StateInfo.secondary[w]) return false;
+        if (clearAllowed != null && !clearAllowed.test(i)) return false;   // (what the clear before the build spares stays: the player's supply chests, what the preview says it leaves)
         float h = StateInfo.destroyTime[w];
         return h >= 0 && h <= 3.0f;
     }
@@ -3528,10 +3531,10 @@ public final class Builder extends Supplies {
                 // (survival3) MCB_TILL: farmland that dried back to dirt (or grass in a farmland cell): the hoe on its top
                 if (till(x, y, z) && matches(g.get(x, y, z), t)) return PLACED;
                 if (StateInfo.block[g.get(x, y, z)] == StateInfo.block[t]) return PLACED;   // (moisture differs only)
-                if (CELL_CLEAR && cellClearable(w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }
+                if (CELL_CLEAR && cellClearable(i, w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }
                 else { skip(i, "could not till"); return SKIP; }
             }
-            else if (CELL_CLEAR && cellClearable(w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }   // (cleared: placed below)
+            else if (CELL_CLEAR && cellClearable(i, w) && clearCell(i) && g.cur[i] == 0) { cellCleared++; }   // (cleared: placed below)
             else { skip(i, "occupied by another block"); return SKIP; }
         }
         int looseNow = looseCarried();

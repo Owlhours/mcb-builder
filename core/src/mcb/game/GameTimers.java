@@ -5,23 +5,41 @@ package mcb.game;
 public final class GameTimers {
     private GameTimers() { }
 
-    /** What a player dropped at its death: items vanish after 6000 ticks (5 minutes of game time). */
+    /** What a player dropped at its death: items vanish after 6000 ticks (5 minutes of game time). They grow older only
+     *  while the world moves on around them: the time nobody is near ({@link #away}) does not count. */
     public static final class Drops {
         static final long WALK_MS = 280_000, CLIMB_MS = 270_000;
         private final GameClock clock;
         private final long died;
+        /** Until when the time is accounted for, and how much of it did not count. */
+        private long seen, stood;
+        private boolean away;
 
         /** Dropped now. */
-        public Drops(GameClock clock) { this.clock = clock; died = clock.ms(); }
+        public Drops(GameClock clock) { this.clock = clock; died = seen = clock.ms(); }
+
+        /** Every tick, by who knows it: whether the place is too far off for anything there to move. */
+        public void away(boolean now) {
+            lain();
+            away = now;
+        }
+
+        /** How long they have grown older. */
+        private long lain() {
+            long now = clock.ms();
+            if (away) stood += now - seen;
+            seen = now;
+            return now - died - stood;
+        }
 
         /** Time to walk there and pick them up. */
-        public boolean worthWalking() { return clock.ms() - died < WALK_MS; }
+        public boolean worthWalking() { return lain() < WALK_MS; }
 
         /** Time to climb to what lies out of walking reach. */
-        public boolean worthClimbing() { return clock.ms() - died < CLIMB_MS; }
+        public boolean worthClimbing() { return lain() < CLIMB_MS; }
 
         /** The ticks to spend picking up. */
-        public long ticksLeft() { return Math.max(200, (WALK_MS - (clock.ms() - died)) / 50); }
+        public long ticksLeft() { return Math.max(200, (WALK_MS - lain()) / 50); }
     }
 
     /** When the server set the player back, over the last minute (Safety pauses the build after more than 5). */

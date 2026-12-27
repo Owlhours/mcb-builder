@@ -65,6 +65,7 @@ abstract class BuildState extends Body {
         this.scaffoldState = site.scaffoldState;
         this.looseStates = site.looseStates;
         this.nav = new Nav(g, scaffold);
+        this.nav.streamCost = Nav.C_STREAM;
         this.nav.maxFall16 = rules.maxFall16;
         // GAP: no gap jumps in the clean-up
         this.nav.gapGate = () -> !cleaning;

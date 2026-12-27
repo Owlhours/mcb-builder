@@ -21,8 +21,9 @@ public final class SimplePalette {
     public static final int AIR = 0, STONE = 1, DIRT = 2, GRASS = 3, BEDROCK = 4, PLANKS = 5, GLASS = 6,
         SLAB_BOTTOM = 7, SLAB_TOP = 8, SLAB_DOUBLE = 9, LADDER_NORTH = 10, LADDER_SOUTH = 11, SCAFFOLDING = 12,
         TORCH = 13, WATER = 14, LANTERN = 15, MOSS = 16, CHEST = 17,
-        DOOR_SHUT = 18, DOOR_OPEN = 19, IRON_DOOR_SHUT = 20, GATE_SHUT = 21, GATE_OPEN = 22, HATCH_SHUT = 23, HATCH_OPEN = 24;
-    private static final int N = 25;
+        DOOR_SHUT = 18, DOOR_OPEN = 19, IRON_DOOR_SHUT = 20, GATE_SHUT = 21, GATE_OPEN = 22, HATCH_SHUT = 23, HATCH_OPEN = 24,
+        WATER_FLOW = 25;
+    private static final int N = 26;
     // items
     public static final int I_AIR = 0, I_STONE = 1, I_DIRT = 2, I_GRASS = 3, I_PLANKS = 4, I_GLASS = 5, I_SLAB = 6,
         I_LADDER = 7, I_SCAFFOLDING = 8, I_TORCH = 9, I_LANTERN = 10, I_MOSS = 11, I_CHEST = 12;
@@ -76,6 +77,9 @@ public final class SimplePalette {
         state(WATER, "water[level=0]", "water", I_AIR, 0, 0);
         StateInfo.fluid[WATER] = true; StateInfo.noCollision[WATER] = true; StateInfo.walkThrough[WATER] = true; StateInfo.replaceable[WATER] = true;
         StateInfo.outline[WATER] = new float[0];
+        state(WATER_FLOW, "water[level=3]", "water", I_AIR, 0, 0);
+        StateInfo.fluid[WATER_FLOW] = true; StateInfo.noCollision[WATER_FLOW] = true; StateInfo.walkThrough[WATER_FLOW] = true; StateInfo.replaceable[WATER_FLOW] = true;
+        StateInfo.outline[WATER_FLOW] = new float[0]; StateInfo.water[WATER_FLOW] = true; StateInfo.water[WATER] = true;
         // a single chest
         state(CHEST, "chest[type=single]", "chest", I_CHEST, 14, 0);
         StateInfo.chest[CHEST] = true; StateInfo.chestSingle[CHEST] = (char) CHEST; StateInfo.interactive[CHEST] = true;

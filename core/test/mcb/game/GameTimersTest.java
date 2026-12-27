@@ -32,6 +32,25 @@ class GameTimersTest {
     }
 
     @ParameterizedTest @ValueSource(floats = {20, 100})
+    void dropsDoNotAgeWhileNobodyIsNear(float rate) {
+        Sim s = Sim.at(rate);
+        var drops = new GameTimers.Drops(s.clock);
+        s.run(10_000);
+        drops.away(true);
+        s.run(480_000);   // a night shut in, 400 blocks off
+        assertTrue(drops.worthWalking());
+        assertEquals(5_400, drops.ticksLeft());
+        drops.away(true);
+        s.run(60_000);
+        drops.away(false);   // back near them: from here they grow older again
+        assertEquals(5_400, drops.ticksLeft());
+        s.run(269_000);
+        assertTrue(drops.worthWalking());
+        s.run(2_000);
+        assertFalse(drops.worthWalking());
+    }
+
+    @ParameterizedTest @ValueSource(floats = {20, 100})
     void setbacksCountOverAMinuteOfTheGame(float rate) {
         Sim s = Sim.at(rate);
         var setbacks = new GameTimers.Setbacks(s.clock);

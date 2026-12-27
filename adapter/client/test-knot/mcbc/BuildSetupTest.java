@@ -51,7 +51,7 @@ class BuildSetupTest {
         return new Schem(n, n, n, ids);
     }
 
-    private static BuildSetup asks(int temp, boolean scaffolding, int passes, boolean strict, Consumer<Builder> b) { return new BuildSetup(temp, scaffolding, false, passes, strict, false, false, false, false, b); }
+    private static BuildSetup asks(int temp, boolean scaffolding, int passes, boolean strict, Consumer<Builder> b) { return new BuildSetup(temp, scaffolding, false, passes, strict, false, false, false, false, false, () -> false, b); }
 
     private Job job(Schem s, BuildSetup setup) {
         Job j = new Job(mc, "t", s, BOX.getX(), BOX.getY(), BOX.getZ(), List.of(), setup);
@@ -140,7 +140,7 @@ class BuildSetupTest {
         assertEquals(0, j.client.attacks);
     }
 
-    private static BuildSetup soil(boolean tools, boolean dirt, Consumer<Builder> b) { return new BuildSetup(0, false, false, 1, false, tools, dirt, false, false, b); }
+    private static BuildSetup soil(boolean tools, boolean dirt, Consumer<Builder> b) { return new BuildSetup(0, false, false, 1, false, tools, dirt, false, false, false, () -> false, b); }
 
     /** Whether a dirt path is made with a shovel now. */
     private static boolean worked() { return mcb.build.StateInfo.workTool[Block.getId(Blocks.DIRT_PATH.defaultBlockState())] != 0; }

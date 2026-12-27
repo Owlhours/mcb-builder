@@ -50,6 +50,26 @@ public final class Nav {
         }
         return wadeDeep[s];
     }
+    /** Running water (it pushes; a still source does not). */
+    private static boolean[] running;
+    private static boolean running(int s) {
+        if (running == null) {
+            boolean[] d = new boolean[StateInfo.N];
+            for (int k = 0; k < StateInfo.N; k++) {
+                if (!StateInfo.water[k]) continue;
+                String n = StateInfo.name(k);
+                d[k] = n.contains("level=") && !n.contains("level=0");
+            }
+            running = d;
+        }
+        return running[s];
+    }
+    /** Does a body going down the column (x,z) from feet y to feet ty pass running water in a cell beside it. */
+    private boolean pastStream(int x, int y, int ty, int z) {
+        for (int yy = ty; yy <= y + 1; yy++)
+            if (running(g.get(x + 1, yy, z)) || running(g.get(x - 1, yy, z)) || running(g.get(x, yy, z + 1)) || running(g.get(x, yy, z - 1))) return true;
+        return false;
+    }
     public static final int C_SWIM = 14;
     static final boolean SWIM_UP = Sw.env("MCB_SWIMUP") != null;
     /** Out of the water onto a bank one block up (the water jump), per search: as MCB_SWIMUP. */
@@ -154,6 +174,11 @@ public final class Nav {
     /** Extra cost of walking or jumping off scaffolding that is then left standing (it has to be come back for). */
     public static final int C_ABANDON = 45;
     public static final int C_PIT = 150;
+    /** A step into running water, or a drop past it: the last way there is, for the builder ({@link #streamCost}): the water pushes
+     *  the body and it cannot jump out. (150 was too little: in the clean-up one bridge block costs 192.) */
+    public static final int C_STREAM = 3000;
+    /** What that costs in this planner's searches: C_STREAM for the builder, 0 (as any other floor) for the own walker. */
+    public int streamCost = 0;
 
     public interface CellRule { boolean ok(int x, int y, int z); }
 
@@ -355,6 +380,7 @@ public final class Nav {
     private void relaxAt(int from, int i, int x, int y, int z, int c, byte h) {
         if (DRY && dryRec) { if (dryProbe) { dryProbeTarget(i, h); return; } dryTried(i, h); }
         if (cellCost != null && cellCost[i] != 0) { c += cellCost[i]; cellCostMet = true; }
+        if (streamCost != 0 && running(gAt(true, i, x, y, z, 0))) c += streamCost;
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;
         if (extra != null && mine != null && !extra.allows(this, from, i, x, y, z, h)) return;
@@ -412,8 +438,22 @@ public final class Nav {
      * by a scaffolding move.
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
-        if (NavDiag.ON) return searchDiag(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
-        return searchQ(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+        boolean r = NavDiag.ON ? searchDiag(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk) : searchQ(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+        if (r || !streamCutOff() || kept != null) return r;
+        // (looking for a dry way first used up the budget: once more with running water as any other floor)
+        int was = streamCost;
+        streamCost = 0;
+        try {
+            r = NavDiag.ON ? searchDiag(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk) : searchQ(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
+        } finally { streamCost = was; }
+        if (r) goalCost += was;
+        return r;
+    }
+    /** After a search that found nothing: it ran out of budget, and the grid holds running water, whose price may be why. */
+    boolean streamCutOff() {
+        if (streamCost == 0 || exhausted) return false;
+        for (char t : g.cur) if (t != 0 && running(t)) return true;
+        return false;
     }
     private boolean searchDiag(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         long t0 = System.nanoTime();
@@ -783,7 +823,7 @@ public final class Nav {
     private static final class Replay {
         boolean live; long used;
         // the question
-        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, towerPenalty, perchPenalty;
+        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, streamCost, towerPenalty, perchPenalty;
         boolean hangFloor, gapOn, towersOn, freeStilts, scafRule, towerRuleSet, gapNow, wingOn, stiltOn;
         long[] blocked;
         // what it read
@@ -799,7 +839,7 @@ public final class Nav {
     private boolean rplSame(Replay r, int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         return r.sx == sx && r.sy == sy && r.sz == sz && r.gx == gx && r.gy == gy && r.gz == gz && r.maxExpand == maxExpand && r.effort == effort
             && r.extraEffort == extraEffort && r.onceAfter == onceAfter && r.startH == startH && r.maxFall16 == maxFall16 && r.climbH == climbH
-            && r.scaffoldPenalty == scaffoldPenalty && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.hangFloor == g.hangFloor
+            && r.scaffoldPenalty == scaffoldPenalty && r.streamCost == streamCost && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.hangFloor == g.hangFloor
             && r.gapOn == gapOn && r.towersOn == towersOn && r.freeStilts == freeStilts && r.scafRule == (scaffoldOk != null) && r.towerRuleSet == (towerRule != null);
     }
 
@@ -905,7 +945,7 @@ public final class Nav {
         if (!RPL && !exhausted) return res;   // (MCBX_PFQ2MEMO: dry answers only - never an out-of-budget or cut search)
         Replay r = new Replay();
         r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.onceAfter = onceAfter;
-        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty;
+        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.streamCost = streamCost; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty;
         r.hangFloor = g.hangFloor; r.gapOn = gapOn; r.towersOn = towersOn; r.freeStilts = freeStilts; r.scafRule = scaffoldOk != null; r.towerRuleSet = towerRule != null;
         r.gapNow = gapNow; r.wingOn = rplWing; r.stiltOn = rplStilt;
         r.blocked = blocked;
@@ -1766,8 +1806,9 @@ public final class Nav {
             int hd = s16(nx, ty, nz);
             int fall = (y - ty) * 16 + h - hd;
             if (fall <= maxFall16) {
-                // going down onto a slab-like floor can be a one-way trip (no pillaring up from it)
-                relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0)), fall <= 9 ? WALK : DROP);
+                // going down onto a slab-like floor can be a one-way trip (no pillaring up from it); past a stream the body slides
+                // into it, or stands under its gates with no way up (iron farm: paused "in water", 2 of 6)
+                relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0) + (streamCost != 0 && !running(g.get(nx, ty, nz)) && pastStream(nx, y, ty, nz) ? streamCost : 0)), fall <= 9 ? WALK : DROP);
                 stepDown = fall <= 10;
             }
         } else if ((land & 3) == L_HANG) {

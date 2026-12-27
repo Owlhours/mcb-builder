@@ -1,5 +1,6 @@
 package mcbc;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import mcb.bot.Builder;
 
@@ -19,8 +20,12 @@ import mcb.bot.Builder;
  * @param unwatched   whether it goes on by itself with nobody watching: whoever started it fetches what the build runs out of
  *                    ({@link McbcPort#restockKey}), and the prick of a berry bush does not pause it
  * @param ringPlants  whether grass and ferns just round the box may be broken where one is in the way of a cell
+ * @param clearOres   whether ores are dug out of the box before building, though by hand they take longer than
+ *                    {@link Config#maxClearTicks} (-Dmcbc.clearOres=off: never)
+ * @param fetchesTemp whether somebody is there just now to fetch more temporary blocks: a big build that runs out of them
+ *                    then pauses for them (-Dmcbc.moreTemp=off: never)
  * @param builder     sets the planner's own switches, before anything is broken or placed (bot thread)
  */
-public record BuildSetup(int tempLeast, boolean scaffolding, boolean autoFill, int clearPasses, boolean strict, boolean toolWork, boolean grassDirt, boolean unwatched, boolean ringPlants, Consumer<Builder> builder) {
-    public static final BuildSetup PLAYER = new BuildSetup(32, true, true, 1, false, false, false, false, false, b -> { });
+public record BuildSetup(int tempLeast, boolean scaffolding, boolean autoFill, int clearPasses, boolean strict, boolean toolWork, boolean grassDirt, boolean unwatched, boolean ringPlants, boolean clearOres, BooleanSupplier fetchesTemp, Consumer<Builder> builder) {
+    public static final BuildSetup PLAYER = new BuildSetup(32, true, true, 1, false, false, false, false, false, false, () -> false, b -> { });
 }

@@ -1295,6 +1295,14 @@ public class Body {
     /** (survival3, MCB_HARVEST) when set (>= 0), breaking holds this item instead of the fitting tool (dirt from grass
      *  wants no silk touch: the sword). */
     protected int forceTool = -1;
+    /** (the client's gathered builds) A block whose own tool is not carried is not broken with another tool in hand: gravel and dirt wore out the
+     *  pickaxes made for the stone in the build's box (seen: 600 gravel beside 1,700 stones). */
+    public boolean spareTools;
+    /** Something in hand that does not wear: the first hotbar slot without a tool. */
+    private void bareHand(int state) {
+        if (mcb.build.StateInfo.destroyTime[state] <= 0 || !c.ownTool(c.selectedSlot())) return;   // (what breaks at once wears nothing)
+        for (int s = 0; s < 9; s++) if (!c.ownTool(s)) { c.selectSlot(s); hotbarStamp[s] = ++hotbarUse; tickSelect(); return; }
+    }
     void holdTool(int state) {
         if (forceTool >= 0) { if (heldItem() != forceTool && count(forceTool) > 0) hold(forceTool, !c.sneaking() && c.onGround()); return; }
         int k = mcb.build.StateInfo.tool[state];
@@ -1304,9 +1312,15 @@ public class Body {
         // tool of its own (glass, glowstone, sea lanterns ...) is broken with the pickaxe (the kit's tools all carry silk
         // touch), not by hand
         if (k == 0 && mcb.build.StateInfo.silk[state]) k = 1;
-        if (k <= 0 || k > tools.length) return;
+        if (k <= 0 || k > tools.length) { if (spareTools && !mcb.build.StateInfo.cobweb[state]) bareHand(state); return; }   // (a web is cut with the sword)
         if (TOOLSCAN) { holdScanned(k, mcb.build.StateInfo.silk[state]); return; }
         int item = tools[k - 1];
+        if (spareTools && heldItem() != item && count(item) == 0) {
+            // (the kit names one item a class: when that one is worn out, another of the class takes its place, the stone ones after an iron one)
+            KitPicker.Slot next = KitPicker.best(KitPicker.scan(c), k, false);
+            if (next == null) { bareHand(state); return; }
+            item = tools[k - 1] = next.item();
+        }
         if (heldItem() == item || count(item) == 0) return;
         if (hold(item, !c.sneaking() && c.onGround())) toolSwaps++;
     }

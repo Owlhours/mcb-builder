@@ -228,6 +228,9 @@ public final class McbcMod implements ClientModInitializer {
             event(job.layoutProblem);
             return fail(c, job.layoutProblem);
         }
+        // (a build site under water fails at the placement, the preview too)
+        String wet = WetSite.problem(mc, schem, origin);
+        if (wet != null) { Blocked.hide(); event(wet); return fail(c, wet); }
         Blocked.hide();
         Preview.Plan plan = job.plan();
         String key = name + "@" + origin.toShortString() + "#" + Driver.supplies;

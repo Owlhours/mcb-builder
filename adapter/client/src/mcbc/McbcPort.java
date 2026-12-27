@@ -57,6 +57,9 @@ public final class McbcPort {
         return out;
     }
 
+    /** Whether the paused build waits only for more temporary blocks: it can go on without them. */
+    public static boolean restockTemp() { Job j = Driver.job; return j != null && j.restockTemp && restockKey() != null; }
+
     /** The temporary blocks the build wants at least. */
     public static int tempLeast() { Job j = Driver.job; return j == null ? 0 : j.setup.tempLeast(); }
 

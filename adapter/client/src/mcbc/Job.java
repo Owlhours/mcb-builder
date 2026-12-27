@@ -130,6 +130,8 @@ public final class Job {
     volatile int restockItem = -1, restockCount;
     /** What the build still needed (item to count) when it paused for {@link #restockItem}; null: never paused for one. */
     volatile Map<Integer, Integer> restockNeed;
+    /** {@link #restockItem} is wanted as temporary blocks only. */
+    volatile boolean restockTemp;
     volatile boolean finished;
     boolean late;
     long lateTicks;
@@ -378,7 +380,7 @@ public final class Job {
             if (isContainerBlock(q)) { p.containersInBox++; continue; }
             if (t != 0 && StateInfo.workBase(w, StateInfo.workTool[t])) continue;   // (the tool is used on what is there)
             int bt = breakTicks(w);
-            if (bt < 0 || bt > Config.maxClearTicks) p.tooHard.add(q.immutable());
+            if (bt < 0 || bt > maxClear()) p.tooHard.add(q.immutable());
             else p.toBreak.add(q.immutable());
         }
         // what the build still needs, against what the player carries (the containers are read at the start)
@@ -425,6 +427,15 @@ public final class Job {
         for (int[] c : notCleared) m.merge(mcb.build.StateInfo.name(c[3]).replaceAll("\\[.*", "").replace("minecraft:", ""), 1, Integer::sum);
         return m.isEmpty() ? "" : " (" + m.toString().replaceAll("[{}]", "").replace("=", " x") + ")";
     }
+
+    /** -Dmcbc.clearOres=off: a build that asks for ores to be cleared ({@link BuildSetup#clearOres}) leaves them in its box, as Config.maxClearTicks has it for any build. */
+    private static final boolean CLEAR_ORES = !"off".equals(System.getProperty("mcbc.clearOres"));
+
+    /**
+     * The longest a block of the box may take by hand and still be cleared. A build that asks for it ({@link BuildSetup#clearOres}) takes ores
+     * too (316 ticks, in deepslate 473): it has to come out exactly, and ores were left standing in a finished house without a word. Obsidian stays.
+     */
+    private int maxClear() { return setup.clearOres() && CLEAR_ORES ? Math.max(Config.maxClearTicks, 500) : Config.maxClearTicks; }
 
     static int breakTicks(int state) {
         float h = mcb.mc.BlockFacts.state(state).getBlock().defaultDestroyTime();
@@ -502,7 +513,7 @@ public final class Job {
         installInput();
         fresh = newChests();
         state = State.RUNNING;
-        restockItem = -1; restockCount = 0;
+        restockItem = -1; restockCount = 0; restockTemp = false;
         if (!Safety.CHAT.equals(pauseReason)) Driver.say("resumed");
         pauseReason = null;
     }
@@ -910,7 +921,7 @@ public final class Job {
         java.util.function.IntPredicate unwanted = i -> {
             int w = grid.cur[i];
             int bt = breakTicks(w);
-            if (bt < 0 || bt > Config.maxClearTicks) return false;
+            if (bt < 0 || bt > maxClear()) return false;
             if (!grid.inBox(grid.xOf(i), grid.yOf(i), grid.zOf(i))) return false;
             if (mcb.mc.BlockFacts.state(w).getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return false;
             return !isContainerBlock(new BlockPos(grid.xOf(i), grid.yOf(i), grid.zOf(i)));
@@ -1053,6 +1064,21 @@ public final class Job {
             // with temporary blocks is skipped and listed at the end); blocks put in a container later are taken at the
             // next visit
             boolean cutOff = mcb.bot.ModView.stranded(builder);
+            // whoever watches the build gets more, and twice as many each time
+            // (only while much is left: a small build, or the end of a big one, is finished sooner without them than fetching takes)
+            Map<Integer, Integer> left = MORE_TEMP && setup.fetchesTemp().getAsBoolean() ? site.stillNeeded(mcb.mc.Convert.view(mc.level)) : Map.of();
+            if (moreTemp(cutOff, left.values().stream().mapToInt(Integer::intValue).sum(), looseFetches) && setup.fetchesTemp().getAsBoolean()) {
+                int n = Math.min(128, 32 << looseFetches++);
+                Map<Integer, Integer> need = new java.util.LinkedHashMap<>(left);
+                need.merge(item, n, Integer::sum);
+                restockNeed = need; restockCount = n; restockItem = item; restockTemp = true;
+                String ask = "out of " + itemName(item) + ": " + n + " more needed as temporary blocks.";
+                mc.execute(() -> pause(ask));
+                client.releaseKeys();
+                client.holdAttack(false);
+                waitResumed();
+                if (builder.count(item) > 0) return true;   // (none got: on without them, as below)
+            }
             McbcMod.event("out of temporary blocks (" + itemName(item) + " and every other kind it can use: moss, dirt, coarse dirt, netherrack, cobblestone, ... that the build does not use)"
                 + (cutOff ? ", and no safe way down to the supply containers without them" : "")
                 + ": it goes on without them, and cells it cannot reach from the ground or the build are skipped (listed at the end)."
@@ -1069,12 +1095,25 @@ public final class Job {
         // the pause takes effect at the next tick: tick until the owner resumes (the bot does nothing meanwhile)
         client.releaseKeys();
         client.holdAttack(false);
+        waitResumed();
+        return !doWithout.contains(item);
+    }
+
+    /** Bot thread, after {@link #pause} was asked for: ticks until the build runs again. */
+    private void waitResumed() {
         long t0 = System.currentTimeMillis();
         while (true) {
             builder.idle(1);
-            if (state == State.RUNNING && System.currentTimeMillis() - t0 > 200) { takeNewChests(); return !doWithout.contains(item); }
+            if (state == State.RUNNING && System.currentTimeMillis() - t0 > 200) { takeNewChests(); return; }
         }
     }
+
+    /** How often the build has had more temporary blocks fetched. */
+    volatile int looseFetches;
+    static final int LOOSE_FETCHES = 4, MORE_TEMP_FROM = 256;
+    /** Whether temporary blocks are fetched: not from a place the bot has no safe way down from ({@code cutOff}); it builds on without them there, as before. */
+    static boolean moreTemp(boolean cutOff, int left, int fetches) { return !cutOff && left >= MORE_TEMP_FROM && fetches < LOOSE_FETCHES; }
+    private static final boolean MORE_TEMP = !"off".equals(System.getProperty("mcbc.moreTemp"));
 
     private static int toolFor(int item) { String n = mcb.build.ItemInfo.name(item); return n.endsWith("_hoe") ? 4 : n.endsWith("_shovel") ? 3 : 0; }
 

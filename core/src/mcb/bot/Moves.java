@@ -792,7 +792,7 @@ abstract class Moves extends BuildState {
         boolean ok = nav.searchKept(towersOff ? 1 : 0, key, cx(), cy(), cz(), x, y, z, maxExpand, this::scaffoldOk);
         if (ok && nav.keptWasResumed) return route(x, y, z, maxExpand);
         if (!ok && nav.expanded <= 400) { nav.dropKept(); return route(x, y, z, maxExpand); }
-        if (!ok && Nav.SNOW_LAST) return route(x, y, z, maxExpand);
+        if (!ok && (Nav.SNOW_LAST || nav.streamCutOff())) return route(x, y, z, maxExpand);
         boxedExpanded = nav.expanded;
         if (!ok) unreachable.add(goal);
         return ok;
