@@ -269,7 +269,7 @@ final class Pour {
             int nx = src ? x + Body.DX[d] : x, ny = src ? y + Body.DY[d] : y, nz = src ? z + Body.DZ[d] : z;
             int ns = g.get(nx, ny, nz);
             if (ns == 0 || StateInfo.air[ns] || !Ray.hasOutline(ns) || (StateInfo.interactive[ns] && !(src ? lead(ns) : ownUse(ns)))) continue;
-            if (src && (StateInfo.fluid[ns] || (kindOf(i) == Target.KIND_WATER && loggable[ns] && StateInfo.dewater[ns] == ns))) continue;   // (water would go into a block that holds it)
+            if (src && (StateInfo.fluid[ns] || (kindOf(i) == Target.KIND_WATER && loggable[ns] && StateInfo.dewater[ns] == ns && !sneakAim))) continue;   // (water would go into a block that holds it)
             int face = src ? (d ^ 1) : -1;   // the face of N that looks at the cell (Hit numbering: pairs 0/1, 2/3, 4/5)
             float[] bx = Ray.outline(ns);
             for (int k = 0; k < bx.length; k += 6) {
@@ -290,6 +290,7 @@ final class Pour {
                         double hd = Math.sqrt(dx * dx + dz * dz);
                         yaw = hd < 1e-6 ? b.c.yaw() : Body.yawTo(dx, dz);
                         pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+                        if (sneakThere && !aimHolds(i)) continue;   // (thin posts and plates: the game's own ray meets another one)
                         return true;
                     }
                 }
@@ -913,10 +914,107 @@ final class Pour {
         return n >= 2;
     }
 
+    /** {@link #findAim} may also use the face of a dry block that can hold water (the bot sneaks for the click). */
+    private boolean sneakAim;
+    /** ... and the bot is there, the key down: each look is checked with the game's own ray. */
+    private boolean sneakThere;
+    /** The eye of a sneaking player over its feet. */
+    static final double SNEAK_EYE = 1.27;
+    /** So long the key is down before the click: the server lowers the eye in its own next tick, and a click that came in with the key
+     *  was worked out from the standing eye (3 of 14 went astray after one tick). */
+    static final int SNEAK_TICKS = 3, SNEAK_TICKS_SINKING = 5;   // (three put the eye into the top plate of the piece it is in; with two, a server one tick late still worked with the standing eye)
+    /** How far a player on or in scaffolding sinks in SNEAK_TICKS_SINKING (measured in the client). */
+    static final double SNEAK_SINK = 0.675;
+    public long sneakPours;
+
+    /** Is a dry block that can hold water beside the source cell i? */
+    private boolean besideLoggable(int i) {
+        int x = wx(i), y = wy(i), z = wz(i);
+        for (int d = 0; d < 6; d++) {
+            int w = g.get(x + Body.DX[d], y + Body.DY[d], z + Body.DZ[d]);
+            if (w != 0 && loggable[w] && StateInfo.dewater[w] == w) return true;
+        }
+        return false;
+    }
+
+    /**
+     * No ordinary face serves: against a dry block that can hold water (the scaffolding round a guardian farm's lift). A
+     * bucket fills such a block itself, but not while the player sneaks: then the water goes into the cell in front of the clicked
+     * face (BucketItem.emptyContents). The server goes by its own idea of the sneaking, so the key is down some ticks before the click.
+     * On scaffolding a sneaking player sinks: other floors first, and the look is worked out after those ticks, from where the eye is.
+     */
+    private boolean sneakPour(int i, int bid) {
+        if (!isSourceCell(i) || !besideLoggable(i)) return false;
+        int x = wx(i), y = wy(i), z = wz(i);
+        java.util.List<int[]> at = new java.util.ArrayList<>();
+        sneakAim = true;
+        try {
+            for (int pass = 0; pass < 2 && at.isEmpty(); pass++) for (int[] o : BuildState.RING) for (int dy : Stances.DYS) {
+                int sx = x + o[0], sy = y + dy, sz = z + o[1];
+                if (!g.in(sx, sy, sz)) continue;
+                int h = g.stand16(sx, sy, sz);
+                if (pass == 1) {   // (none to stand on: one on temporary blocks, the route puts them up)
+                    if (h >= 0 || !g.in(sx, sy + 1, sz) || !StateInfo.air[g.get(sx, sy, sz)] || !StateInfo.air[g.get(sx, sy + 1, sz)] || overFlood(bid, sx, sy, sz)) continue;
+                    h = 0;
+                }
+                if (h < 0 || b.badStand.contains(g.idx(sx, sy, sz)) || !clearOf(bid, sx, sy, sz)) continue;
+                boolean sinks = StateInfo.scaffolding[g.get(sx, sy - 1, sz)] || pass == 1;
+                if (!findAim(i, sx + 0.5, sy + h / 16.0 + SNEAK_EYE - (sinks ? SNEAK_SINK : 0), sz + 0.5)) continue;
+                int d = Math.abs(sx - b.cx()) + Math.abs(sz - b.cz()) + 3 * Math.abs(sy - b.cy());
+                if (sinks) d += 8;
+                at.add(new int[] {d, sx, sy, sz});
+            }
+            at.sort((p, q) -> Integer.compare(p[0], q[0]));
+            if (b.verbose) b.log("pour: sneaking, " + at.size() + " stances for " + b.rel(x, y, z));
+            for (int k = 0; k < at.size() && k < 4; k++) {
+                BuildState.Stance st = new BuildState.Stance(); st.x = at.get(k)[1]; st.y = at.get(k)[2]; st.z = at.get(k)[3];
+                if (!b.route(st.x, st.y, st.z, 6000) || !b.goTo(st)) { if (b.verbose) b.log("pour: no way to " + b.rel(st.x, st.y, st.z)); continue; }
+                if (!b.hold(ItemInfo.WATER_BUCKET)) return false;   // (before the key: opening the bag lets go of it)
+                if (!b.c.onGround()) b.settle();
+                boolean sinks = StateInfo.scaffolding[g.get(b.cx(), b.cy() - 1, b.cz())];
+                // turned before the key goes down: a click with a new look costs a tick for the turn, and the eye would have sunk on
+                var e = b.c.eye();
+                if (findAim(i, e.x, b.c.y() + SNEAK_EYE - (sinks ? SNEAK_SINK : 0), e.z)) { b.c.look(yaw, pitch); b.tick(); }
+                b.c.sneak(true);
+                try {
+                    for (int w = 0; w < (sinks ? SNEAK_TICKS_SINKING : SNEAK_TICKS); w++) b.tick();
+                    sneakThere = true;
+                    boolean ready = false;
+                    for (int turn = 0; !ready && turn < (sinks ? 1 : 3); turn++) {
+                        yaw = b.c.yaw(); pitch = b.c.pitch();
+                        ready = clearOf(bid, b.cx(), b.cy(), b.cz()) && aimHolds(i);
+                        if (ready || sinks) break;
+                        e = b.c.eye();
+                        if (!findAim(i, e.x, e.y, e.z)) break;
+                        b.c.look(yaw, pitch);
+                        b.tick();
+                    }
+                    if (ready) {
+                        b.c.clickUse();
+                        b.tick();
+                        int w = g.get(x, y, z);
+                        if (done(i)) {   // (falling water from the source above is water too, and no source)
+                            pours++; sneakPours++;
+                            if (b.verbose) b.log("pour water_bucket sneaking into " + b.rel(x, y, z) + " -> " + StateInfo.name(w));
+                            return true;
+                        }
+                    }
+                    if (b.verbose) { e = b.c.eye(); b.log(String.format("pour: sneaking at %s (eye %.2f,%.2f,%.2f): %s %s", b.rel(st.x, st.y, st.z), e.x - g.ox, e.y - g.oy, e.z - g.oz, ready ? "no water in" : "no look at", b.rel(x, y, z))); }
+                } finally { b.c.sneak(false); sneakThere = false; }
+                b.badStand.add(g.idx(st.x, st.y, st.z));
+                if (b.count(ItemInfo.WATER_BUCKET) == 0) return false;   // (it went somewhere: the next round fetches one)
+            }
+            return false;
+        } finally { sneakAim = false; }
+    }
+
     private boolean pourOne(int i, int kind) {
         int item = kind == Target.KIND_LAVA ? ItemInfo.LAVA_BUCKET : ItemInfo.WATER_BUCKET;
         if (!bucketFor(kind)) { fails.put(i, MAX_FAILS); if (b.verbose) b.log("pour: no " + ItemInfo.name(item)); return false; }
-        if (!getInPlace(i, body[i])) { fails.put(i, MAX_FAILS); return false; }
+        if (!getInPlace(i, body[i])) {
+            if (kind == Target.KIND_WATER && sneakPour(i, body[i])) return true;
+            fails.put(i, MAX_FAILS); return false;
+        }
         if (!b.hold(item)) return false;
         if (!b.c.onGround()) b.settle();
         var e = b.c.eye();
@@ -931,5 +1029,5 @@ final class Pour {
         return ok;
     }
 
-    String stats() { return "pours:" + pours + ",pourFail:" + poursFailed + ",refills:" + refills + ",refillFail:" + refillsFailed + ",bucketTrips:" + fetches + ",fluidUnsafe:" + unsafeCells + ",fluidUnfilled:" + unreachedCells + ",earlyPours:" + earlyPours + ",earlyBodies:" + earlyBodies; }
+    String stats() { return "pours:" + pours + ",pourFail:" + poursFailed + ",refills:" + refills + ",refillFail:" + refillsFailed + ",bucketTrips:" + fetches + ",fluidUnsafe:" + unsafeCells + ",fluidUnfilled:" + unreachedCells + ",earlyPours:" + earlyPours + ",earlyBodies:" + earlyBodies + ",sneakPours:" + sneakPours; }
 }

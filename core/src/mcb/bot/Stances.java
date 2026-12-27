@@ -32,7 +32,16 @@ abstract class Stances extends Placing {
     static final boolean LOW_COL = Sw.env("MCB_LOWCOL") != null;
     public long lowCols;
 
+    /** planStance1(), but the clean-up's "from where can this block be broken" is not worked out again when the answer was
+     *  "nowhere" and nothing has changed since (see unlessNoWayBefore). */
     Stance planStance(int x, int y, int z, Spec sp, boolean breaking) {
+        if (!breaking || sp != null) return planStance1(x, y, z, sp, breaking);
+        Stance[] st = new Stance[1];
+        unlessNoWayBefore(STANCE_Q, java.util.Objects.hash(planWork, planTopUp, aimDirs, columnMax), x, y, z, () -> (st[0] = planStance1(x, y, z, sp, breaking)) != null);
+        return st[0];
+    }
+
+    private Stance planStance1(int x, int y, int z, Spec sp, boolean breaking) {
         plans++;
         nFloating = 0;
         dbgStand = dbgClick = dbgNav = dbgPillar = dbgPillarClick = dbgUnsafe = 0;

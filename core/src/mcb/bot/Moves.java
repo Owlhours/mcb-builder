@@ -1943,7 +1943,80 @@ abstract class Moves extends BuildState {
     }
 
     /** Gets next to a walled-in cell by breaking a way to it through the build (what is broken is put back later). */
+    // ---- the same question again, within one tick
+    /** {@code -Dmcb.sameSearch}: off, on (default) or check (search as well, and count a different answer). */
+    static final String SAME_SEARCH = System.getProperty("mcb.sameSearch", "on");
+    static final boolean SAME_CHECK = "check".equals(SAME_SEARCH);
+    static final int STANCE_Q = 0, TUNNEL_Q = 1;
+    private final java.util.HashMap<java.util.List<Object>, NoWay> noWay = new java.util.HashMap<>();
+    private long noWayTick = -1;
+    public long sameSearches, sameSearchWrong;
+
+    /** What a search that found no way left noted, to be noted again when it is not made. */
+    private record NoWay(int[] stances, int[] bad, int from, long at, int boxed, int expanded, boolean exhausted) {}
+
+    /**
+     * {@code search.getAsBoolean()} (true: a way was found), except that a question of the clean-up once answered "no way"
+     * is not searched again while nothing has changed: no tick has passed (so the world, the inventory and the bot's place
+     * are the ones asked about), and the rules, the grid and what was noted about stances and steps before asking are the
+     * same as then. endGame calls the clean-up from several places, round after round, and a bot that could get nowhere
+     * asked the same again in each: minutes of thinking at one tick. What the search noted is noted again, so that all that
+     * follows goes as if it had been made.
+     */
+    boolean unlessNoWayBefore(int kind, int how, int x, int y, int z, java.util.function.BooleanSupplier search) {
+        if (!cleaning || "off".equals(SAME_SEARCH)) return search.getAsBoolean();
+        if (ticks != noWayTick) { noWay.clear(); noWayTick = ticks; }
+        long t = ticks;
+        java.util.List<Object> q = question(kind, how, x, y, z);
+        NoWay known = noWay.get(q);
+        if (known != null) {
+            sameSearches++;
+            if (!SAME_CHECK) {
+                for (int i : known.stances) unreachable.add(i);
+                for (int i : known.bad) badStand.add(i);
+                unreachableFrom = known.from; unreachableAt = known.at;
+                boxedExpanded = known.boxed; nav.expanded = known.expanded; nav.exhausted = known.exhausted;
+                return false;
+            }
+        }
+        IntOpenHashSet stances = new IntOpenHashSet(unreachable), bad = new IntOpenHashSet(badStand);
+        int edges = nav.blockedEdges.hashCode();
+        long t0 = System.nanoTime();
+        boolean found = search.getAsBoolean();
+        if (known != null) {
+            if (found) sameSearchWrong++;
+            if (verbose) log("SAMESEARCH " + (kind == STANCE_Q ? "stance " : "tunnel ") + rel(x, y, z) + " t" + ticks + (found ? " WRONG" : " same") + " ms=" + (System.nanoTime() - t0) / 1_000_000 + " n=" + sameSearches + " wrong=" + sameSearchWrong);
+        } else if (!found && ticks == t && edges == nav.blockedEdges.hashCode() && unreachable.containsAll(stances) && badStand.containsAll(bad)) {
+            IntOpenHashSet u = new IntOpenHashSet(unreachable), b = new IntOpenHashSet(badStand);
+            u.removeAll(stances); b.removeAll(bad);
+            noWay.put(q, new NoWay(u.toIntArray(), b.toIntArray(), unreachableFrom, unreachableAt, boxedExpanded, nav.expanded, nav.exhausted));
+        }
+        return found;
+    }
+
+    /**
+     * Everything such an answer depends on that can change without a tick passing: the rules that mineTicks, scaffoldOk,
+     * towerOk, search and the stance planner read, the budgets, and the sets they consult. Left out because they stay as
+     * they are while no tick passes: the inventory and what the chests hold (spare, the tool for breakTicks), the target,
+     * Rules, the bot's health. Left out because no search reads it: leaveAlone and hopeless (they choose which block is
+     * asked about). The stance planner's kept searches are per plan and every plan starts anew. What only the stance
+     * planner reads comes in {@code how}.
+     */
+    private java.util.List<Object> question(int kind, int how, int x, int y, int z) {
+        int here = g.in(cx(), cy(), cz()) ? g.idx(cx(), cy(), cz()) : -1;
+        return java.util.Arrays.asList(kind, how, g.idx(x, y, z), here, here == unreachableFrom, avoidSeal, shutIn >= 3,
+            clearingCell, forceMine, acceptTraps, noScaffoldNav, desperate, reckless, pocket, forTower, mendOnly,
+            relaxNext, towersOff, haveTower, haveScaffold, helperCell, layerNow, java.util.Arrays.hashCode(colNext), tempBan, mine, teamTemp,
+            nav.mine != null, nav.effort, nav.extraEffort, nav.towerPenalty, nav.scaffoldPenalty, nav.snowOn,
+            goingAway == null ? "" : java.util.Arrays.toString(goingAway), java.util.Arrays.hashCode(g.cur),
+            scaffold.hashCode(), brokenOut.hashCode(), badStand.hashCode(), unreachable.hashCode(), nav.blockedEdges.hashCode());
+    }
+
     boolean tunnelTo(int x, int y, int z) {
+        return unlessNoWayBefore(TUNNEL_Q, 0, x, y, z, () -> tunnelTo1(x, y, z));
+    }
+
+    private boolean tunnelTo1(int x, int y, int z) {
         undoRope();
         if (tunnelHopeless(x, y, z)) return false;
         for (int dy = 0; dy >= -1; dy--) for (int d = 0; d < 4; d++) {

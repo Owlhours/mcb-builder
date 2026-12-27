@@ -3902,6 +3902,17 @@ public final class Builder extends Supplies {
         return k == mcb.build.Target.KIND_WATER ? StateInfo.water[w] : k == mcb.build.Target.KIND_LAVA && StateInfo.lava[w];
     }
 
+    /** MCB_FLUIDS: is w a fluid the plan itself pours? Where the plan has air it is that fluid running on, which the judge
+     *  leaves out too and no digging takes away. (seen: 16 sources round a farm's edge, saved without what runs from them:
+     *  53 cells of the stream went on the list of temporary blocks, and the bot walked into the water to break them.)
+     *  A source is not running on: one in a cell the plan leaves empty stays a stray, as before. */
+    boolean runsFromPlan(int w) {
+        mcb.build.Target tg = site.target;
+        if (!mcb.build.Target.FLUIDS || tg.fluid == null || !StateInfo.fluid[w]) return false;
+        if (w == StateInfo.defaultState("water") || w == StateInfo.defaultState("lava")) return false;
+        return StateInfo.water[w] ? tg.waterSources + tg.waterlogged > 0 : StateInfo.lava[w] && tg.lavaSources > 0;
+    }
+
     void reconcile() {
         if (!changedAgain.isEmpty()) {
             for (int k = 0; k < changedAgain.size(); k++) {
@@ -3925,7 +3936,7 @@ public final class Builder extends Supplies {
             if (g.dryFar >= 0 && g.far(x, y, z)) continue;
             int t = g.tgt[i];
             // (MCB_FLUIDS) water or lava where the target has that fluid: poured, not a stray
-            if (fluidWanted(x, y, z, w)) continue;
+            if (fluidWanted(x, y, z, w) || t == 0 && runsFromPlan(w)) continue;
             // (multibot) a partner's temporary block: theirs to take down, unless it stands in a cell I am to build
             if (teamTemp != null && teamTemp.test(i) && !(t != 0 && mine != null && mine.test(i))) { partnerTemp++; continue; }
             // (a piston's head is part of the piston: breaking it would take the piston with it)
