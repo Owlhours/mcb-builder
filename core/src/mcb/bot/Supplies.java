@@ -299,6 +299,8 @@ abstract class Supplies extends Scaffolds {
                     // (MCB_QUARRYHILL) out in the farther part of the world only what it needs: with temporary blocks enough it went 11 blocks
                     // off for one before a build of a single block, and stood behind a brook
                     if (g.dryFar >= 0 && g.far(x, y, z) && !(wantItem && it == want) && looseCarried() >= quarryLow()) continue;
+                    // (iron farm) a temporary block is not worth standing beside running water, or going past it (below)
+                    if (!(wantItem && it == want) && Nav.streamBeside(g, x, y, z)) continue;
                     int key = g.idx(x, y, z);
                     if (ticks - collectFailed.getOrDefault(key, Long.MIN_VALUE / 2) < 1200) continue;
                     double dx = x + 0.5 - c.x(), dy = y - c.y(), dz = z + 0.5 - c.z();
@@ -311,14 +313,14 @@ abstract class Supplies extends Scaffolds {
                 boolean ok;
                 noScaffoldNav = true;
                 try {
-                    ok = search(x, y, z, 20000);
+                    ok = search(x, y, z, 20000) && (wantItem || nav.goalCost < Nav.C_STREAM);
                     // PICK_CLIMB (with PICKUP): a heap of its own drops up on the build, out of
                     // walking reach - most of what is lost lies on its upper floors - is climbed to with the usual ways,
                     // which it takes in again (and picks up) after; only with loose blocks enough to climb, and not from
                     // its own way up
                     if (!ok && pick && !onRope && looseCarried() >= 16 && (OWN_DROPS && wantItem || lyingAt(li, x, y, z) >= PICK_CLIMB_MIN)) {   // (wantItem: the build waits for it)
                         noScaffoldNav = false;
-                        ok = search(x, y, z, 20000);
+                        ok = search(x, y, z, 20000) && (wantItem || nav.goalCost < Nav.C_STREAM);
                         if (ok) pickClimbs++;
                     }
                     ok = ok && travel();

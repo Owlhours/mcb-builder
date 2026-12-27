@@ -111,9 +111,10 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 | switch | default | what it does |
 |---|---|---|
 | `-Dmcbc.jobs` | on | Job memory: a gather-and-build is kept on disk (config/mcb-jobs) and goes on by itself after a crash, a restart, a kick or up to three deaths; never after /mcbc stop or after the player left (then /mcbc resume). `off`: nothing is kept, a job ends with the game. |
-| `-Dmcbc.bulk` | off | Gather run: a build whose material is over one inventory load is gathered a load at a time into chest caches (or carried shulker boxes), then carried to the site. `auto`: above the size limit; `on`: any size. The caches are written to a ledger, and each is opened and checked before it is used or broken. |
+| `-Dmcbc.bulk` | auto | Gather run: a build whose material is over one inventory load is gathered a load at a time into chest caches (or carried shulker boxes), then carried to the site. `auto`: above the size limit; `on`: any size; `off`: never. The caches are written to a ledger, and each is opened and checked before it is used or broken. |
 | `-Dmcbc.recover` | on | Gather run, recovery rules: after a failed step it goes on another way (again, from elsewhere, the thing set aside, home and afresh), at most 40 rounds or 60 minutes without gain, then it ends and says why. Not in the Nether. `report`: only says in the log when it seems stuck or slow. `off`: three equal failures or one failed walk home end the run. |
-| `-Dmcbc.bulkMinSlots` | 24 | `mcbc.bulk`: the size limit of `auto`, in inventory slots of material. |
+| `-Dmcbc.bulkMinSlots` | 48 | `mcbc.bulk`: the size limit of `auto`, in inventory slots of material. |
+| `-Dmcbc.holeOut` | on | Gather run: in a flooded one-wide hole whose edge it can't reach, the bot that came up for air there twice digs a step into the wall above the water and gets out. `off`: it waits for a way of Baritone's, which digs nothing beside water. |
 | `-Dmcbc.bulkBatchSlots` | 16 | `mcbc.bulk`: slots of the goal gathered before it is put away. |
 | `-Dmcbc.bulkFullFree` | 4 | `mcbc.bulk`: a load is put away when the inventory has this few free slots left. |
 | `-Dmcbc.bulkSiteR` | 30 | `mcbc.bulk`: within this many blocks of the build site, material goes straight into a chest at the site. |
@@ -146,6 +147,14 @@ set, and set it acts everywhere. survival3's recommended set without `MCB_ROPENI
 | `MCB_CHAINR` | 2 | (noface 12-14; default 2, owner 12-16) With MCB_CHAINRETRY: the put-off cells within this Manhattan distance of a placed block are retried (2: also the cell whose helper spot the new block anchors). |
 | `MCB_BUDGETX` | 1 | (noface probe 12-14) Every route search's expansion budget (callers' caps and the distance rule) times k. |
 | `MCB_HELPEARLY` | off | `<mask>`, bit 1: in a build with pistons too, a cell with nothing to click on gets its chained helper as soon as the main pass has nothing else to do. (reach: gave nothing.) |
+| `MCB_STAGE` | restart | (staging, headless runner; on; `off` = one stretch of 48 hours; the default leaves runs with a shorter limit and prepared rungs alone) A build that is not done after 48 hours but still makes steady progress goes on into the next 48-hour stage, up to `MCB_STAGE_MAX` stages. `restart`: each further stage is a new bot on the world as it stands (a player who logs back on); `cont`: one bot over all stages. |
+| `MCB_STAGE_TICKS` | 3456000 | (with `MCB_STAGE`) Length of a stage in ticks (48 h). |
+| `MCB_STAGE_MAX` | 8 | (with `MCB_STAGE`) Most stages of one build. |
+| `MCB_STAGE_WIN` | 432000 | (with `MCB_STAGE`) The last ticks (6 h) over which progress is measured. |
+| `MCB_STAGE_MIN` | 2000 | (with `MCB_STAGE`) Least gain in cells over that window that counts as steady progress. |
+| `MCB_STAGE_FRAC` | 0.005 | (with `MCB_STAGE`) The same as a share of the target cells; the larger of the two counts. |
+| `MCB_STAGE_SAMPLE` | 24000 | (with `MCB_STAGE`) Ticks between two samples of the progress. |
+| `MCB_STAGE_CLEAN` | 1 | (with `MCB_STAGE`) Temporary blocks taken down count as progress too; `0`: built cells only. |
 
 ## Planner numbers (for tuning)
 
@@ -365,4 +374,12 @@ Read by the mcb-sim harness (its run and build scripts) or, where the line says 
 | `MCB_DIRTONCE` | 1 | Gather run: after ONE failed search for dirt it builds with the dirt it carries, if that is enough (24); before, after three. |
 | `MCB_SUPPLYAGAIN` | 1 | Gather run: a build that does not start for want of what a registered supply chest was to give: the run takes it from the chest itself (or gathers it, if it never stood at that chest) and tries once more. |
 | `MCB_SANDCOL` | 1 | Gather run: a block under a pile of falling blocks (sand, gravel) counts as under water when there is water on top of the pile. `=off`: only with water right on it (seen: "found no sand"). |
+| `MCB_STAGE` | restart | (staging, headless runner; on; `off` = one stretch of 48 hours; the default leaves runs with a shorter limit and prepared rungs alone) A build that is not done after 48 hours but still makes steady progress goes on into the next 48-hour stage, up to `MCB_STAGE_MAX` stages. `restart`: each further stage is a new bot on the world as it stands (a player who logs back on); `cont`: one bot over all stages. |
+| `MCB_STAGE_TICKS` | 3456000 | (with `MCB_STAGE`) Length of a stage in ticks (48 h). |
+| `MCB_STAGE_MAX` | 8 | (with `MCB_STAGE`) Most stages of one build. |
+| `MCB_STAGE_WIN` | 432000 | (with `MCB_STAGE`) The last ticks (6 h) over which progress is measured. |
+| `MCB_STAGE_MIN` | 2000 | (with `MCB_STAGE`) Least gain in cells over that window that counts as steady progress. |
+| `MCB_STAGE_FRAC` | 0.005 | (with `MCB_STAGE`) The same as a share of the target cells; the larger of the two counts. |
+| `MCB_STAGE_SAMPLE` | 24000 | (with `MCB_STAGE`) Ticks between two samples of the progress. |
+| `MCB_STAGE_CLEAN` | 1 | (with `MCB_STAGE`) Temporary blocks taken down count as progress too; `0`: built cells only. |
 | `MCB_CHESTONCE` | off | (`1` turns it on; off: with it a chest behind fire is given up as "no way" before the fire is seen, SurveyHazardTest) Survey: a chest without a way to it is given up at once when the bot has not moved since it last asked; before, after five searches. |

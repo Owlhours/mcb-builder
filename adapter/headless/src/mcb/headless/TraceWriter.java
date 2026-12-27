@@ -1014,7 +1014,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
         byte[] head = Json.write(h).getBytes(StandardCharsets.UTF_8);
 
         String build = String.valueOf(meta.getOrDefault("build", "build"));
-        String name = build + "__" + ox + "_" + oz + "__" + h.get("switch_hash") + (meta.containsKey("seed") && !"0".equals(String.valueOf(meta.get("seed"))) ? "__s" + meta.get("seed") : "") + ".mcbt";
+        String name = build + "__" + ox + "_" + oz + "__" + h.get("switch_hash") + (meta.containsKey("seed") && !"0".equals(String.valueOf(meta.get("seed"))) ? "__s" + meta.get("seed") : "") + (meta.containsKey("stage_trace") ? "__k" + meta.get("stage_trace") : "") + ".mcbt";   // a stage that is not the last: its own file
         Path dir = Path.of(DIR);
         Files.createDirectories(dir);
         Path out = dir.resolve(name), tmp = dir.resolve(name + ".tmp" + ProcessHandle.current().pid());

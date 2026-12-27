@@ -50,6 +50,15 @@ public final class Nav {
         }
         return wadeDeep[s];
     }
+
+    /** Running water in the cell a body stands in at (x, y, z), at its head, or beside either. */
+    static boolean streamBeside(Grid g, int x, int y, int z) {
+        for (int dy = 0; dy <= 1; dy++) for (int d = 0; d < 5; d++) {
+            int qx = x + (d == 1 ? 1 : d == 2 ? -1 : 0), qz = z + (d == 3 ? 1 : d == 4 ? -1 : 0);
+            if (g.in(qx, y + dy, qz) && running(g.get(qx, y + dy, qz))) return true;
+        }
+        return false;
+    }
     /** Running water (it pushes; a still source does not). */
     private static boolean[] running;
     private static boolean running(int s) {
@@ -1818,6 +1827,7 @@ public final class Nav {
         // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
         if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
             && (virtualStand || Ray.fullOutline(gAt(true, i, x, y, z, -1))) && ((gAt(sideIn, ni, nx, y, nz, -1) == 0) || (Body.FLOOD_SEAL && StateInfo.water[gAt(sideIn, ni, nx, y, nz, -1)])) && scaffoldOk.ok(nx, y - 1, nz)
+            && StateInfo.anyTop[gAt(sideIn, ni, nx, y, nz, -2)] <= 22   // (a fence or wall two down is half a block below: no hold for a sneaking player, Moves.leanImpl refuses)
             && !StateInfo.fenceGate[gAt(sideIn, ni, nx, y, nz, 1)]) {   // (leaning out, the eye is in that cell: a gate there takes the click, as in towerBase)
             // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
             relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);

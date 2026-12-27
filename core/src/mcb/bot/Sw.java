@@ -58,7 +58,7 @@ public final class Sw {
         // 98 survival runs 71 pass / 40 deaths with round 2's set -> 80 / 0). Round 2's best set (survival2, no SLEEP: 9b9t
         // has none):
         Map.entry("MCB_STRAYBOX", "1"), Map.entry("MCB_LAVAGUARD", "1"), Map.entry("MCB_SNOWGUARD", "1"),
-        Map.entry("MCB_SWIM", "1"), Map.entry("MCB_CLEARSTOCK", "1"), Map.entry("MCB_FLOODSEAL", "1"),
+        Map.entry("MCB_SWIM", "1"), Map.entry("MCB_CLEARSTOCK", "1"), Map.entry("MCB_STAGE", "restart"), Map.entry("MCB_FLOODSEAL", "1"),
         Map.entry("MCB_CELLCLEAR", "1"), Map.entry("MCB_SNOWDIG", "last"),
         // survival3: sword fights, kit slack (harness kit), tilling, eat when hurt, harvest natural blocks when out of
         // stock, dirt for grass under a grass killer, level the dips under the footprint. Not MCB_ROPENIGHT (owner 12-08:

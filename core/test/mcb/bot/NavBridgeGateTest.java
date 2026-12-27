@@ -24,4 +24,20 @@ class NavBridgeGateTest {
     @Test void straightAcrossWithoutGates() { assertEquals(1, firstBridgeZ(-1)); }
 
     @Test void acrossInTheFirstRowWithoutGates() { assertEquals(5, firstBridgeZ(4)); }
+
+    /** A row of fences along the edge of the chasm, their tops half a block below the way across: sneaking holds nobody back there, and
+     *  the bot refuses to lean out (Moves.leanImpl). It bridges a row farther off, or one block higher. */
+    @Test void noBridgeLeanedOutOverAFence() {
+        Grid g = NavPillarBridgeTest.site(8);
+        for (int z = g.z0; z <= 4; z++) g.set(5, 3, z, SimplePalette.GATE_SHUT);
+        Nav nav = NavPillarBridgeTest.makeNav(g, false);
+        nav.maxFall16 = 56;   // (where falls hurt, a narrow top over a drop is no place to stand: not a step down for the planner)
+        assertTrue(NavPillarBridgeTest.search(nav, true), "a way across");
+        int bridges = 0;
+        for (int k = 1; k < nav.length; k++) if (nav.move[k] == Nav.BRIDGE) {
+            bridges++;
+            assertTrue(g.get(nav.path[k * 3], nav.path[k * 3 + 1] - 2, nav.path[k * 3 + 2]) != SimplePalette.GATE_SHUT, "a bridge over a fence at step " + k);
+        }
+        assertTrue(bridges > 0);
+    }
 }

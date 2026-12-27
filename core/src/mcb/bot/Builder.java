@@ -778,6 +778,7 @@ public final class Builder extends Supplies {
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "main");
             if (mcb.build.Target.FLUIDS && Pour.EARLY && hasFluids()) pour = new Pour(this);
             mainLoop();
+            if (pour != null) pour.earlyRest();   // (MCB_FLUIDS: before the put-off cells: a cane goes in only beside water)
             // WALK_WAY: if none of the walkway is left hanging, the clean-up is the one it was (Rust's `walkdown` line before
             // this one - undo_rope and wings_down when wing_recs is not empty - is left out: wing_recs stays empty without it)
             if (!wingsHang) setHangFloor(false);
@@ -810,6 +811,15 @@ public final class Builder extends Supplies {
             buildTicks = ticks; buildWallMs = System.currentTimeMillis() - wallStart;
             builtUse = new java.util.TreeMap<>(tickUse); builtScaffold = scaffold.size();
             downAtBuilt = downTicks; upAtBuilt = upTicks;
+            // (MCB_FLUIDS) pour while the temporary blocks still stand: the ways to the pouring places are
+            // open then. What does not go in here is tried again at the end.
+            if (mcb.build.Target.FLUIDS && hasFluids() && !scaffold.isEmpty() && !timeShort()) {
+                if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "pour before clean-up");
+                if (pour == null) pour = new Pour(this);
+                pour.run();
+                pour.unsafeCells = 0;
+                pour.unreachedCells = 0;
+            }
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "end game");
             endGame();
             // FREE_LOOK=5: the pistons no real look gave. Everything else stands and the clean-up is through: the put-off
@@ -880,7 +890,7 @@ public final class Builder extends Supplies {
                     if (pour.unsafeCells > 0) skipReasons.merge("fluid could flood", (int) pour.unsafeCells, Integer::sum);
                     if (pour.unreachedCells > 0) skipReasons.merge("fluid not poured", (int) pour.unreachedCells, Integer::sum);
                 }
-                if (!scaffold.isEmpty() && !timeShort()) endGame();   // (the clean-up in full, as at the end of the build: the restricted one gave up on pour towers)
+                if (!scaffold.isEmpty() && !timeShort() && !pour.leftStream) endGame();   // (the clean-up in full, as at the end of the build: the restricted one gave up on pour towers)
             }
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "finish");
             if (REACH_DIAG) {
@@ -1595,7 +1605,54 @@ public final class Builder extends Supplies {
     /** (huge round 2) TS_PER (MCB_TS_PER=n, armed from a checkpoint's tick): ticks reserved per standing temporary piece
      *  for the clean-up at the end (45 before). */
     static final long TS_PER = Long.parseLong(System.getenv().getOrDefault("MCB_TS_PER", "45"));
-    boolean timeShort() { return maxTicks + freed - ticks < (Ckpt.armed(ticks) ? TS_PER : 45L) * scaffold.size() + 40000; }
+    boolean timeShort() {
+        if (stageHeld) return false;   // this stage is not the last: no clean-up reserve on it
+        boolean s = maxTicks + freed - ticks < (Ckpt.armed(ticks) ? TS_PER : 45L) * scaffold.size() + 40000;
+        if (s && stageGoOn != null && !stageAsked && (stageAsked = true) && stageGoOn.getAsBoolean()) { stageHeld = true; if (Trace.sink != null) Trace.sink.event(ticks, "stage_go_on", Trace.NO, 0, 0, (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " temporary blocks standing: not the last stage, no clean-up reserve"); return false; }
+        return s;
+    }
+
+    /** (MCB_STAGE; null = unchanged) Asked once, when the clean-up reserve is reached on a stage: true = the
+     *  build goes on into another 48-hour stage, so this one keeps building to its end (the reserve is not held back)
+     *  and leaves its temporary blocks standing for the next stage's bot. The runner (BuildRun) decides. */
+    public java.util.function.BooleanSupplier stageGoOn;
+    /** the runner said "goes on" on this stage; it was asked on this stage (once per stage) */
+    public boolean stageHeld, stageAsked;
+    /** temporary blocks taken over from the stage before (adoptStanding) */
+    public int stageAdopted;
+
+    /** A stage starts with a new bot on the world as it stands (a player logging back on). The temporary
+     *  blocks still standing are its own: every scaffolding block in the grid, and every loose temporary block above the
+     *  ground that is not what the target wants there, is booked as a temporary block again (so the clean-up takes it
+     *  down and nothing treats it as part of the build). Not counted as placed. Returns the count. */
+    public int adoptStanding() {
+        long placedWas = scaffoldPlaced;
+        int n = 0;
+        for (int y = g.oy; y < g.y0 + g.ny; y++) for (int z = g.z0; z < g.z0 + g.nz; z++) for (int x = g.x0; x < g.x0 + g.nx; x++) {
+            int i = g.idx(x, y, z), w = g.cur[i];
+            if (w == 0 || scaffold.contains(i)) continue;
+            int t = g.tgt[i];
+            if (t != 0 && matches(w, t)) continue;
+            int it = StateInfo.item[w];
+            if (it == towerItem || isLoose(it)) { addScaffold(x, y, z); n++; }
+        }
+        scaffoldPlaced = placedWas;
+        stageAdopted = n;
+        return n;
+    }
+
+    /** Target cells (not second parts) that stand as wanted, by the bot's picture: the stage runner's
+     *  progress measure. */
+    public long doneCells() {
+        long d = 0;
+        for (int y = g.oy; y < g.oy + g.sy; y++) for (int z = g.oz; z < g.oz + g.sz; z++) {
+            int i = g.idx(g.ox, y, z);
+            for (int x = 0; x < g.sx; x++, i++) { int t = g.tgt[i]; if (t != 0 && !StateInfo.secondary[t] && matches(g.cur[i], t)) d++; }
+        }
+        return d;
+    }
+    /** the temporary blocks standing, as grid indices */
+    public it.unimi.dsi.fastutil.ints.IntOpenHashSet standingSet() { return new it.unimi.dsi.fastutil.ints.IntOpenHashSet(scaffold); }
 
     /** Cells the bot broke out of the build itself that are still missing. */
     int brokenToMend() {

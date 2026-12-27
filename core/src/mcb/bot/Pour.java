@@ -376,8 +376,13 @@ final class Pour {
 
     // ---- the phase
     /** Pours everything that can be poured. */
+    /** The last {@link #run} left a stream and put up no temporary block for it: nothing of the pour's to clear away, and
+     *  any way walked now may lead through the water. */
+    boolean leftStream;
+
     void run() {
         if (t.fluid == null) return;
+        leftStream = false;
         findBodies();
         IntArrayList cells = new IntArrayList();
         for (int i = 0; i < t.fluid.length; i++) {
@@ -396,7 +401,40 @@ final class Pour {
         java.util.function.IntPredicate was = b.tempBan;
         b.tempBan = ban::contains;
         try {
-            for (int kind : new int[] {Target.KIND_WATER, Target.KIND_LAVA}) pourCells(cells, kind);
+            // a stream goes in from what the build leaves standing: a pillar put up for it has to be taken down
+            // afterwards, and that way led through the stream
+            boolean stream = false;
+            for (int k = 0; k < bodyKind.size(); k++) if (bodyKind.getInt(k) == Target.KIND_WATER && runs(bodyCells.get(k))) stream = true;
+            java.util.function.IntPredicate some = b.tempBan;
+            // With no temporary block first. Only if that does not get there (the build ends where it ends: an iron farm's
+            // villager pen) with them, and they are cleared by the usual clean-up afterwards. Not with scaffolding columns
+            // not right above a fence or wall (no bridge can be leaned out over one, "bridge: lean failed")
+            // and not right under a block (no pillar goes up under an open gate)
+            boolean towers = b.towersOff;
+            if (stream) {
+                b.tempBan = j -> true;
+                if (!walkToStream(cells)) {
+                    b.unreachable.clear();   // (the places it could not get to with no block: asked again)
+                    b.towersOff = true;
+                    b.tempBan = j -> some != null && some.test(j)
+                            || g.yOf(j) > g.y0 && StateInfo.anyTop[g.get(g.xOf(j), g.yOf(j) - 1, g.zOf(j))] > 22
+                            || g.in(g.xOf(j), g.yOf(j) + 1, g.zOf(j)) && !StateInfo.air[g.get(g.xOf(j), g.yOf(j) + 1, g.zOf(j))];
+                    walkToStream(cells);
+                }
+                b.tempBan = some;
+            }
+            long p0 = pours, s0 = b.scaffoldPlaced;
+            if (stream) b.tempBan = j -> true;
+            // the bridge or pillar it came by stays up from one pouring place to the next: taken down in between (goTo does
+            // that once the main build is done) it left the bot below, with no temporary block allowed to get up again
+            boolean rope = b.keepRope;
+            if (stream) b.keepRope = true;
+            try { pourCells(cells, Target.KIND_WATER); } finally { b.keepRope = rope; }
+            b.tempBan = some;
+            pourCells(cells, Target.KIND_LAVA);
+            b.towersOff = towers;
+            if (stream && pours > p0) settle();
+            if (pours > p0 && b.scaffoldPlaced == s0 && b.scaffold.isEmpty()) for (int k = 0; k < bodyKind.size(); k++) if (bodyKind.getInt(k) == Target.KIND_WATER && runs(bodyCells.get(k))) leftStream = true;
         } finally { b.tempBan = was; }
         for (int k = 0; k < cells.size(); k++) if (!done(cells.getInt(k))) unreachedCells++;
         if (b.verbose) b.log("pour: done; pours=" + pours + " failed=" + poursFailed + " refills=" + refills + " fetches=" + fetches + " not filled=" + unreachedCells);
@@ -491,6 +529,9 @@ final class Pour {
                 if (t.ids[i] != 0 && b.needs(g.idx(wx(i), wy(i), wz(i)))) blocks = false;
             }
             if (!pending) { earlyDone.set(id); continue; }
+            // water the plan shows running waits for the pour after the clean-up: poured in the middle of the
+            // build, the way back led through the stream and the client paused "in water" (an iron farm)
+            if (kind == Target.KIND_WATER && runs(cells)) continue;
             if (!blocks) continue;
             IntOpenHashSet flood = new IntOpenHashSet();
             String why = simulate(kind, cells, flood, true);
@@ -520,6 +561,54 @@ final class Pour {
             if (Trace.sink != null) Trace.sink.event(b.ticks, "phase", Trace.NO, 0, 0, "main");
             return;   // (one body per call: the main loop gets on in between)
         }
+    }
+
+    /** The main building is through: every body that is walled in by now is poured, however few blocks went in since the last
+     *  look (a cane row of 34 blocks was looked at once, before its walls stood, and its canes had no water to stand by). */
+    void earlyRest() {
+        if (t.fluid == null) return;
+        for (int n = body == null ? 1 : bodyKind.size(); n >= 0; n--) {
+            long had = earlyBodies;
+            earlyAt = b.placed - 32;
+            early();
+            if (earlyBodies == had) return;
+        }
+    }
+
+    /** Walks to where the first stream can be poured from, without pouring. True if there (or there is no stream). */
+    private boolean walkToStream(IntArrayList cells) {
+        for (int k = 0; k < cells.size(); k++) {
+            int i = cells.getInt(k);
+            if (kindOf(i) == Target.KIND_WATER && body[i] >= 0 && runs(bodyCells.get(body[i])) && !done(i)) return getInPlace(i, body[i]);
+        }
+        return true;
+    }
+
+    static final int SETTLE_QUIET = 12, SETTLE_MAX = 160;
+    public long settleTicks;
+    /** Waits where the bot stands until the poured stream runs no further (a cell every 5 ticks): a way planned before that leads
+     *  through cells that are dry now and wet when the bot gets there (an iron farm, 3 of 3: under its gates, "in water"). */
+    private void settle() {
+        int had = wetCells(), quiet = 0;
+        for (int k = 0; k < SETTLE_MAX && quiet < SETTLE_QUIET && !b.c.dead(); k++) {
+            b.tick();
+            settleTicks++;
+            int now = wetCells();
+            quiet = now == had ? quiet + 1 : 0;
+            had = now;
+        }
+        if (b.verbose) b.log("pour: waited for the stream; ticks=" + settleTicks + " wet cells=" + had);
+    }
+    private int wetCells() {
+        int n = 0;
+        for (char s : g.cur) if (s != 0 && StateInfo.water[s]) n++;
+        return n;
+    }
+
+    /** The body has flowing cells in the plan: poured, it is a stream, not a pool in its own cells. */
+    private boolean runs(int[] cells) {
+        for (int i : cells) if (t.fluid[i] == 0 && t.ids[i] == 0) return true;   // (wet, no source and no block: flowing)
+        return false;
     }
 
     /** Flowing water with two sources beside it and something holding below: it becomes a source by itself. */

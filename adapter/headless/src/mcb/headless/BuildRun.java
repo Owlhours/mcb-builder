@@ -124,6 +124,13 @@ public final class BuildRun {
         b.maxTicks = tickLimit;
         b.wallLimitMs = wallLimitMs;
         b.verbose = verbose || System.getenv("MCB_VERBOSE") != null;
+        StageRun.Result sr = null;
+        if (StageRun.on(tickLimit, onStart != null)) {   // MCB_STAGE: 48-hour stages (see StageRun); b becomes the last stage's bot
+            final int mX = marginX, dD = depotDepth, gq = qm, tp = top;
+            Object[] hand = { b, tw }; b = null; tw = null; grid = null;   // (the stage runner holds them only while their stage runs)
+            sr = StageRun.run(env, client, site, target, () -> new Grid(ox, site.oy, oz, target.sx, target.sy, target.sz, target.ids, mX, dD, Math.max(6, gq), tp, ground), hand, oracle, wallLimitMs);
+            b = sr.b; tw = sr.tw; grid = b.g; current = b;
+        } else
         try {
             b.run();
         } catch (RuntimeException e) {
@@ -140,6 +147,10 @@ public final class BuildRun {
         out.scaffoldLeft = b.scaffoldLeft(); out.scaffoldPlaced = b.scaffoldPlaced; out.replans = b.replans;
         if (System.getenv("MCB_MTRACE") != null) System.err.println("BRK " + b.BREAK_LOG + " placed=" + b.placed + " broken=" + b.broken + " misplaced=" + b.misplaced + " failedClicks=" + b.failedClicks);
         out.ladder = new long[] { b.scaffoldRemoved, b.looseOut, b.freed, b.freedUp, b.freedDown, b.scaffoldPeak };
+        if (sr != null) {   // the run's totals over every stage
+            out.ticks += sr.ticks0; out.placed += sr.placed0; out.broken += sr.broken0; out.trips += sr.trips0; out.scaffoldPlaced += sr.scafPlaced0; out.replans += sr.replans0;
+            out.ladder[0] += sr.scafRemoved0; out.ladder[5] = Math.max(out.ladder[5], sr.peak);
+        }
         // (scaffold experiment) ticks per activity and the new behaviours' counters, for the row's last column
         { StringBuilder sb = new StringBuilder(); for (var e : b.tickUse.entrySet()) sb.append(e.getKey().replace(' ', '_').replace(':', '_')).append(':').append(e.getValue()).append(','); sb.append(b.scafCounters()); lastActs = sb.toString(); }
         out.navStats += " busy[" + env.busyReport() + "] ticks full/idle=" + env.fullTicks + "/" + env.idleTicks + " hopperSkip/scans=" + env.hopperSkipTicks + "/" + env.hopperScans + " loadedChunks=" + env.level.getChunkSource().getLoadedChunksCount() + " entities=" + com.google.common.collect.Iterables.size(env.level.getAllEntities());
@@ -148,6 +159,7 @@ public final class BuildRun {
         char[] snap = site.snapshot(mcb.mc.Convert.view(env.level));
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(env.level);
         out.judge = Judge.judge(target, snap, surv, null, site.grassReach(snap, mcb.mc.Convert.view(env.level)));
+        if (sr != null) StageRun.finish(sr, out.judge);
         if (tw != null) try { tw.judged(out.judge, snap, surv); } catch (Throwable e) { tw = tw.drop("judged", e); }
         if (tw != null) {
             if (TraceWriter.deferWrite) TraceWriter.pending = tw;
