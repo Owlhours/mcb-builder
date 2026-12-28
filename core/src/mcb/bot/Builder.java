@@ -3902,6 +3902,14 @@ public final class Builder extends Supplies {
         return k == mcb.build.Target.KIND_WATER ? StateInfo.water[w] : k == mcb.build.Target.KIND_LAVA && StateInfo.lava[w];
     }
 
+    /** Water or lava that runs (no source): the world's own stream through the box. No digging takes it away and a block goes into it as
+     *  into air, so it is no temporary block. (A spring at the box's edge: up to 10 cells of the stream went on
+     *  the clean-up's list, and the bot built ways to them and dug at water for ten minutes.) A source stays a stray, as before. */
+    static boolean runningFluid(int w) {
+        String b = StateInfo.blockName[w];   // (fluid[] has the plants in the water too: those are dug as before)
+        return ("water".equals(b) || "lava".equals(b)) && w != StateInfo.defaultState(b);
+    }
+
     /** MCB_FLUIDS: is w a fluid the plan itself pours? Where the plan has air it is that fluid running on, which the judge
      *  leaves out too and no digging takes away. (seen: 16 sources round a farm's edge, saved without what runs from them:
      *  53 cells of the stream went on the list of temporary blocks, and the bot walked into the water to break them.)
@@ -3949,6 +3957,7 @@ public final class Builder extends Supplies {
             // (TOOLWORK: nor onto the soil of a farmland or path cell that waits for its tool)
             if (wrong && t != 0 && StateInfo.workTool != null && StateInfo.workBase(w, StateInfo.workTool[t])) wrong = false;
             if (wrong && t == 0 && grownVine(i)) wrong = false;
+            if (wrong && runningFluid(w)) wrong = false;
             if (!wrong) continue;
             strays++;
             if (verbose && strays < 20) log("STRAY " + StateInfo.name(w) + " at " + rel(x, y, z) + " (target " + StateInfo.name(t) + ")");

@@ -111,6 +111,8 @@ final class WaterSteer {
     private int asked;
     private float askedYaw;
     private boolean changed;
+    /** The body is to go down to the floor ({@link Body#sinksOut}): not held at the surface. */
+    boolean sink;
 
     /** Before a tick: the caller's keys made over for water. */
     void before() {
@@ -148,7 +150,7 @@ final class WaterSteer {
             if (e < best) { best = e; bf = kf; bl = kl; }
         }
         // too deep to stand in with the head dry: jump held keeps the body at the surface, else it sinks to the bottom while it works or thinks
-        boolean afloat = depth > 1.1 || depth > JUMP_DEPTH && StateInfo.water[c.blockAt((int) Math.floor(c.x()), (int) Math.floor(c.y()) - 1, (int) Math.floor(c.z()))];
+        boolean afloat = !sink && (depth > 1.1 || depth > JUMP_DEPTH && StateInfo.water[c.blockAt((int) Math.floor(c.x()), (int) Math.floor(c.y()) - 1, (int) Math.floor(c.z()))]);
         c.keys(bf > 0, bf < 0, bl > 0, bl < 0, jump || afloat, sneak && !afloat, false);
         changed = true;
     }

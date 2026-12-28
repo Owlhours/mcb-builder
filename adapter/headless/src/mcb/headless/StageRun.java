@@ -30,6 +30,9 @@ import net.minecraft.world.level.block.Block;
  * The decision is taken where the bot would leave the main pass for the clean-up (Builder.timeShort reached): steady
  * and not the last allowed stage = "goes on" (no reserve on this stage, it builds to the stage end, scaffolding stays
  * up); else this stage is the last and the clean-up runs as always. A build that finishes inside a stage never asks.
+ * So it is asked BEFORE the 48 hours are over, once a stage: when less than 45 ticks for every temporary block standing plus 40,000 ticks
+ * are left. With 10,000 standing that is 6.8 hours early, with 75,000 nearly the whole stage; the six hours looked back on may then lie
+ * in the stage before. Measured like that (53 pairs, 20 -> 29 passes). The rows' "asked_at" says when (ticks into the stage).
  * One row per stage ({@link #rows}, written by Ladder next to the rung); the build's own row is the final judged one.
  */
 public final class StageRun {
@@ -59,7 +62,7 @@ public final class StageRun {
 
     public static final String HEADER = String.join("\t", "build", "seed", "rung", "env", "stage", "mode", "stage_start", "stage_ticks", "status", "pass",
         "missing", "wrong", "leftover", "done_cells", "target_cells", "gain_win", "need", "decision", "standing", "adopted", "adopt_diff",
-        "placed", "scaf_placed", "scaf_removed", "trips", "wall_ms", "stage_limit", "stage_max");
+        "placed", "scaf_placed", "scaf_removed", "trips", "wall_ms", "stage_limit", "stage_max", "asked_at");
     /** Rows of the run that ended (without the first four columns: Ladder adds build, seed, rung, env). */
     public static final List<String> rows = new ArrayList<>();
     /** Set by the runner (Ladder) before a run: the build id and seed, for the stage traces' names. */
@@ -77,12 +80,15 @@ public final class StageRun {
     static String decision = "";
     static long gain = -1, need;
     static long targetCells;
+    /** Run tick at which the bot of this stage was asked whether the build goes on; -1 = not asked (yet). */
+    static long askedAt = -1;
 
     static void sample(long t, long done, long standing) { if (samples.isEmpty() || samples.get(samples.size() - 1)[0] < t) samples.add(new long[] { t, done, standing }); }
 
     /** Asked at the clean-up reserve of stage k (0-based) at run tick now. */
     static boolean goOn(int k, long now, long done, long standing) {
         sample(now, done, standing);
+        askedAt = now;
         need = Math.max(MIN, (long) Math.ceil(FRAC * targetCells));
         long[] then = samples.get(0);
         for (long[] s : samples) if (s[0] <= now - WIN) then = s;
@@ -103,9 +109,10 @@ public final class StageRun {
     }
 
     static String row(int k, long start, long ticks, String status, Judge.Result j, long done, String dec, long standing, long adopted, long adoptDiff, Builder b, long wallMs) {
+        long asked = askedAt < 0 ? -1 : askedAt - start; askedAt = -1;
         return String.join("\t", "" + (k + 1), CONT ? "cont" : "restart", "" + start, "" + ticks, status, j == null ? "" : j.pass ? "1" : "0",
             j == null ? "" : "" + j.missing, j == null ? "" : "" + j.wrong, j == null ? "" : "" + j.leftover, "" + done, "" + targetCells, "" + gain, "" + need, dec,
-            "" + standing, "" + adopted, "" + adoptDiff, "" + b.placed, "" + b.scaffoldPlaced, "" + b.scaffoldRemoved, "" + b.trips, "" + wallMs, "" + S, "" + MAX);
+            "" + standing, "" + adopted, "" + adoptDiff, "" + b.placed, "" + b.scaffoldPlaced, "" + b.scaffoldRemoved, "" + b.trips, "" + wallMs, "" + S, "" + MAX, "" + asked);
     }
 
     static Judge.Result judgeNow(Env env, Site site, Target target) {
@@ -118,7 +125,7 @@ public final class StageRun {
      *  earlier stage's bot, grid or trace buffers alive once the next stage has started (they held 2 GB on one large build). */
     public static Result run(Env env, BotClient client, Site site, Target target, java.util.function.Supplier<Grid> newGrid, Object[] hand, mcb.env.ServerOracle oracle, long wallLimitMs) {
         Builder b0 = (Builder) hand[0]; TraceWriter tw0 = (TraceWriter) hand[1]; hand[0] = hand[1] = null;
-        rows.clear(); samples.clear(); decision = ""; gain = -1; need = 0;
+        rows.clear(); samples.clear(); askedAt = -1; decision = ""; gain = -1; need = 0;
         Result r = new Result();
         long w0 = System.currentTimeMillis();
         final Builder[] cur = { b0 };
@@ -183,7 +190,7 @@ public final class StageRun {
                 Grid g2 = newGrid.get();
                 readWorld(env, g2);
                 if (tw0 != null) { tw0 = new TraceWriter(env, client, site, target, g2); client.tap = tw0; mcb.bot.Trace.sink = tw0; mcb.bot.Trace.full = TraceWriter.FULL; }
-                Builder b2 = new Builder(client, g2, site, oracle);
+                Builder b2 = new Builder(client, g2, site, oracle, BuildRun.rules());
                 b2.verbose = b.verbose;
                 b2.adoptStanding();
                 it.unimi.dsi.fastutil.ints.IntOpenHashSet now2 = b2.standingSet();

@@ -438,7 +438,7 @@ public final class SurvivalRun {
         try {
         while (true) {
             Site site = survey(client, grid, containers, target, ox, oy, oz, oracle, keep, st.ticks);
-            b = ClientPlanner.builder(client, grid, site, oracle, ClientRun.maxFall16);
+            b = gathered(ClientPlanner.builder(client, grid, site, oracle, ClientRun.maxFall16));
             b.keep.addAll(keep);
             care(b, hut);
             b.verbose = Boolean.getBoolean("mcb.verbose");
@@ -487,7 +487,7 @@ public final class SurvivalRun {
             } else {
             // walk back and pick up (as mcbc.Job after a death)
             Site s0 = survey(client, grid, containers, target, ox, oy, oz, oracle, keep, st.ticks);
-            Builder r2 = ClientPlanner.builder(client, grid, s0, oracle, ClientRun.maxFall16);
+            Builder r2 = gathered(ClientPlanner.builder(client, grid, s0, oracle, ClientRun.maxFall16));
             r2.keep.addAll(keep);
             care(r2, hut);
             r2.ticks = st.ticks; r2.maxTicks = TICK_LIMIT;
@@ -739,7 +739,7 @@ public final class SurvivalRun {
             site0.containerBlocks.add(c.pos.asLong());
             if (c.other != null) site0.containerBlocks.add(c.other.asLong());
         }
-        Builder reader = ClientPlanner.builder(client, grid, site0, oracle, ClientRun.maxFall16);
+        Builder reader = gathered(ClientPlanner.builder(client, grid, site0, oracle, ClientRun.maxFall16));
         reader.keep.addAll(keep);
         reader.ticks = ticks;
         reader.maxTicks = Long.MAX_VALUE;
@@ -1169,7 +1169,7 @@ public final class SurvivalRun {
             // among them: give up at once (the reset clears them)
             if (attempt > 0 && hostileNear(level, List.of(botAt(client)), 8)) { event(tw0, st.ticks, "recover_giveup", null, "hostile mobs at the bed"); return null; }
             Site s0 = survey(client, grid, containers, target, ox, oy, oz, oracle, keep, st.ticks);
-            Builder r2 = ClientPlanner.builder(client, grid, s0, oracle, ClientRun.maxFall16);
+            Builder r2 = gathered(ClientPlanner.builder(client, grid, s0, oracle, ClientRun.maxFall16));
             r2.keep.addAll(keep);
             care(r2, hut);
             r2.ticks = st.ticks; r2.maxTicks = TICK_LIMIT;
@@ -1411,5 +1411,11 @@ public final class SurvivalRun {
                 if (Block.getId(level.getBlockState(p.set(x, y, z))) != id) level.setBlock(p, Block.stateById(id), 2 | 16);
             }
         }
+    }
+
+    /** grassForDirt as the client's gathered build sets it (Job.java); MCB_GRASSFORDIRT=off: not. */
+    private static Builder gathered(Builder b) {
+        b.grassForDirt = !"off".equals(System.getenv("MCB_GRASSFORDIRT"));
+        return b;
     }
 }

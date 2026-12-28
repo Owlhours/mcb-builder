@@ -716,6 +716,9 @@ public class Body {
     /** Profile: ticks and count of follow's steps by kind (0 level, 1 up, 2 down), and of the stop at the end (3). */
     public final long[] stepTicks = new long[4], stepCount = new long[4];
 
+    /** More than a jump lifts (1.25): from right below a cell higher up than this there is no getting into it. */
+    static final double JUMP_MAX = 1.3;
+
     private boolean follow0(int[] path, int from, int n) {
         c.note("follow");
         int i = from;
@@ -780,9 +783,10 @@ public class Body {
             double moved = Math.abs(c.x() - lastX) + Math.abs(c.z() - lastZ) + Math.abs(c.y() - lastY);
             if (moved < 1e-4) { if (++stuck > 25) { c.releaseKeys(); return false; } } else stuck = 0;
             lastX = c.x(); lastZ = c.z(); lastY = c.y();
-            // fell somewhere we did not mean to go?
-            if (c.onGround() && c.y() < feet - 0.6 && c.y() < Math.min(feet, feetOf(path[Math.max(0, i - 1) * 3], path[Math.max(0, i - 1) * 3 + 1], path[Math.max(0, i - 1) * 3 + 2])) - 0.6
-                && !(cx() == wx && cz() == wz)) { c.releaseKeys(); return false; }
+            // fell somewhere we did not mean to go? Out of a jump's reach of the cell also right below it, and also when the
+            // cell before has no floor any more (that is why the bot fell; its height is NaN then)
+            double was = feetOf(path[Math.max(0, i - 1) * 3], path[Math.max(0, i - 1) * 3 + 1], path[Math.max(0, i - 1) * 3 + 2]);
+            if (c.onGround() && (feet - c.y() > JUMP_MAX ? !(c.y() >= was - 0.6) : c.y() < Math.min(feet, was) - 0.6 && !(cx() == wx && cz() == wz))) { c.releaseKeys(); return false; }
         }
         if (pi >= 0) { int kd = pi == n - 1 ? 3 : kindOf(path, pi); stepTicks[kd] += ticks - pt; stepCount[kd]++; }
         c.releaseKeys();
@@ -899,7 +903,12 @@ public class Body {
     /** Lets the body come to rest (on the ground, not sliding). */
     public void settle() {
         // (SWIM) in water: come up to the surface (jump held) instead of sinking to the bottom
-        if (Grid.SWIM && inWaterCell()) { surface(); return; }
+        // (but not in a shaft the surface leads nowhere from, and where the head is in air at the bottom: {@link #sinksOut})
+        if (Grid.SWIM && inWaterCell()) {
+            if (!Grid.WATERMOVE || !sinksOut()) { surface(); return; }
+            sinkDown();
+            return;
+        }
         // (a bot sneaking at an edge keeps sneaking: letting go would drop it off)
         if (holdSneak) c.keys(false, false, false, false, false, true, false); else c.releaseKeys();
         long t0 = ticks;
@@ -911,6 +920,63 @@ public class Body {
         if (c.onGround()) return false;
         int x = cx(), z = cz();
         return mcb.build.StateInfo.water[g.get(x, cy(), z)] || mcb.build.StateInfo.water[g.get(x, (int) Math.floor(c.eye().y), z)];
+    }
+    /** (MCB_WATERMOVE) Cells of a pool looked at for a way out; a larger one is a lake, there the bot comes up. */
+    static final int POOL = 64;
+    /** (MCB_WATERMOVE) At the surface of a pool no swim move leads out of, while a body that sinks comes to stand with its head in air:
+     *  849d57ac, a shaft two cells wide with a layer of water held up by signs. Kept up at the surface for every way it asked for, the
+     *  bot stayed there for 246,000 ticks; at the bottom it has the door. */
+    boolean sinksOut() {
+        int x = cx(), z = cz(), y = cy();
+        // where a body sinks to from here, and what its eyes are in there
+        int f = y, dry = 0;   // dry: cells fallen through since the last water, which takes a fall away
+        for (;; f--) {
+            int in = g.get(x, f, z);
+            if (hurtsToEnter(in)) return false;
+            dry = mcb.build.StateInfo.water[in] ? 0 : dry + 1;
+            if (f <= g.y0) return false;
+            if (!mcb.build.StateInfo.noCollision[g.get(x, f - 1, z)]) break;
+        }
+        int floor = g.get(x, f - 1, z);
+        if (hurtsToEnter(floor) || mcb.build.StateInfo.water[g.get(x, f + 1, z)]) return false;
+        // no deeper through air than a fall that does not hurt: 3 blocks (a floor lower than a full block counts too)
+        if (rules.fallDamage && dry * 16 + Math.max(0, 16 - mcb.build.StateInfo.colTop[floor]) > 48 && dry > 0) return false;
+        // the surface it floats at: this cell, or the one below when it bobs out of the water
+        int top = g.swimCell(x, y, z) ? y : g.swimCell(x, y - 1, z) ? y - 1 : Integer.MIN_VALUE;
+        if (top == Integer.MIN_VALUE) return false;
+        int[] qx = new int[POOL], qz = new int[POOL];
+        int n = 1;
+        qx[0] = x; qz[0] = z;
+        for (int k = 0; k < n; k++) for (int d = 0; d < 4; d++) {
+            int nx = qx[k] + BuildState.DXH[d], nz = qz[k] + BuildState.DZH[d];
+            if (!g.in(nx, top, nz)) return false;
+            if (g.swimCell(nx, top, nz)) {
+                boolean had = false;
+                for (int j = 0; j < n && !had; j++) had = qx[j] == nx && qz[j] == nz;
+                if (had) continue;
+                if (n == POOL) return false;
+                qx[n] = nx; qz[n++] = nz;
+            } else if (g.stand16(nx, top, nz) >= 0 && g.stand16(nx, top, nz) <= 9 || g.stand16(nx, top + 1, nz) == 0 && g.passable(qx[k], top + 2, qz[k])) return false;   // (a way out: Nav.swimMoves)
+        }
+        return true;
+    }
+    /** Fire, a lit campfire, a cactus ... (StateInfo.hazard), magma (hot), lava, and powder snow, which is in that table only with MCB_SNOWGUARD. */
+    private static boolean hurtsToEnter(int s) {
+        String n = mcb.build.StateInfo.blockName[s];
+        return mcb.build.StateInfo.hazard[s] || mcb.build.StateInfo.hot[s] || mcb.build.StateInfo.lava[s] || n != null && n.endsWith("powder_snow");
+    }
+    /** (MCB_WATERMOVE) times {@link #settle} let the body sink there */
+    public long shaftSinks;
+    /** (MCB_WATERMOVE) Down to the floor: no key, and not held at the surface by {@link WaterSteer} (about 40 ticks a block). */
+    private void sinkDown() {
+        shaftSinks++;
+        long t0 = ticks;
+        int from = cy();
+        c.releaseKeys();
+        water.sink = true;
+        try { for (int i = 0; i < 240 && !(c.onGround() && still(0.003)) && !c.dead(); i++) tick(); } finally { water.sink = false; }
+        settleTicks += ticks - t0;
+        if (verbose) System.out.println("[t" + ticks + "] water: no way out at the surface, sank from " + from + " to " + cy() + (c.onGround() ? ", stands" : ", does not stand"));
     }
     /** (SWIM) Hold jump until the body floats in a surface cell (Grid.swimCell) or stands; at most 80 ticks. */
     void surface() {

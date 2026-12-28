@@ -90,6 +90,8 @@ final class Pour {
     }
     /** MCB_FLUIDS_STRICT: poured fluid may run only into cells the schematic shows wet (else also into the build's air). */
     static final boolean STRICT = Sw.env("MCB_FLUIDS_STRICT") != null;
+    /** Where the bot has poured lava no way of its leads through the cells the lava will reach, dry as they may still be. */
+    static final boolean KEEP_OUT = Sw.env("MCB_FLUIDS_KEEPOUT") != null;
 
     /** Is the target cell i as it should be? */
     boolean done(int i) {
@@ -789,7 +791,8 @@ final class Pour {
         if (!waterDue && !lavaDue) return;
         if (waterDue) earlyAt = b.placed;
         lavaAt = b.placed;
-        if (body == null) { findBodies(); earlyDone = new java.util.BitSet(); }
+        if (body == null) findBodies();
+        if (earlyDone == null) earlyDone = new java.util.BitSet();   // (on its own: body may have been found by another caller first)
         if (lavaBoxes == null) {
             lavaBoxes = new java.util.ArrayList<>();
             for (int id = 0; id < bodyKind.size(); id++) {
@@ -1025,6 +1028,8 @@ final class Pour {
         int x = wx(i), y = wy(i), z = wz(i);
         int w = g.get(x, y, z);
         boolean ok = done(i) || (kind == Target.KIND_WATER ? StateInfo.water[w] : StateInfo.lava[w]);
+        // the walk to the next place led through the part of a lava trough that was still dry, and the lava came (507ec583)
+        if (ok && KEEP_OUT && kind == Target.KIND_LAVA) { b.nav.keepOutOf(bodyFlood.get(body[i])); b.unreachable.clear(); }
         if (ok) { pours++; if (b.verbose) b.log("pour " + ItemInfo.name(item) + " into " + b.rel(x, y, z) + " -> " + StateInfo.name(w)); }
         return ok;
     }

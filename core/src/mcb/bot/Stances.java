@@ -172,6 +172,7 @@ abstract class Stances extends Placing {
             }
             // (clean-up: not from a spot that what is being taken away is the only way out of)
             if (breaking && goingAway != null && !safeAfterRemoval(candX[k], candY[k], candZ[k])) { if (dbgUnsafe++ < 8) tries--; continue; }
+            if (breaking && Grid.LAVA_HANG && StateInfo.scaffolding[g.get(x, y, z)] && g.hangsOverLava(candX[k], candY[k], candZ[k], x, y, z)) { if (dbgUnsafe++ < 8) tries--; continue; }
             if (!route(candX[k], candY[k], candZ[k], 6000)) { if (verbose && nfRouteLogs++ < 40) log("(nf) stance " + rel(candX[k], candY[k], candZ[k]) + " for " + rel(x, y, z) + ": no route from " + rel(cx(), cy(), cz())); continue; }
             dbgNav++;
             best = new Stance(); best.x = candX[k]; best.y = candY[k]; best.z = candZ[k]; best.cost = nav.goalCost;

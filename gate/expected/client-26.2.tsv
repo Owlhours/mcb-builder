@@ -4,7 +4,7 @@ balcony	PASS	done	66	250	66	0	0	0	0	0	0	0	1	0	0	0	false	fb9ad58ad146141a
 bridge	PASS	done	154	850	162	2	0	0	0	0	8	0	1	0	0	0	false	1d39fa92cb9a94d4
 closed	PASS	done	153	955	165	4	0	0	0	0	12	0	1	0	0	0	false	74ea7723bfa175cb
 decor	PASS	done	57	181	57	0	0	0	0	0	0	0	1	0	0	0	false	37f0377d1bec704
-dome	PASS	done	229	2135	251	8	0	0	0	0	22	0	1	0	2	0	false	340dc551ba2f1ebc
+dome	PASS	done	229	2039	251	14	0	0	0	0	21	0	1	0	2	0	false	7df2da1fc2071e47
 furniture	PASS	done	63	262	62	0	0	0	0	0	0	0	1	0	0	0	false	bc7e74d19a117317
 gable	PASS	done	208	1118	216	2	0	0	0	0	8	0	1	0	0	0	false	37240810bac1226e
 garden	PASS	done	160	340	160	0	0	0	0	0	0	0	1	0	0	0	false	f4359d50e7bf179a

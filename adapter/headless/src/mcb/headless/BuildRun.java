@@ -58,6 +58,14 @@ public final class BuildRun {
     /** (cheat ladder) Called with the bot's client and the site once the bot has joined, before it starts. */
     public static java.util.function.BiConsumer<BotClient, Site> onStart;
     /** (climb experiment) the builder of the run in progress, for the runner's drop accounting */
+    /** MCB_DEPOT_FALLS=1 (off): the bot of a headless "depot" run plans as if falls hurt, with the client mod's limit (3.5 blocks a drop). Without it, it jumps
+     *  off its own high way unhurt and needs a new tower to get back (938251ef's clean-up: 128 towers). All else stays as in a headless run. */
+    static final boolean REAL_FALLS = "1".equals(System.getenv("MCB_DEPOT_FALLS"));
+    static mcb.bot.Rules rules() {
+        mcb.bot.Rules r = mcb.bot.Rules.headless();
+        if (REAL_FALLS) { r.fallDamage = true; r.maxFall16 = ClientRun.maxFall16; }
+        return r;
+    }
     public static Builder current;
 
     /** The rules oracle every run in this process shares (its tables are filled as items come up). */
@@ -119,7 +127,7 @@ public final class BuildRun {
         // (logistics) the depot keeps block drops off, except for shulker boxes the bot breaks: BotClient.boxDrops turns
         // drops on for that one break (huge round 2 turned them on for everything, so every broken temporary block
         // dropped too and filled the inventory)
-        Builder b = new Builder(client, grid, site, oracle);
+        Builder b = new Builder(client, grid, site, oracle, rules());
         current = b;
         b.maxTicks = tickLimit;
         b.wallLimitMs = wallLimitMs;

@@ -463,6 +463,9 @@ abstract class Scaffolds extends Stances {
      *  the clean-up only. Rope take-downs while building then fell more: client dev130 x3, runs hurt 91 -> 120, 31 hurts
      *  in undo against 3; no build won by it.) */
     public long topBad;
+    private static final boolean KEEP_PANES = Sw.env("MCB_KEEPPANES") != null;
+    /** MCB_KEEPPANES: ways with a loose block of its own, taken so as not to break finished glass. */
+    public long panesKept;
     boolean topMarked;
     final it.unimi.dsi.fastutil.ints.IntOpenHashSet topRefused = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     boolean removeScaffoldImpl(int i) {
@@ -531,8 +534,22 @@ abstract class Scaffolds extends Stances {
             // was stranded (424 cells never placed); without a plain way the block stays for later
             boolean nsnWas = noScaffoldNav;
             if (topMarked) noScaffoldNav = true;
-            boolean went;
-            try { went = goTo(st); } finally { noScaffoldNav = nsnWas; }
+            boolean went = false;
+            try {
+                // MCB_KEEPPANES: placing nothing, the way in from a lone block outside a wall went through the window beside it, and glass is lost
+                // (two panes for one dirt, and none left to put back: the build ended short of glass). So where breaking through is allowed: a way that
+                // spares such panes, then one that does with a loose block of its own (a step aside, in through the wall), then any.
+                if (KEEP_PANES && topMarked && forceMine && !nsnWas) {
+                    keepPanes = true;
+                    paneInWay = false;
+                    try {
+                        went = goTo(st);
+                        if (!went && paneInWay) { noScaffoldNav = false; unreachable.clear(); went = goTo(st); if (went) panesKept++; }
+                    } finally { keepPanes = false; noScaffoldNav = true; }
+                    if (!went && paneInWay) unreachable.clear();
+                    if (!went && paneInWay) went = goTo(st);
+                } else went = goTo(st);
+            } finally { noScaffoldNav = nsnWas; }
             if (!went) { if (TRACE && verbose && cleaning) log("could not go to " + rel(st.x, st.y, st.z) + " to break " + rel(x, y, z)); badStand.add(g.idx(st.x, st.y, st.z)); replans++; }
         }
         return !scaffold.contains(i);
@@ -616,6 +633,9 @@ abstract class Scaffolds extends Stances {
             // HANGGUARD (microint): not while standing on a scaffolding piece that hangs (no column of its own down to a
             // solid block) near this column, high enough for the fall to hurt - the column's fall takes the piece along
             if (hereOk && !depot && c.onGround() && hangsNear(x, y, z)) { hereOk = false; hangGuards++; }
+            // LAVA_HANG: nor from a piece over lava that this column may hold up, however low: the bot took down the ends of its own
+            // bridge over the lava it had poured and came down in it
+            if (hereOk && Grid.LAVA_HANG && g.hangsOverLava(cx(), cy(), cz(), x, y, z)) { hereOk = false; hangGuards++; }
             if (!hereOk) { unsafeSpots++; badStand.add(g.idx(cx(), cy(), cz())); }
             if (hereOk && findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 int top = y;

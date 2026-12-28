@@ -197,6 +197,13 @@ public final class Nav {
     private final IntOpenHashSet scaffold;
     /** Steps that failed when tried (from-cell, to-cell): not offered again. */
     public final it.unimi.dsi.fastutil.longs.LongOpenHashSet blockedEdges = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+    /** Cells that lava poured by the bot is about to run into ({@link Pour}): no step leads into one, feet or head, while they
+     *  are still dry; a body already in one may leave. A dry pocket stays right (a cell more only takes moves away, as blocked edges do);
+     *  a kept answer is asked for with the number of cells ({@link #keepOutN}: the set only grows). */
+    private IntOpenHashSet keepOut;
+    void keepOutOf(IntOpenHashSet cells) { if (keepOut == null) keepOut = new IntOpenHashSet(); keepOut.addAll(cells); }
+    int keepOutN() { return keepOut == null ? 0 : keepOut.size(); }
+    private boolean keptOut(int i, int x, int y, int z) { return keepOut.contains(i) || g.in(x, y + 1, z) && keepOut.contains(g.idx(x, y + 1, z)); }
     public static long edge(int from, int to) { return ((long) from << 32) | (to & 0xffffffffL); }
     private int[] stamp, cost, parent;
     private byte[] how;
@@ -397,6 +404,7 @@ public final class Nav {
         if (stamp[i] == epoch && (cost[i] <= c || once)) return;
         if (!blockedEdges.isEmpty() && blockedEdges.contains(edge(from, i))) return;
         if (extra != null && mine != null && !extra.allows(this, from, i, x, y, z, h)) return;
+        if (keepOut != null && keptOut(i, x, y, z) && !keptOut(from, g.xOf(from), g.yOf(from), g.zOf(from))) return;
         stamp[i] = epoch; cost[i] = c; parent[i] = from; how[i] = h;
         push((once ? 0 : c) + heuristic(x, y, z), i);
     }
@@ -836,7 +844,7 @@ public final class Nav {
     private static final class Replay {
         boolean live; long used;
         // the question
-        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, streamCost, towerPenalty, perchPenalty;
+        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, streamCost, towerPenalty, perchPenalty, keepOut;
         boolean hangFloor, gapOn, towersOn, freeStilts, scafRule, towerRuleSet, gapNow, wingOn, stiltOn;
         long[] blocked;
         // what it read
@@ -852,7 +860,7 @@ public final class Nav {
     private boolean rplSame(Replay r, int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         return r.sx == sx && r.sy == sy && r.sz == sz && r.gx == gx && r.gy == gy && r.gz == gz && r.maxExpand == maxExpand && r.effort == effort
             && r.extraEffort == extraEffort && r.onceAfter == onceAfter && r.startH == startH && r.maxFall16 == maxFall16 && r.climbH == climbH
-            && r.scaffoldPenalty == scaffoldPenalty && r.streamCost == streamCost && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.hangFloor == g.hangFloor
+            && r.scaffoldPenalty == scaffoldPenalty && r.streamCost == streamCost && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.keepOut == keepOutN() && r.hangFloor == g.hangFloor
             && r.gapOn == gapOn && r.towersOn == towersOn && r.freeStilts == freeStilts && r.scafRule == (scaffoldOk != null) && r.towerRuleSet == (towerRule != null);
     }
 
@@ -958,7 +966,7 @@ public final class Nav {
         if (!RPL && !exhausted) return res;   // (MCBX_PFQ2MEMO: dry answers only - never an out-of-budget or cut search)
         Replay r = new Replay();
         r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.onceAfter = onceAfter;
-        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.streamCost = streamCost; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty;
+        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.streamCost = streamCost; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty; r.keepOut = keepOutN();
         r.hangFloor = g.hangFloor; r.gapOn = gapOn; r.towersOn = towersOn; r.freeStilts = freeStilts; r.scafRule = scaffoldOk != null; r.towerRuleSet = towerRule != null;
         r.gapNow = gapNow; r.wingOn = rplWing; r.stiltOn = rplStilt;
         r.blocked = blocked;

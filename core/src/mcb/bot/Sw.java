@@ -20,7 +20,7 @@ public final class Sw {
         // faults of builds without supply chests: the way out ends beside the build and not in
         // it; glass is broken only when a spare one is carried; a block the build
         // waits for is first looked for where it lies about, on the roof too. =off turns each off.
-        Map.entry("MCB_RETURNCELL", "1"), Map.entry("MCB_OWNRESERVE", "1"), Map.entry("MCB_OWNDROPS", "1"),
+        Map.entry("MCB_RETURNCELL", "1"), Map.entry("MCB_OWNRESERVE", "1"), Map.entry("MCB_KEEPPANES", "1"), Map.entry("MCB_OWNDROPS", "1"),
         // The repair first makes its way without taking a finished block out (a leaf before a door).
         Map.entry("MCB_REPAIRTWICE", "1"),
         // vines that grew from the vines of the build are left where they are
@@ -32,6 +32,10 @@ public final class Sw {
         Map.entry("MCB_CATCH", "1"),
         // (WaterHold) every env; it read "off" as not set and could not be turned off
         Map.entry("MCB_WATERHOLD", "1"),
+        // no way through the dry part of a lava pool that is being poured: the bot burned in its own lava (507ec583)
+        Map.entry("MCB_FLUIDS_KEEPOUT", "1"),
+        // a scaffolding column is not broken from a bridge over lava that it holds up
+        Map.entry("MCB_LAVA_HANG", "1"),
         // default3's catch fix (owner 12-13: "have both on, this only seems like a good thing"): the side catch onto a
         // neighbouring column for a landing with no full flat top (falls of 6+ blocks), and the loose-block descend when
         // stranded high. Every env (each only acts where it can: falls that hurt / a stranded bot). =off turns either off.
@@ -102,6 +106,9 @@ public final class Sw {
         // (the drowning is mended) On again in every
         // env. It acts only in builds with water or lava to pour. MCB_FLUIDS=off turns it off.
         Map.entry("MCB_FLUIDS", "1"),
+        // watermove: the bot walks and swims by its own water handler
+        // (WaterSteer), in every env; swimming (Grid.SWIM) is on with it. MCB_WATERMOVE=off turns it off.
+        Map.entry("MCB_WATERMOVE", "1"),
         // default3's TOWERSTRIP (2026-12-11, owner rule: targeted BETTER on bad cells vs placebo 8/1 p 0.039, passes 2 -> 5;
         // no-harm seed 0 48 -> 49; depot + client guards OK): towers/pillars stay out of the columns next to a supply
         // container only, not the whole strip north of the box. Every env (the depot keeps the old rule); MCB_TOWERSTRIP=off.

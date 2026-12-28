@@ -91,7 +91,9 @@ class WaterCellTest {
     /** Once a water cell has been put off, a place it could not reach dry may be waded to again (a trip to the containers,
      *  the clean-up): neither the rule nor what the searches under it found out stays behind. */
     @Test void afterTheCellTheBotMayWadeAgain() throws Exception {
-        assertEquals("missing=1 result=" + Builder.DEFER + " way=true", run("after9", true, null, null));
+        assertEquals("missing=1 result=" + Builder.DEFER + " way=true", run("after9", true, "MCB_WATERMOVE", "off"));
+        // (with the water handler, the default, it wades to the cell and fills it)
+        assertEquals("missing=0 result=" + Builder.PLACED + " way=true", run("after9", true, null, null));
     }
 
     /** Dry stands are for the cells in water only: the block wanted on the island is waded to as before; the cell in the
@@ -132,8 +134,8 @@ class WaterCellTest {
 
     /** The searches' memories (switches, off by default): "no dry way" is no answer once wading is allowed again. */
     @Test void aRememberedSearchDoesNotAnswerForWading() throws Exception {
-        assertEquals("missing=0 dry=false wading=true", run("memory", true, "MCBX_PFDRY", "1"));
-        assertEquals("missing=0 dry=false wading=true", run("memory", true, "MCBX_PFREPLAY", "1"));
+        assertEquals("missing=0 dry=false wading=true", run("memory", true, "MCBX_PFDRY", "1", "MCB_WATERMOVE", "off"));
+        assertEquals("missing=0 dry=false wading=true", run("memory", true, "MCBX_PFREPLAY", "1", "MCB_WATERMOVE", "off"));
     }
 
     /** Read before the client world is declared, the switch would keep the off value: refused, as for the other switches. */
@@ -144,14 +146,14 @@ class WaterCellTest {
     // ------------------------------------------------------------------ the case in its own JVM
 
     static String build(String site, boolean client, String floodseal) throws Exception { return run(site, client, "MCB_FLOODSEAL", floodseal); }
-    static String run(String site, boolean client, String name, String value) throws Exception {
+    static String run(String site, boolean client, String... env) throws Exception {   // (env: names and values in turn; no value: not set)
         StringBuilder cp = new StringBuilder();
         for (Class<?> c : new Class<?>[] {Builder.class, WaterCellTest.class, it.unimi.dsi.fastutil.ints.IntOpenHashSet.class})
             cp.append(cp.isEmpty() ? "" : File.pathSeparator).append(Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI()));
         ProcessBuilder pb = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx256m", "-XX:+UseSerialGC",
             "-cp", cp.toString(), "mcb.bot.WaterCellTest", site, String.valueOf(client));
         pb.environment().keySet().removeIf(k -> k.startsWith("MCB"));
-        if (value != null) pb.environment().put(name, value);
+        for (int k = 0; k + 1 < env.length; k += 2) if (env[k + 1] != null) pb.environment().put(env[k], env[k + 1]);
         pb.redirectErrorStream(true);
         Process p = pb.start();
         String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

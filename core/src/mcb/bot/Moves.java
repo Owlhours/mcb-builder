@@ -700,6 +700,11 @@ abstract class Moves extends BuildState {
      */
     boolean enclosed() { return nav.exhausted && nav.expanded <= 64; }
 
+    /** (MCB_KEEPPANES) Set while a way is asked for that breaks no finished block which is lost when broken (glass) and has no spare, not even as the last resort. */
+    boolean keepPanes;
+    /** (With `keepPanes`.) Such a block was looked at and left out. */
+    boolean paneInWay;
+
     int mineTicks(int x, int y, int z) {
         if (!g.in(x, y, z) || y < g.oy) return -1;   // (never the ground the site stands on)
         if (!mayBreak(x, y, z)) return -1;           // (Rules.ownBlocksOnly: nothing outside the box but the bot's own blocks)
@@ -712,6 +717,7 @@ abstract class Moves extends BuildState {
         if (StateInfo.ice[w]) return -1;
         // what is broken is gone (nothing drops): only as many as the chests can make good
         if (!desperate && spare(StateInfo.item[w]) <= 0) return -1;
+        if (keepPanes && StateInfo.silk[w] && g.tgt[g.idx(x, y, z)] != 0 && spare(StateInfo.item[w]) <= 0) { paneInWay = true; return -1; }
         // nothing may hang on it or stand on it that would come off with it
         for (int d = 0; d < 6; d++) {
             int n = g.get(x + DX[d], y + DY[d], z + DZ[d]);
@@ -788,7 +794,7 @@ abstract class Moves extends BuildState {
         // before it asks for a route, a new plan is a new key (plans), and the one thing that really changes the
         // world between two questions of a plan - route() getting the bot unstuck - drops the kept searches.
         long key = plans;
-        for (int v : new int[] {here, towersOff ? 1 : 0, nav.startH, noScaffoldNav ? 1 : 0, haveTower ? 1 : 0, haveScaffold ? 1 : 0, nav.towersOn ? 1 : 0, relaxNext ? 1 : 0, nav.scaffoldPenalty, nav.towerPenalty, nav.effort}) key = key * 1000003L + v;
+        for (int v : new int[] {here, towersOff ? 1 : 0, nav.startH, noScaffoldNav ? 1 : 0, haveTower ? 1 : 0, haveScaffold ? 1 : 0, nav.towersOn ? 1 : 0, relaxNext ? 1 : 0, nav.scaffoldPenalty, nav.towerPenalty, nav.effort, nav.keepOutN()}) key = key * 1000003L + v;
         boolean ok = nav.searchKept(towersOff ? 1 : 0, key, cx(), cy(), cz(), x, y, z, maxExpand, this::scaffoldOk);
         if (ok && nav.keptWasResumed) return route(x, y, z, maxExpand);
         if (!ok && nav.expanded <= 400) { nav.dropKept(); return route(x, y, z, maxExpand); }
@@ -1369,7 +1375,9 @@ abstract class Moves extends BuildState {
 
     /** (SWIM) Through route cells from..to-1 that the planner reached by swimming: forward with jump held (it keeps the
      *  head at the surface and lifts the player out over a bank one block up), no sprint; a water cell counts as reached
-     *  when the body is near its middle, a bank cell when standing in it. */
+     *  when the body is near its middle and down at its level, a bank cell when standing in it. (Into water further down
+     *  it goes without a jump, and stays over the first cell while it falls: steering for the next cells in the air already, it came down on
+     *  the bank beside the water.) */
     boolean swim(int[] path, int from, int to) {
         long t0 = ticks;
         try {
@@ -1383,16 +1391,18 @@ abstract class Moves extends BuildState {
                 double lx = c.x(), lz = c.z();
                 while (true) {
                     double dx = wx + 0.5 - c.x(), dz = wz + 0.5 - c.z(), dist = Math.sqrt(dx * dx + dz * dz);
-                    if (water && !lastWater && cx() == wx && cz() == wz && dist < 0.45) break;
-                    if (water && lastWater && cx() == wx && cz() == wz && dist < 0.3) break;
+                    boolean above = water && c.y() >= wy + 1.0, ground = c.onGround();
+                    if (water && !above && cx() == wx && cz() == wz && dist < (lastWater ? 0.3 : 0.45)) break;
                     if (!water && c.onGround() && cx() == wx && cz() == wz && Math.abs(c.y() - (wy + Math.max(0, g.stand16(wx, wy, wz)) / 16.0)) < 0.05) break;
                     if (--budget < 0 || c.dead()) return false;
                     c.look(yawTo(dx, dz), 0f);
                     boolean fwd = dist > (water ? 0.15 : 0.1);
-                    c.keys(fwd, false, false, false, true, false, false);
+                    // (standing in water at its own level it goes on with jump held: along a bottom that hurts it is not to walk)
+                    boolean step = water && ground && (wy < cy() || wy == cy() && !StateInfo.water[g.get(cx(), wy, cz())]);
+                    c.keys(fwd, false, false, false, !step, false, false);
                     tick();
                     double mv = Math.abs(c.x() - lx) + Math.abs(c.z() - lz);
-                    if (mv < 1e-3) { if (++stuck > 40) return false; } else stuck = 0;
+                    if (mv < 1e-3 && !(above && !c.onGround())) { if (++stuck > 40) return false; } else stuck = 0;
                     lx = c.x(); lz = c.z();
                 }
             }
@@ -2009,7 +2019,7 @@ abstract class Moves extends BuildState {
             relaxNext, towersOff, haveTower, haveScaffold, helperCell, layerNow, java.util.Arrays.hashCode(colNext), tempBan, mine, teamTemp,
             nav.mine != null, nav.effort, nav.extraEffort, nav.towerPenalty, nav.scaffoldPenalty, nav.snowOn,
             goingAway == null ? "" : java.util.Arrays.toString(goingAway), java.util.Arrays.hashCode(g.cur),
-            scaffold.hashCode(), brokenOut.hashCode(), badStand.hashCode(), unreachable.hashCode(), nav.blockedEdges.hashCode());
+            scaffold.hashCode(), brokenOut.hashCode(), badStand.hashCode(), unreachable.hashCode(), nav.blockedEdges.hashCode(), nav.keepOutN());
     }
 
     boolean tunnelTo(int x, int y, int z) {

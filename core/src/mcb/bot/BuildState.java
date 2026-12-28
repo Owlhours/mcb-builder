@@ -356,7 +356,7 @@ abstract class BuildState extends Body {
     String rel(int x, int y, int z) { return (x - g.ox) + "," + (y - g.oy) + "," + (z - g.oz); }
 
     @Override protected void onBlockChange(int x, int y, int z, int state) {
-        int before = Trace2.ON && g.in(x, y, z) ? g.cur[g.idx(x, y, z)] : 0;
+        int before = g.in(x, y, z) ? g.cur[g.idx(x, y, z)] : 0;
         super.onBlockChange(x, y, z, state);
         if (!g.in(x, y, z)) return;
         if (Trace2.ON) {   // (huge: Trace2) target cells that came right / went wrong in the bot's picture
@@ -377,10 +377,18 @@ abstract class BuildState extends Body {
         if (exitValid && (StateInfo.air[state] || exitCells.contains(i))) exitValid = false;
         if (StateInfo.air[state] && scaffold.contains(i)) lastTempGone = ticks;   // (PICKUP: its drop is about to land)
         if (StateInfo.air[state]) { if (scaffold.remove(i)) { if (Trace.sink != null) Trace.sink.temp(ticks, x, y, z, false); scaffoldInColumn[col(x, z)]--; scaffoldRemoved++; churnGone.put(i, ticks); } }
-        else if (appeared.size() < 100000) appeared.add(i);
+        else if (!groundTurned(x, y, z, before, state) && appeared.size() < 100000) appeared.add(i);
         // a finished cell that changed again (toggled by a stray click, lost its support ...) is looked at once more
         if (g.tgt[i] != 0 && colNext != null && g.inBox(x, y, z) && colNext[col(x, z)] > y && changedAgain.size() < 100000) changedAgain.add(i);
     }
+
+    /** Outside the box, grass that turned to dirt (water ran over it) or dirt that grass spread onto: the same ground as before, not a block
+     *  that came there. Beside a spring the clean-up took such cells for the bot's own temporary blocks and dug the bank away, minutes on end
+     *  (seen at a spring). In the box the ground is cleared as before; so is one that is on the clean-up's list already. */
+    boolean groundTurned(int x, int y, int z, int before, int now) {
+        return !g.inBox(x, y, z) && (isBlock(before, "dirt") && isBlock(now, "grass_block") || isBlock(before, "grass_block") && isBlock(now, "dirt"));
+    }
+    private static boolean isBlock(int state, String name) { return state != 0 && name.equals(StateInfo.blockName[state]); }
 
     /** The last plain way found from the bot to the chests: the cells stood in, and every cell the body passes through. */
     final IntOpenHashSet exitNodes = new IntOpenHashSet(), exitCells = new IntOpenHashSet();

@@ -220,6 +220,19 @@ public final class Grid {
         scafDist = d; hangPiece = h;
     }
     /** WALK_WAY (Rust stand_info bit 18): a piece of scaffolding that hangs on its neighbours (distance != 0, bottom). */
+    /** LAVA_HANG (MCB_LAVA_HANG): no scaffolding column is taken down from a piece it may hold up, where that piece hangs over lava. */
+    static final boolean LAVA_HANG = Sw.env("MCB_LAVA_HANG") != null;
+    /** Would a body with its feet in (x, y, z) come down in lava when the scaffolding column at (px, pz) goes, from py up? True on a piece without a
+     *  column of its own down to something solid, within the seven steps scaffolding reaches, with lava as the first thing below that is not air. */
+    boolean hangsOverLava(int x, int y, int z, int px, int py, int pz) {
+        int fy = in(x, y, z) && StateInfo.scaffolding[get(x, y, z)] ? y : y - 1;
+        if (!in(x, fy, z) || !StateInfo.scaffolding[get(x, fy, z)] || fy < py || Math.abs(x - px) + Math.abs(z - pz) > 7) return false;
+        int yy = fy;
+        while (in(x, yy, z) && StateInfo.scaffolding[get(x, yy, z)]) yy--;
+        while (in(x, yy, z) && get(x, yy, z) == 0) yy--;
+        return in(x, yy, z) && StateInfo.lava[get(x, yy, z)];
+    }
+
     static boolean hangPiece(int s) { if (hangPiece == null) scafTables(); return hangPiece[s]; }
     /** The `distance` of a scaffolding state (0 for anything else). */
     static int scafDistance(int s) { if (hangPiece == null) scafTables(); return scafDist[s]; }

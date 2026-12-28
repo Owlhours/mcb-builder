@@ -28,10 +28,10 @@ class WaterSteerTest {
 
     /** A flat stone floor under y = 0; in it a channel of water of level x (x 0 .. 7) for z 0 (and more, {@code wide}). */
     private static final class World {
-        double x, z, vx, vz; float yaw; int keys; int wide;
+        double x, z, vx, vz; float yaw; int keys; int wide; boolean deep;
         World(double x, double z, int wide) { this.x = x; this.z = z; this.wide = wide; }
         int at(int bx, int by, int bz) {
-            if (by < 0) return STONE;
+            if (by < 0) return deep && by == -1 ? WATER : STONE;
             if (by > 0) return AIR;
             if (bz < 0 || bz >= wide) return wide > 2 ? AIR : STONE;
             return bx < 0 ? STONE : bx > 7 ? AIR : WATER + bx;
@@ -96,6 +96,16 @@ class WaterSteerTest {
                 assertEquals(0, h.keys);
             }
             assertTrue(Math.hypot(h.x - 3.5, h.z - 1.5) < 0.15, "held at yaw " + yaw + ": " + h.x + " " + h.z);
+        }
+        // deep water holds the body at the surface, but not one that is to go down (Body.sinkDown)
+        for (int sink = 0; sink < 2; sink++) {
+            World d = new World(3.5, 1.5, 3);
+            d.deep = true;
+            d.w.sink = sink == 1;
+            d.w.before();
+            assertEquals(sink == 1 ? 0 : 16, d.keys & 16, "jump held at the surface");
+            d.w.after();
+            assertEquals(0, d.keys);
         }
         // forward against the stream gets on; forward across it goes straight across
         World up = new World(5.5, 1.5, 3);
