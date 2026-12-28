@@ -82,7 +82,8 @@ public final class GrimLinter implements TraceTap {
 
     @Override public void beforeClick(int kind, BlockPos pos, Direction face, double hx, double hy, double hz, boolean forced) {
         var p = c.player;
-        long now = tick * 50;
+        // Grim measures wall time: with the timer on several sent ticks share one 50 ms server tick
+        long now = c.timer != null ? (long) c.tickStartMs() : tick * 50;
         if (kind == USE) {
             var held = p.getMainHandItem();
             if (!(held.getItem() instanceof net.minecraft.world.item.BlockItem bi)) return;

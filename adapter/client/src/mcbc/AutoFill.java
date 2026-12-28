@@ -33,6 +33,18 @@ final class AutoFill {
         return p != null && p.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
     }
 
+    /** The temporary block to fill in: one the builder takes for that ({@link Site}: no kind the target uses, standing already or not). Null: none is left. */
+    static Item temporary(mcb.build.Target target, Map<Item, Integer> want) {
+        List<String> kinds = new ArrayList<>(List.of("dirt", "netherrack", "cobblestone"));
+        kinds.addAll(List.of(Site.LOOSE));
+        for (String k : kinds) {
+            int state = mcb.build.StateInfo.defaultState(k);
+            Item t = mcb.mc.BlockFacts.item(mcb.build.StateInfo.item[state]);
+            if (!Site.uses(target, state) && !want.containsKey(t)) return t;
+        }
+        return null;
+    }
+
     /** Tops the job's containers up. Returns the line to tell the player, or null when there is nothing to say. */
     static String fill(Job job) {
         Minecraft mc = job.mc;
@@ -45,8 +57,8 @@ final class AutoFill {
             want.merge(mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(4, n / 10), Integer::sum);
         }
         if (job.fill != null) job.fill.need().forEach((it, n) -> want.merge(mcb.mc.BlockFacts.item(it), n, Integer::sum));
-        for (Item t : new Item[] {Items.DIRT, Items.NETHERRACK, Items.COBBLESTONE})
-            if (!want.containsKey(t)) { want.put(t, TEMP); break; }
+        Item temp = temporary(job.target, want);
+        if (temp != null) want.put(temp, TEMP);
         want.merge(Items.SCAFFOLDING, SCAFFOLDING, Integer::sum);
         var server = mc.getSingleplayerServer();
         var uuid = mc.player.getUUID();

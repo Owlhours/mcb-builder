@@ -30,7 +30,7 @@ class RestockFoodTest {
     }
 
     /** The bot stands beside an open-able chest: 36 slots and the chest's 27; a click opens it, shift-clicks move whole stacks. */
-    static final class Fake implements mcb.game.Client {
+    static class Fake implements mcb.game.Client {
         final Stack[] inv = new Stack[36], box = new Stack[27];
         boolean open;
         Stack hand = new Stack(AIR, 0);
@@ -151,6 +151,32 @@ class RestockFoodTest {
         s.item = b.scaffoldItem;
         assertTrue(b.swapIn(s, new java.util.HashMap<>()));
         assertEquals(35 * 64, count(c.inv, BREAD));
+        assertEquals(64, count(c.inv, b.scaffoldItem));
+    }
+
+    /** ... nor with the player's tools and what the run keeps: a stack the load needs goes instead. */
+    @Test void norAreToolsAndKeptItems() {
+        int pick = Item.getId(Items.DIAMOND_PICKAXE), torch = Item.getId(Items.TORCH);
+        Fake c = new Fake() {
+            @Override public boolean ownTool(int slot) { return inv[slot].getItem() == pick; }
+        };
+        for (int i = 0; i < 36; i++) c.inv[i] = new Stack(JUNK, 64);
+        c.inv[0] = new Stack(pick, 1);
+        c.inv[1] = new Stack(torch, 64);
+        Builder b = builder(c);
+        b.keep.add(torch);
+        b.restocking = true;
+        c.open = true;
+        b.mustFetch = mcb.build.ItemInfo.NONE;
+        c.box[0] = new Stack(b.scaffoldItem, 64);
+        Site.Stock s = b.stock.get(0);
+        s.item = b.scaffoldItem;
+        var need = new java.util.HashMap<Integer, Integer>();
+        need.put(JUNK, 34 * 64);
+        assertTrue(b.swapIn(s, need));
+        assertEquals(1, count(c.inv, pick));
+        assertEquals(64, count(c.inv, torch));
+        assertEquals(33 * 64, count(c.inv, JUNK));
         assertEquals(64, count(c.inv, b.scaffoldItem));
     }
 }

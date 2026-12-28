@@ -23,15 +23,16 @@ final class FillHands implements Filler.Hands {
     @Override public void start() { was = b.enter("fill"); b.restocking = true; }
 
     @Override public void tick() { b.tick(); }
-    @Override public boolean hold(int item) { return b.hold(item); }
+    @Override public boolean holdSlot(int slot) { return b.holdSlot(slot, true); }
     @Override public List<Site.Stock> stock() { return b.stock; }
     @Override public void survey() { b.survey(); }
     @Override public boolean supplied() { return !b.site.containerBlocks.isEmpty(); }
     @Override public boolean mine(int item) { return b.keep.contains(item); }
 
     @Override public boolean reach(int x, int y, int z) {
-        int standing = b.scaffold.size();
         if (near(b.cx(), b.cy(), b.cz(), x, y, z) && b.c.onGround()) { b.settle(); return true; }
+        if (up >= 0) { down(up); up = -1; }
+        int standing = b.scaffold.size();   // (counted once the last way is down: its pieces did not stand before this one)
         List<int[]> stands = stands(x, y, z);
         if (go(stands, WALKS, true)) return true;
         boolean ok = b.looseCarried() > 0 && go(stands, CLIMBS, false);
@@ -44,7 +45,6 @@ final class FillHands implements Filler.Hands {
     private int up = -1;
 
     private boolean go(List<int[]> stands, int tries, boolean walk) {
-        if (up >= 0) { down(up); up = -1; }
         boolean was = b.noScaffoldNav;
         b.noScaffoldNav = walk;
         try {

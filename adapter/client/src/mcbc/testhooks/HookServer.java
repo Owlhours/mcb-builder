@@ -120,6 +120,9 @@ final class HookServer {
         }
     }
 
+    /** The value as it is now: what changes later, on another thread, is no part of it. */
+    static com.google.gson.JsonElement tree(Object value) { return GSON.toJsonTree(value); }
+
     private static JsonObject parse(InputStream in) throws IOException {
         byte[] bytes = in.readNBytes(MAX_BODY_BYTES + 1);
         if (bytes.length > MAX_BODY_BYTES) throw new IOException("body over " + MAX_BODY_BYTES + " bytes");

@@ -144,6 +144,7 @@ public final class BotClient implements mcb.game.Client {
             screenLog = (screenLog + " open#" + o.getContainerId() + "@" + clientTicks).substring(Math.max(0, screenLog.length() - 200));
         } else if (p instanceof ClientboundContainerClosePacket cc) {
             openContainerId = -1;
+            screenClicks.clear();   // meant for the screen that is gone
             if (tap != null) tap.screen(false, true);
             screenLog = (screenLog + " close#" + cc.getContainerId() + "@" + clientTicks).substring(Math.max(0, screenLog.length() - 200));
         }
@@ -381,6 +382,24 @@ public final class BotClient implements mcb.game.Client {
     @Override public void clickSlot(int slot, int button, mcb.game.SlotClick type) { screenClicks.add(new int[] {slot, button, ContainerInput.valueOf(type.name()).ordinal()}); }
     @Override public int queuedSlotClicks() { return screenClicks.size(); }
 
+    /** (the survival runner's respawn) As a real client after a respawn, which has a new player and no screen: nothing held or clicked, an open screen
+     *  closed. A death during the box clear left keys and the attack button down; a chest open at the death stayed open. */
+    public void resetInput() {
+        releaseKeys();
+        useHeld = attackHeld = useClick = attackClick = keepUseClick = itemUse = false;
+        wantSlot = pendingAttack = -1;
+        forcedHit = null;
+        screenClicks.clear();
+        wantCloseScreen = wantOpenInventory = false;
+        if (screenOpen()) {
+            boolean wasContainer = openContainerId >= 0;
+            net.handleContainerClose(new ServerboundContainerClosePacket(wasContainer ? openContainerId : player.inventoryMenu.containerId));
+            openContainerId = -1;
+            inventoryScreen = false;
+            if (tap != null) tap.screen(false, wasContainer);
+        }
+    }
+
     // ------------------------------------------------------------------ the tick
     /**
      * A fingerprint of everything the bot did, tick by tick: the view, the keys, the clicks, the slot and screen
@@ -396,6 +415,8 @@ public final class BotClient implements mcb.game.Client {
 
     /** (checks) Run at the end of each tick; null: nothing. */
     public Runnable afterTick;
+    /** (checks) Run in each tick once the clicks are done, before the player and the server tick (in which the bot can die); null: nothing. */
+    public Runnable afterInput;
 
     // ---- (timer, MCB_TIMER) a timer client: several sent ticks per server tick, see TimerPlan ----
     /** The timer, or null (MCB_TIMER unset: the old code path, unchanged). */
@@ -409,6 +430,8 @@ public final class BotClient implements mcb.game.Client {
     private boolean serverThisTick = true, timerOnNow, keepUseClick;
     /** Virtual wall clock (ms) at the start of this client tick: the pacing below reads it as the client mod reads its clock. */
     private double nowMs;
+    /** (timer) The wall clock (ms) at the start of this client tick, for a tap that measures as a server would; 0 without a timer. */
+    public double tickStartMs() { return nowMs; }
     private double breakStartMs, breakNeedMs, lastBreakEndMs = -1e18, lastUseMs = -1e18;
     /** (timer) Ticks the timer was on, continues held back to keep breaks at real-time length / the 320 ms gap, use
      *  clicks held back to the vanilla real-time pace (4 ticks = 200 ms). */
@@ -421,7 +444,8 @@ public final class BotClient implements mcb.game.Client {
     private boolean pacing() { return timer != null && timerOnNow; }
 
     private void timerStart() {
-        if (team != null) throw new IllegalStateException("MCB_TIMER: not with a team (multibot)");
+        // a team's bots share one server tick, so the timer cannot act there; with only the Sw default and no gate it stays off anyway
+        if (team != null && (TIMER_SET || timerGate != null)) throw new IllegalStateException("MCB_TIMER: not with a team (multibot)");
         boolean was = timerOnNow;
         timerOnNow = !wantCrosshair && (timerGate == null ? TIMER_SET : timerGate.getAsBoolean());   // (bundle 12-11) no gate: on only if MCB_TIMER is set in the environment, not from the default (the client env has no gate; the always-on timer there held every break)
         if (timerOnNow && !was) timerToggles++;
@@ -472,9 +496,11 @@ public final class BotClient implements mcb.game.Client {
         boolean f = kForward, b = kBack, l = kLeft, r = kRight, j = kJump, sp = kSprint, ac = attackClick;
         kForward = kBack = kLeft = kRight = kJump = kSprint = false;
         useClick = attackClick = false;
+        BlockHitResult fh = forcedHit;   // it belongs to the click held back, not to the first held tick
+        forcedHit = null;
         for (int n = 0; n < 100 && pacing() && nowMs - lastUseMs < 200.0; n++) { useHolds++; tickOne(); }
         kForward = f; kBack = b; kLeft = l; kRight = r; kJump = j; kSprint = sp;
-        useClick = true; attackClick = ac;
+        useClick = true; attackClick = ac; forcedHit = fh;
     }
 
     private void tick0() {
@@ -514,6 +540,7 @@ public final class BotClient implements mcb.game.Client {
         useClick = false;
         attackClick = false;
         if (keepUseClick) { keepUseClick = false; useClick = true; }   // (timer) a use click held back by the pacing stays queued
+        if (afterInput != null) afterInput.run();
 
         // --- LocalPlayer tick: movement from key states (no keys reach the player while a screen is open) ---
         player.pendingKeys = screenOpen() ? Input.EMPTY : new Input(kForward, kBack, kLeft, kRight, kJump, kSneak, kSprint);
@@ -536,6 +563,7 @@ public final class BotClient implements mcb.game.Client {
             return;
         }
         wantCloseScreen = false;
+        screenClicks.clear();   // no screen is open: clicks queued after the server shut it must not run in the next one
         boolean attackedInstantly = false;
         if (pendingAttack >= 0) {
             net.minecraft.world.entity.Entity e = env.level.getEntity(pendingAttack);

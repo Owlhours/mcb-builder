@@ -469,9 +469,11 @@ abstract class Placing extends Moves {
             if (!aimGate(x, y, z, t)) { if (TRACE && verbose && failLogs++ < 300) log("adjust " + rel(x, y, z) + " " + StateInfo.name(now) + ": not in view from " + String.format("%.2f,%.2f,%.2f", e.x - g.ox, e.y - g.oy, e.z - g.oz)); break; }
             c.clickUse();
             tick();
-            if (g.get(x, y, z) == now) { tick(); if (g.get(x, y, z) == now) {
+            // (a note block changes on the server only: a further click before the answer to this one would go past the wanted note)
+            for (int w = 1; w < c.answerTicks(c.ownServer() ? 2 : 12) && g.get(x, y, z) == now; w++) tick();
+            if (g.get(x, y, z) == now) {
                 if (TRACE && verbose && failLogs++ < 300) log("adjust " + rel(x, y, z) + " " + StateInfo.name(now) + ": click did nothing; hit=" + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z) + " " + c.lastHit().faceName()) + " held=" + heldItem() + " sneaking=" + c.sneaking() + " screen=" + c.screenOpen());
-                break; } }
+                break; }
         }
     }
 
@@ -1059,6 +1061,10 @@ abstract class Placing extends Moves {
         return false;
     }
 
+    /** MCB_CLOSESEAL: placeClose asks whether the block would shut the bot in once more at the spot: from where it set out the answer was for another
+     *  place (always no from more than 6 blocks off), and the spot may lie inside the chamber the block closes. */
+    boolean closeSeal = Sw.env("MCB_CLOSESEAL") != null;
+
     /** See planClose: goes to the spot found there and places the block. */
     boolean placeClose(int x, int y, int z, int t, Spec sp) {
         if (verbose && CROUCH && crouchHere && crouchLogs < 30) log("placeClose called for " + rel(x, y, z) + " multi=" + sp.multi + " chest=" + sp.chest);
@@ -1110,6 +1116,7 @@ abstract class Placing extends Moves {
         }
         if (!(cx() == sx && cy() == sy && cz() == sz) || !centre(sx, sy, sz) || !hold(sp.item)) return false;
         settle();
+        if (closeSeal && sealsIn(x, y, z, sp.first)) { sealRefused = true; badStand.add(g.idx(sx, sy, sz)); return false; }
         // the last few tenths of a block, slowly
         for (int n = 0; n < 40; n++) {
             double dx = closeX - c.x(), dz = closeZ - c.z(), dist = Math.sqrt(dx * dx + dz * dz);
@@ -1169,6 +1176,7 @@ abstract class Placing extends Moves {
                     int t = g.tgt[i];
                     Spec sp = spec(t);
                     if (!sp.placeable || g.cur[i] != 0 || (count(sp.item) == 0 && !cheatGive(sp.item)) || bodyIn(x, y, z)) continue;
+                    if (sp.content != ItemInfo.NONE && count(sp.content) == 0) continue;   // (a pot without its plant: doCell fetches that)
                     if (climbSweeping && sweepAvoid.contains(i)) continue;
                     if (scaffoldInColumn[col(x, z)] != 0 && looseBelow(x, y, z)) continue;
                     if (placeFromHere(x, y, z, t, sp)) {

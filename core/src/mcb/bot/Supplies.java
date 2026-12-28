@@ -64,7 +64,7 @@ abstract class Supplies extends Scaffolds {
             Stack st = c.inventorySlot(inv);
             if (st.isEmpty() || isLoose(st.getItem()) || st.getItem() == towerItem || st.getItem() == mustFetch) continue;
             int it = st.getItem();
-            if (ownFood(it, need)) continue;
+            if (keepItem(it) || keep.contains(it) || c.ownTool(inv) || ownFood(it, need)) continue;   // (as in restock0Impl)
             long left = need.containsKey(it) ? Math.max(0, need.get(it) - (count(it) - st.getCount())) : 0;
             // what is carried beyond the need first, then the least needed
             long score = left <= 0 ? 1_000_000L + st.getCount() : -left;
@@ -173,6 +173,11 @@ abstract class Supplies extends Scaffolds {
     long lastReclaim;
     public long reclaimed;
 
+    /** MCB_NSNKEEP: picking up, reclaiming and restocking give {@link #noScaffoldNav} back as they found it. Without it the first drop picked
+     *  up in a pass that must not put anything up (the last clean-up and mending, BOUND) allowed new pieces for the rest of that pass. */
+    static final boolean NSN_KEEP = Sw.env("MCB_NSNKEEP") != null;
+    boolean nsnKeep = NSN_KEEP;
+
     boolean reclaimLoose() {
         if (!finiteSupply() || ticks - lastReclaim < 200 || !rope.isEmpty() || !c.onGround() || cleaning) return false;
         if (looseCarried() >= 16 || looseInStock()) return false;
@@ -205,8 +210,9 @@ abstract class Supplies extends Scaffolds {
                 }
                 if (best >= 0) {
                     boolean ok;
+                    boolean nsn = nsnKeep && noScaffoldNav;
                     noScaffoldNav = true;
-                    try { ok = removeScaffold(best); } finally { noScaffoldNav = false; }
+                    try { ok = removeScaffold(best); } finally { noScaffoldNav = nsn; }
                     if (ok) got++; else reclaimFailed.add(best);
                 }
             }
@@ -249,6 +255,7 @@ abstract class Supplies extends Scaffolds {
                     if (!isLoose(it) && it != towerItem) continue;
                     int x = li[k], y = li[k + 1], z = li[k + 2];
                     if (!g.in(x, y, z) || Math.abs(y - cy()) > 2 || (cx() == x && cy() == y && cz() == z)) continue;
+                    if (Nav.streamBeside(g, x, y, z)) continue;   // (as in collectDrops: not worth standing beside running water, or going past it)
                     if (ticks - collectFailed.getOrDefault(g.idx(x, y, z), Long.MIN_VALUE / 2) < 1200) continue;
                     double dx = x + 0.5 - c.x(), dz = z + 0.5 - c.z(), d = dx * dx + dz * dz;
                     if (d < bd) { bd = d; best = k; }
@@ -256,7 +263,7 @@ abstract class Supplies extends Scaffolds {
                 if (best < 0) break;
                 int x = li[best], y = li[best + 1], z = li[best + 2];
                 int had = looseCarried() + count(towerItem);
-                boolean ok = search(x, y, z, 6000) && travel();
+                boolean ok = search(x, y, z, 6000) && nav.goalCost < Nav.C_STREAM && travel();
                 for (int w = 0; w < 3 || w < c.answerTicks(3) && ok && looseCarried() + count(towerItem) <= had; w++) tick();
                 if (!ok || looseCarried() + count(towerItem) <= had) collectFailed.put(g.idx(x, y, z), ticks);
             }
@@ -310,7 +317,7 @@ abstract class Supplies extends Scaffolds {
                 if (best < 0) { pickWhy[round == 0 ? (li.length == 0 ? 4 : 5) : 6]++; break; }
                 int x = li[best], y = li[best + 1], z = li[best + 2];
                 int had = looseCarried() + count(towerItem) + (wantItem ? count(want) : 0);
-                boolean ok;
+                boolean ok, nsn = nsnKeep && noScaffoldNav;
                 noScaffoldNav = true;
                 try {
                     ok = search(x, y, z, 20000) && (wantItem || nav.goalCost < Nav.C_STREAM);
@@ -318,13 +325,13 @@ abstract class Supplies extends Scaffolds {
                     // walking reach - most of what is lost lies on its upper floors - is climbed to with the usual ways,
                     // which it takes in again (and picks up) after; only with loose blocks enough to climb, and not from
                     // its own way up
-                    if (!ok && pick && !onRope && looseCarried() >= 16 && (OWN_DROPS && wantItem || lyingAt(li, x, y, z) >= PICK_CLIMB_MIN)) {   // (wantItem: the build waits for it)
+                    if (!ok && !nsn && pick && !onRope && looseCarried() >= 16 && (OWN_DROPS && wantItem || lyingAt(li, x, y, z) >= PICK_CLIMB_MIN)) {   // (wantItem: the build waits for it)
                         noScaffoldNav = false;
                         ok = search(x, y, z, 20000) && (wantItem || nav.goalCost < Nav.C_STREAM);
                         if (ok) pickClimbs++;
                     }
                     ok = ok && travel();
-                } finally { noScaffoldNav = false; }
+                } finally { noScaffoldNav = nsn; }
                 for (int w = 0; w < 3 || w < c.answerTicks(3) && ok && looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) <= had; w++) tick();
                 collectWalks++;
                 if (!ok || looseCarried() + count(towerItem) + (wantItem ? count(want) : 0) <= had) collectFailed.put(g.idx(x, y, z), ticks);
@@ -366,16 +373,41 @@ abstract class Supplies extends Scaffolds {
         int before = lyingAround(x, y, z, r);
         if (before == 0) return 0;
         if (looseCarried() < 32 && looseInStock()) {
-            fetchOnly = new LinkedHashMap<>();
-            fetchOnly.put(scaffoldItem, 64);
-            try { restock0(0); } finally { fetchOnly = null; }
+            fetchOnly = looseLoad(64);
+            // (what it picked up on foot stays with it, its food too: this builder was told of none)
+            java.util.Set<Integer> mine = new java.util.HashSet<>();
+            if (freeSlots() > 1) for (int i = 0; i < 36; i++) { Stack st = c.inventorySlot(i); if (!st.isEmpty() && !isLoose(st.getItem()) && !keep.contains(st.getItem())) mine.add(st.getItem()); }
+            keep.addAll(mine);
+            restocking = true;   // (else tick() shuts the chest's screen as one it did not open)
+            try { restock0(0); } finally { fetchOnly = null; restocking = false; keep.removeAll(mine); }
             checkScaffold();
         }
-        pickUpAround(x, y, z, r, Math.max(1, maxTicks - (ticks - start)), true);
-        if (!rope.isEmpty()) undoRope();
-        // (what it put up on the way and could not take down with the rope: the build that follows does not know it)
-        if (!scaffold.isEmpty()) cleanup();
+        boolean towersWas = towersOff;
+        towersOff |= count(towerItem) == 0;   // (what the chests hold of it does not help on this climb: up on loose blocks)
+        try {
+            pickUpAround(x, y, z, r, Math.max(1, maxTicks - (ticks - start)), true);
+            if (!rope.isEmpty()) undoRope();
+            // (what it put up on the way and could not take down with the rope: the build that follows does not know it)
+            if (!scaffold.isEmpty()) cleanup();
+        } finally { towersOff = towersWas; }
         return Math.max(0, before - lyingAround(x, y, z, r));
+    }
+
+    /** Loose blocks up to n in all, of the kinds the containers hold: the one in use first, then the one they hold most of. */
+    private Map<Integer, Integer> looseLoad(int n) {
+        List<Integer> kinds = new ArrayList<>();
+        for (int st : looseStates) if (!kinds.contains(StateInfo.item[st])) kinds.add(StateInfo.item[st]);
+        kinds.remove((Integer) scaffoldItem);
+        kinds.sort(java.util.Comparator.comparingInt(it -> -inDepot(it)));
+        kinds.add(0, scaffoldItem);
+        Map<Integer, Integer> load = new LinkedHashMap<>();
+        int left = n - looseCarried();
+        for (int it : kinds) {
+            int take = Math.min(left, inDepot(it));
+            if (count(it) + take > 0) load.put(it, count(it) + take);   // (carried ones too: else they went into the chest)
+            left -= take;
+        }
+        return load;
     }
 
     /** The items lying within r of (x, y, z). */
@@ -393,6 +425,7 @@ abstract class Supplies extends Scaffolds {
         long start = ticks;
         int before = carriedItems();
         String old = enter("collect");
+        boolean nsn = nsnKeep && noScaffoldNav;
         noScaffoldNav = !climb;
         it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap failed = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
         boolean walkedThere = false;
@@ -423,7 +456,7 @@ abstract class Supplies extends Scaffolds {
                 }
                 int ix = li[best], iy = li[best + 1], iz = li[best + 2];
                 int had = carriedItems();
-                boolean ok = (cx() == ix && cy() == iy && cz() == iz) || (search(ix, iy, iz, 100000) && travel());
+                boolean ok = (cx() == ix && cy() == iy && cz() == iz) || (search(ix, iy, iz, 100000) && travel()) || besideEdge(ix, iy, iz);
                 for (int w = 0; w < c.answerTicks(12) && ok && carriedItems() <= had; w++) tick();   // (an item can be picked up only after a moment)
                 collectWalks++;
                 if (!ok || carriedItems() <= had) {
@@ -431,10 +464,21 @@ abstract class Supplies extends Scaffolds {
                     if (verbose) log("pick up: no item from " + rel(ix, iy, iz) + (ok ? " (got there)" : " (no way there)") + " climb=" + climb + " loose=" + looseCarried() + " cell=" + StateInfo.name(g.get(ix, iy, iz)) + " below=" + StateInfo.name(g.get(ix, iy - 1, iz)));
                 }
             }
-        } finally { noScaffoldNav = false; activity = old; }
+        } finally { noScaffoldNav = nsn; activity = old; }
         int got = Math.max(0, carriedItems() - before);
         collected += got;
         return got;
+    }
+
+    /** An item over nothing lies on the edge of a block beside its cell: to a cell beside it with a floor (the reach is a block). */
+    private boolean besideEdge(int x, int y, int z) {
+        if (!g.in(x, y - 1, z) || g.get(x, y - 1, z) != 0) return false;
+        for (int[] d : new int[][] {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}}) {
+            int nx = x + d[0], nz = z + d[1];
+            if (!g.in(nx, y, nz) || !g.in(nx, y + 1, nz) || g.get(nx, y, nz) != 0 || g.get(nx, y + 1, nz) != 0 || g.get(nx, y - 1, nz) == 0) continue;
+            if ((cx() == nx && cy() == y && cz() == nz) || (search(nx, y, nz, 100000) && travel())) return true;
+        }
+        return false;
     }
 
     /** The first cell at or below (x, y, z) the bot could stand in: two free cells over a solid one. */
@@ -1094,6 +1138,7 @@ abstract class Supplies extends Scaffolds {
 
     int workX = Integer.MIN_VALUE, workZ;
     void restock(int fromLayer) {
+        boolean wasRestocking = restocking;   // (inside FillHands: it stays on after this)
         restocking = true;
         if (Trace.sink != null) Trace.sink.event(ticks, "restock_start", Trace.NO, 0, 0, "carried temp " + count(scaffoldItem) + "/" + count(towerItem) + (mustFetch != mcb.build.ItemInfo.NONE ? ", for " + mcb.build.ItemInfo.name(mustFetch) : ""));
         workX = cx(); workZ = cz();
@@ -1101,7 +1146,7 @@ abstract class Supplies extends Scaffolds {
             restock0(fromLayer);
             if (shulkerOn()) packBoxes(fromLayer);   // (huge round 2: SHULKER)
         } finally {
-            restocking = false;
+            restocking = wasRestocking;
         }
         if (Trace.sink != null) Trace.sink.event(ticks, "restock_end", Trace.NO, 0, 0, "carried temp " + count(scaffoldItem) + "/" + count(towerItem) + (stranded ? ", stranded" : ""));
         if (Trace.sink != null && count(scaffoldItem) == 0) Trace.sink.event(ticks, "out_of_temp", Trace.NO, 0, 0, "no loose blocks after restock");
@@ -1373,7 +1418,7 @@ abstract class Supplies extends Scaffolds {
         Map<Integer, Integer> missing = new LinkedHashMap<>();
         for (var e : need.entrySet()) { int m = e.getValue() - count(e.getKey()); if (m > 0) missing.put(e.getKey(), m); }
         if (missing.isEmpty()) return;
-        for (Site.Stock s : stock) {
+        for (Site.Stock s : shutLast()) {
             if (s.count <= 0) continue;
             Integer m = missing.get(s.item);
             if (m == null || m <= 0) continue;
@@ -1386,6 +1431,8 @@ abstract class Supplies extends Scaffolds {
         List<Integer> order = new ArrayList<>(need.keySet());
         todo.sort(java.util.Comparator.comparingInt(st -> order.indexOf(st.item)));
         boolean tidied = false;
+        java.util.Set<Long> shut = new java.util.HashSet<>();   // (registered containers this trip found no way to)
+        boolean opened = false;
         int k = 0, roundsK = 0, lastK = -1;
         while (k < todo.size()) {
             Site.Stock first = todo.get(k);
@@ -1396,11 +1443,11 @@ abstract class Supplies extends Scaffolds {
             if (k == lastK) { if (++roundsK > 20) { restockGuards++; k++; continue; } } else { lastK = k; roundsK = 0; }
             int ax = standX(first), ay = standY(first), az = standZ(first);
             if (!(cx() == ax && cy() == ay && cz() == az)) {
-                boolean ok = false;
+                boolean ok = false, nsn = nsnKeep && noScaffoldNav;
                 for (int attempt = 0; attempt < 2 && !ok; attempt++) {
                     // a route may not need more scaffolding than the bot still carries
                     ok = search(ax, ay, az, 200000);
-                    if (ok && shortOfScaffold()) { noScaffoldNav = true; ok = search(ax, ay, az, 200000); noScaffoldNav = false; }
+                    if (ok && shortOfScaffold()) { noScaffoldNav = true; ok = search(ax, ay, az, 200000); noScaffoldNav = nsn; }
                     ok = ok && travel();
                 }
                 for (int attempt = 0; attempt < 2 && !ok && !mendOnly; attempt++) {
@@ -1408,7 +1455,7 @@ abstract class Supplies extends Scaffolds {
                     nav.mine = this::mineTicks;
                     nav.effort = 20;
                     ok = search(ax, ay, az, 200000);
-                    if ((ok && shortOfScaffold()) || (!ok && attempt == 1)) { noScaffoldNav = true; ok = search(ax, ay, az, 400000); noScaffoldNav = false; }
+                    if ((ok && shortOfScaffold()) || (!ok && attempt == 1)) { noScaffoldNav = true; ok = search(ax, ay, az, 400000); noScaffoldNav = nsn; }
                     if (!ok && attempt == 1) { pocket = enclosed(); desperate = true; ok = search(ax, ay, az, 400000); if (!ok && pocket) { reckless = true; try { ok = search(ax, ay, az, 400000); } finally { reckless = false; } if (ok) recklessWays++; } desperate = false; if (ok && pocket) pocketWays++; pocket = false; }
                     nav.mine = null;
                     nav.effort = 1;
@@ -1452,6 +1499,12 @@ abstract class Supplies extends Scaffolds {
                             log(sb4.toString());
                         }
                     }
+                    // (registered containers) another one may hold the same, or something else that is wanted
+                    if (!depot && !c.dead()) {
+                        boolean more = planWithout(first, todo, k, need, order, shut);
+                        if (more && shut.size() < SHUT_MAX) { log("restock: no way to the container at " + rel(first.chestX, first.chestY, first.chestZ) + ", going on with " + (todo.size() - k) + " stacks elsewhere"); lastK = -1; continue; }
+                        if (!more && opened) break;
+                    }
                     stranded = true; strandedTick = ticks; return;
                 }
                 stranded = false;
@@ -1470,6 +1523,8 @@ abstract class Supplies extends Scaffolds {
             if (!c.containerOpen()) { tick(); if (!c.containerOpen()) {
                 if (verbose && chestLogs++ < 20) log("chest at " + rel(first.chestX, first.chestY, first.chestZ) + " did not open; hit=" + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z) + " " + StateInfo.name(g.get(c.lastHit().x, c.lastHit().y, c.lastHit().z))) + " above=" + StateInfo.name(g.get(first.chestX, first.chestY + 1, first.chestZ)) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " screen=" + c.screenOpen() + " sneaking=" + c.sneaking());
                 k++; continue; } }
+            opened = true;
+            shutAt.remove(mcb.game.Pos.pack(first.chestX, first.chestY, first.chestZ));
             // make room: put back what this load does not call for, and whole stacks beyond what it calls for
             boolean deposited = false;
             for (int inv = 0; inv < 36 && !tidied; inv++) {
@@ -1550,6 +1605,54 @@ abstract class Supplies extends Scaffolds {
             c.closeScreen();
             tick();
         }
+        if (!shut.isEmpty()) {
+            // cut off all the same, if the item in hand or the temporary blocks are only where there is no way to
+            stranded = true;   // (so that a kind of loose block it carries takes over from one it cannot get)
+            switchLoose();
+            boolean cut = false;
+            for (Site.Stock s : stock) {
+                if (s.count <= 0 || missingNow(need, s.item) <= 0 || !shut.contains(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ))) continue;
+                cut |= s.item == mustFetch && count(s.item) == 0 || isLoose(s.item) && (looseCarried() < 64 || s.item == scaffoldItem && count(s.item) < 64) || s.item == towerItem && count(s.item) < 64;
+            }
+            stranded = cut;
+            if (cut) strandedTick = ticks;
+        }
+    }
+
+    /** (Registered containers) A trip gives up, cut off, once it found no way to this many: each costs up to ten searches (0.3 s of
+     *  the bot's time on a large site), and mostly it is the bot that is shut in. */
+    static final int SHUT_MAX = 4;
+    /** ... and when a trip last found no way to a container: those are gone to last, the longest ago first, so the next trip tries others. */
+    private final Map<Long, Long> shutAt = new java.util.HashMap<>();
+    private List<Site.Stock> shutLast() {
+        if (shutAt.isEmpty()) return stock;
+        List<Site.Stock> l = new ArrayList<>(stock);
+        l.sort(java.util.Comparator.comparingLong(s -> shutAt.getOrDefault(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ), -1L)));
+        return l;
+    }
+
+    /** (Registered containers) No way to this one: its stacks leave the trip's list (from entry k on), and what they were to
+     *  give is planned from the containers not shut off. False if nothing is left to go for. */
+    private boolean planWithout(Site.Stock at, List<Site.Stock> todo, int k, Map<Integer, Integer> need, List<Integer> order, java.util.Set<Long> shut) {
+        long key = mcb.game.Pos.pack(at.chestX, at.chestY, at.chestZ);
+        shut.add(key);
+        shutAt.put(key, ticks);
+        List<Site.Stock> rest = todo.subList(k, todo.size());
+        java.util.Set<Integer> lost = new java.util.LinkedHashSet<>();
+        for (Site.Stock s : rest) if (shut.contains(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ))) lost.add(s.item);
+        rest.removeIf(s -> s.count <= 0 || shut.contains(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ)));
+        for (int it : lost) {
+            int m = missingNow(need, it);
+            for (Site.Stock s : rest) if (s.item == it) m -= s.count;
+            for (Site.Stock s : shutLast()) {
+                if (m <= 0) break;
+                if (s.count <= 0 || s.item != it || rest.contains(s) || shut.contains(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ))) continue;
+                rest.add(s);
+                m -= s.count;
+            }
+        }
+        rest.sort(java.util.Comparator.comparingInt(st -> order.indexOf(st.item)));
+        return !rest.isEmpty();
     }
 
     /** (multibot) A partner draws on the same chests: what was taken beyond what is
@@ -1613,6 +1716,8 @@ abstract class Supplies extends Scaffolds {
     }
     /** Ticks of the last full failure (all waits used): another full round only after SUPPLY_WAIT * SUPPLY_WAITS more. */
     long supplyFailTick = -1_000_000;
+    /** ... and of each container's own last failure: until then another container is still looked at once, without waits. */
+    final java.util.HashMap<Integer, Long> supplyFailAt = new java.util.HashMap<>();
 
     int recoverAccess(Site.Stock first, boolean mayRescan) {
         int x = first.chestX, y = first.chestY, z = first.chestZ;
@@ -1623,9 +1728,11 @@ abstract class Supplies extends Scaffolds {
             if (mayRescan && supplyRescan(x, y, z) > 0) return 2;
             return 0;
         }
-        if (ticks - supplyFailTick < (long) SUPPLY_WAIT * SUPPLY_WAITS) return -1;
         int ckey = (x * 31 + y) * 31 + z;
-        int rounds = WAIT_CAP && supplyFullFails.getOrDefault(ckey, 0) >= 2 ? 0 : SUPPLY_WAITS;
+        long again = (long) SUPPLY_WAIT * SUPPLY_WAITS;
+        if (ticks - supplyFailAt.getOrDefault(ckey, -1_000_000L) < again) return -1;
+        boolean once = ticks - supplyFailTick < again;
+        int rounds = once || WAIT_CAP && supplyFullFails.getOrDefault(ckey, 0) >= 2 ? 0 : SUPPLY_WAITS;
         for (int round = 0; round <= rounds && !c.dead(); round++) {
             if (round > 0) {
                 // (survmid) MCB_SUPPLYWAITCAP: waiting only helps against what passes (mobs at the way, the night); when the
@@ -1644,8 +1751,10 @@ abstract class Supplies extends Scaffolds {
                 return 1;
             }
         }
-        supplyFails++; supplyFailTick = ticks;
-        if (WAIT_CAP) supplyFullFails.merge((first.chestX * 31 + first.chestY) * 31 + first.chestZ, 1, Integer::sum);
+        supplyFails++; supplyFailAt.put(ckey, ticks);
+        if (once) return -1;
+        supplyFailTick = ticks;
+        if (WAIT_CAP) supplyFullFails.merge(ckey, 1, Integer::sum);
         if (mayRescan && supplyRescan(x, y, z) > 0) return 2;
         return -1;
     }
@@ -1780,6 +1889,8 @@ abstract class Supplies extends Scaffolds {
         java.util.Set<Long> seen = new java.util.HashSet<>();
         for (Site.Stock s : stock) if (seen.add(mcb.game.Pos.pack(s.chestX, s.chestY, s.chestZ))) keys.add(s);
         for (Site.Stock first : keys) {
+            // (a build from the inventory alone: the start cell that stands in for the containers - a click there put the item in hand down)
+            if (!depot && supplyBlocks.isEmpty() && !isContainerHere(first.chestX, first.chestY, first.chestZ)) continue;
             boolean ok = (cx() == standX(first) && cy() == standY(first) && cz() == standZ(first)) || (search(standX(first), standY(first), standZ(first), 200000) && travel());
             if (!ok && SUPPLY_FIX && !depot) ok = recoverAccess(first, false) == 1;
             if (!ok) { surveyFailures.add(first.chestX + " " + first.chestY + " " + first.chestZ + ": no way there"); continue; }

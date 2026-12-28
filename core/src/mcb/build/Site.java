@@ -138,16 +138,56 @@ public final class Site {
             int extra = StateInfo.contentItem[id];
             if (extra != ItemInfo.NONE) need.merge(extra, perState[id], Integer::sum);
         }
-        // (idea-fluids, MCB_FLUIDS) the buckets for the source cells: one lava bucket per lava source (lava does not
-        // renew); water buckets up to FLUID_WATER_CAP (the bot fills its empty ones again at a renewing source of its own)
+        addFluidBuckets(need);
+        addWorkTools(need, perState);
+        return need;
+    }
+
+    /**
+     * (multibot) What {@link #requirements} asks for besides the blocks, dealt out to n bots with chests of their own: the work tools (not the buckets:
+     * see {@link #addFluidBuckets}, MCB_MULTIPOUR). Each kind goes by the cells it is for in the bot's own columns ({@code owner}: x + z * sx -> bot), rounded
+     * up, the reserve (at least resMin, resFrac of the need) included. So the bots together get at most one more of a kind each than one depot holds.
+     */
+    public List<Map<Integer, Integer>> sharedWork(int[] owner, int n, int resMin, double resFrac) {
+        int layer = target.sx * target.sz;
+        int[] all = new int[StateInfo.N];
+        int[][] own = new int[n][StateInfo.N];
+        for (int i = 0; i < target.ids.length; i++) {
+            int k = owner[i % layer];
+            all[target.ids[i]]++; own[k][target.ids[i]]++;
+        }
+        Map<Integer, Integer> need = new LinkedHashMap<>();
+        addWorkTools(need, all);
+        int hoe = ItemInfo.byName("iron_hoe");
+        List<Map<Integer, Integer>> out = new ArrayList<>();
+        for (int k = 0; k < n; k++) {
+            Map<Integer, Integer> m = new LinkedHashMap<>();
+            for (Map.Entry<Integer, Integer> e : need.entrySet()) {
+                int it = e.getKey(), c = e.getValue();
+                int tool = it == hoe ? 4 : 3;
+                long mine = worked(own[k], tool), whole = worked(all, tool);
+                if (mine > 0) m.put(it, (int) (((c + Math.max(resMin, (int) (c * resFrac))) * mine + whole - 1) / whole));
+            }
+            out.add(m);
+        }
+        return out;
+    }
+    private static long worked(int[] perState, int tool) {
+        long n = 0;
+        for (int id = 1; id < StateInfo.N; id++) if (perState[id] != 0 && StateInfo.workTool[id] == tool) n += perState[id];
+        return n;
+    }
+
+    /** (idea-fluids, MCB_FLUIDS) the buckets for the source cells: one lava bucket per lava source (lava does not
+     *  renew); water buckets up to FLUID_WATER_CAP (the bot fills its empty ones again at a renewing source of its own) */
+    public void addFluidBuckets(Map<Integer, Integer> need) {
         if (Target.FLUIDS && target.fluid != null) {
             long w = target.waterSources + target.waterlogged, l = target.lavaSources;
             if (w > 0 && ItemInfo.WATER_BUCKET >= 0) need.merge(ItemInfo.WATER_BUCKET, (int) Math.min(w, FLUID_WATER_CAP), Integer::sum);
             if (l > 0 && ItemInfo.LAVA_BUCKET >= 0) need.merge(ItemInfo.LAVA_BUCKET, (int) Math.min(l, FLUID_LAVA_CAP), Integer::sum);
         }
-        addWorkTools(need, perState);
-        return need;
     }
+
     /**
      * (MCB_FLUIDS) Buckets of water (or lava) a player has to bring for what is still missing: one for each source (for water also each
      * waterlogged) cell that is not so yet, the cap of {@link #requirements} at most. 0 without the switch.
@@ -158,7 +198,10 @@ public final class Site {
         int n = 0;
         for (int i = 0; i < target.ids.length; i++) {
             int f = target.fluid[i];
-            if (f != 0 && StateInfo.lava[f] == lava && now[i] != f) n++;
+            if (f == 0 || StateInfo.lava[f] != lava || now[i] == f) continue;
+            // (as Pour.done: a wet block of the right kind will do, whatever a fence arm or a leaf's distance says)
+            if (!StateInfo.fluid[f] && StateInfo.dewater[now[i]] != now[i] && StateInfo.canon[StateInfo.dewater[now[i]]] == StateInfo.canon[target.ids[i]]) continue;
+            n++;
         }
         return Math.min(n, lava ? FLUID_LAVA_CAP : FLUID_WATER_CAP);
     }

@@ -64,7 +64,7 @@ public final class TestHooks {
         GameStateProviders.registerDefaults();
         AreaTaskHook.install();
         HookServer candidate = new HookServer(config.token())
-            .route("GET", "/state", body -> onClient(HookRegistry::snapshot))
+            .route("GET", "/state", body -> onClient(() -> HookServer.tree(HookRegistry.snapshot())))   // (made into JSON on the client thread: it holds the run's own live maps)
             .route("GET", "/ui", body -> onClient(UiGeometry::describe))
             .route("POST", "/project", body -> onClient(() -> UiGeometry.project(
                 number(body, "x"), number(body, "y"), number(body, "z"))))

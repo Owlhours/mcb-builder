@@ -14,6 +14,12 @@ public final class Driver {
     private Driver() { }
 
     public static volatile Job job;
+
+    /** The game is closed: no tick comes any more to end the build, and Meteor would save the modules it switched off as off. */
+    public static void gameCloses() {
+        Job j = job;
+        if (j != null) Compat.meteorOn(j.meteorSwitchedOff);
+    }
     public static Job last;
     /** Supply containers the player pointed at (one block per container), in the world and dimension the player is in. */
     public static final List<BlockPos> supplies = new ArrayList<>();

@@ -296,16 +296,18 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
     // straight from the chunk map: no ticket, no chunk cache entry, nothing loaded
     private static java.lang.reflect.Method VISIBLE;
     private long lastKey = Long.MIN_VALUE; private LevelChunk lastChunk;
+    /** Env.logoffs when lastChunk was read: a log-off unloads the site, and its chunks come back as new objects. */
+    private long lastLogoffs;
     LevelChunk chunk(int cx, int cz) {
         long key = net.minecraft.world.level.ChunkPos.pack(cx, cz);
-        if (key == lastKey && lastChunk != null) return lastChunk;
+        if (key == lastKey && lastChunk != null && lastLogoffs == env.logoffs) return lastChunk;
         try {
             if (VISIBLE == null) { VISIBLE = net.minecraft.server.level.ChunkMap.class.getDeclaredMethod("getVisibleChunkIfPresent", long.class); VISIBLE.setAccessible(true); }
             Object holder = VISIBLE.invoke(level.getChunkSource().chunkMap, key);
             if (holder == null) return null;
             ChunkAccess ca = ((net.minecraft.server.level.ChunkHolder) holder).getChunkIfPresent(ChunkStatus.FULL);
             LevelChunk lc = ca instanceof LevelChunk l ? l : null;
-            if (lc != null) { lastKey = key; lastChunk = lc; }
+            if (lc != null) { lastKey = key; lastChunk = lc; lastLogoffs = env.logoffs; }
             return lc;
         } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
@@ -869,14 +871,18 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
             int a = target.ids[i], w = snap[i];
             if (StateInfo.air[w]) w = 0;
             int mw = mirror[idx(ox + x, oy + y, oz + z)];
-            if (a != 0 && mw == a) exactAll++;
+            int want = target.exact(i);   // (waterlogged where the bot is to waterlog it; the targets stream holds the same)
+            if (a != 0 && mw == want) exactAll++;
             int cls = 0;
             boolean exempt = a != 0 && (StateInfo.decorative(a) || StateInfo.gameMaster(a));
             if (exempt) cls = 4;
             else if (a != 0 && imp != null && imp[i] != null) cls = 5;
-            else if (a != 0 && mw == a) exact++;
+            else if (a != 0 && mw == want) exact++;
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); continue; }
-            if (a == 0) { if (w != 0 && !j.grassOk.get(i) && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) { cls = 3; leftover++; } }
+            int ff = Target.FLUID_JUDGE ? Judge.fluidFault(target, i, w) : 0;
+            if (ff != 0) { cls = ff; if (ff == 1) missing++; else wrong++; a = target.fluid[i]; }
+            else if (a == 0 && Target.FLUID_JUDGE && target.fluid[i] != 0) { }   // (its source stands)
+            else if (a == 0) { if (w != 0 && !j.grassOk.get(i) && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) { cls = 3; leftover++; } }
             else if (w == 0) { cls = 1; missing++; }
             else if (!Judge.rightCell(a, w) && !j.grassOk.get(i)) { cls = 2; wrong++; }   // (dirt for grass and grass for dirt: the cells the judge accepted)
             if (cls != 0) { c[0].add(x); c[1].add(y); c[2].add(z); c[3].add(cls); c[4].add(state(a)); c[5].add(state(w)); }
@@ -932,7 +938,7 @@ public final class TraceWriter implements Trace.Sink, TraceTap {
             init[idx(x, y, z)] = (char) idxToGame[b[5].get(r)];
         }
         rle(sInitial, init.length, i -> state(init[i]));
-        rle(sTargets, target.ids.length, i -> state(target.ids[i]));
+        rle(sTargets, target.ids.length, i -> state(target.exact(i)));
 
         Map<String, Object> h = new java.util.LinkedHashMap<>();
         h.put("format", "mcbt"); h.put("version", VERSION); h.put("detail", FULL ? "full" : "basic");

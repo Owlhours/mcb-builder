@@ -227,7 +227,7 @@ public final class BlockFacts {
             if (s.hasProperty(BlockStateProperties.EGGS)) cnt = s.getValue(BlockStateProperties.EGGS);
             if (s.hasProperty(BlockStateProperties.FLOWER_AMOUNT)) cnt = s.getValue(BlockStateProperties.FLOWER_AMOUNT);
             if (s.hasProperty(BlockStateProperties.SEGMENT_AMOUNT)) cnt = s.getValue(BlockStateProperties.SEGMENT_AMOUNT);
-            if (StateInfo.secondary[i] || it == Items.AIR) cnt = 0;
+            if (StateInfo.secondary[i] || it == Items.AIR || StateInfo.hangingPod(i)) cnt = 0;
             StateInfo.itemCount[i] = (byte) cnt;
             // the state the first of several clicks makes (BuildState.spec)
             BlockState first = s;
@@ -380,7 +380,7 @@ public final class BlockFacts {
         if (n.contains("glass") || n.endsWith("_ore") || n.contains("sculk") || n.contains("coral") || n.contains("amethyst_") || n.startsWith("infested_")
             || n.endsWith("_leaves") || n.endsWith("campfire") || n.endsWith("mushroom_block")) return true;
         switch (n) {
-            case "ice": case "packed_ice": case "blue_ice": case "grass_block": case "mycelium": case "podzol": case "stone": case "deepslate":
+            case "ice": case "packed_ice": case "blue_ice": case "grass_block": case "mycelium": case "podzol": case "crimson_nylium": case "warped_nylium": case "stone": case "deepslate":
             case "glowstone": case "sea_lantern": case "bookshelf": case "chiseled_bookshelf": case "melon": case "clay": case "snow_block": case "snow":
             case "turtle_egg": case "bee_nest": case "beehive": case "ender_chest": case "gilded_blackstone": case "mushroom_stem": case "cobweb":
             case "short_grass": case "tall_grass": case "fern": case "large_fern": case "dead_bush": case "seagrass": case "tall_seagrass": case "vine":

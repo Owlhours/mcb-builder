@@ -20,11 +20,16 @@ public final class BuildRun {
 
     /** (scaffold experiment) ticks per activity + counters of the last run. */
     public static String lastActs = "";
+    static final boolean DEATH_FAILS = "1".equals(System.getenv("MCB_DEATHFAILS"));
     public static final class Outcome {
         public Judge.Result judge;
         /** The judge's decoration count (report only: Judge.decoration); null where the build did not run. */
         public Judge.Decoration decoration;
         public String status = "";
+        /** The bot died (drowned or burnt in the pour phase, a fall): the run ended there, whatever stands in the box. */
+        public boolean died;
+        /** The row's verdict: the judge's, and with MCB_DEATHFAILS=1 (off) a run whose bot died never passes, as in the client rows. */
+        public boolean pass() { return judge != null && judge.pass && !(DEATH_FAILS && died); }
         public long ticks, placed, broken, skipped, trips, scaffoldLeft, scaffoldPlaced, replans, wallMs;
         public long targetBlocks;
         public String skipReasons = "", navStats = "", metrics = "";
@@ -32,7 +37,7 @@ public final class BuildRun {
         public long[] ladder = new long[6];
         @Override public String toString() {
             return String.format("%s | %s | blocks=%d ticks=%d (%.1f t/block) placed=%d broken=%d skipped=%d trips=%d scaffold=%d left=%d replans=%d wall=%.1fs | %s",
-                judge != null && judge.pass ? "PASS" : "FAIL", status, targetBlocks, ticks, targetBlocks == 0 ? 0 : (double) ticks / targetBlocks, placed, broken, skipped, trips,
+                pass() ? "PASS" : "FAIL", status, targetBlocks, ticks, targetBlocks == 0 ? 0 : (double) ticks / targetBlocks, placed, broken, skipped, trips,
                 scaffoldPlaced, scaffoldLeft, replans, wallMs / 1000.0, judge);
         }
     }
@@ -147,6 +152,7 @@ public final class BuildRun {
         }
         long tRun = System.currentTimeMillis() - t0 - tSetup;
         out.status = b.status;
+        out.died = b.died;
         out.skipReasons = b.skipReasons.toString();
         out.navStats = b.navStats();
         lastProf = b.profStr();

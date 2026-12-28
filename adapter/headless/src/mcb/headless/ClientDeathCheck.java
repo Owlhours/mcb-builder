@@ -56,9 +56,9 @@ public final class ClientDeathCheck {
         };
         ClientRun.Outcome with = ClientRun.run(env, house);
         int need = 60, inChests = (int) Math.round(64 * ClientRun.materialShare);
-        boolean ok = got[0] == 58 && have[0] + inChests >= need && with.judge.pass && with.judge.missing == 0 && with.judge.wrong == 0 && with.judge.leftover == 0;
+        boolean ok = got[0] == 58 && have[0] + inChests >= need && with.judge.pass && with.judge.missing == 0 && with.judge.wrong == 0 && with.judge.leftover == 0 && "done".equals(with.status) && !with.died && with.scaffoldLeft == 0;
         out.println("death check: picked up " + got[0] + " of 58 items; stone carried " + have[0] + " + in the containers " + inChests + " for " + need
-            + " (without the pickup: " + inChests + ", short); " + with.status + " " + with.judge + " ticks=" + with.ticks + " -> " + (ok ? "PASS" : "FAIL"));
+            + " (without the pickup: " + inChests + ", short); " + with.status + " " + with.judge + " died=" + with.died + " temporary blocks left=" + with.scaffoldLeft + " ticks=" + with.ticks + " -> " + (ok ? "PASS" : "FAIL"));
         System.exit(ok ? 0 : 1);
     }
 }

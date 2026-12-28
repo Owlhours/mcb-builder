@@ -28,6 +28,12 @@ public final class Target {
     public long waterSources, lavaSources, waterlogged;
     /** (COUNT_DECOR) the schematic's water source cells; null when off. */
     final java.util.BitSet springs;
+    /** (MCB_CANEFLOW) per cell: the schematic's flowing water (only where it comes from a source or a waterlogged block in the
+     *  schematic: a stream from outside is never poured) and the waterlogged states {@link #ids} holds dewatered, 0 = none;
+     *  null when off. For the judge's survival rule. */
+    final char[] damp;
+    /** (MCB_CANEFLOW) cane beside flowing water or a waterlogged block is no more "cannot stay" to the judge. */
+    static boolean CANE_FLOW = !"off".equals(System.getenv("MCB_CANEFLOW"));   // (on; not final: the test sets it)
     public static final int KIND_WATER = 1, KIND_LAVA = 2;
     /** (as mcb.bot.Sw.env, no baked-in default: set and not "off") */
     private static boolean on(String name) { String v = System.getenv(name); return v != null && !"off".equals(v); }
@@ -42,6 +48,7 @@ public final class Target {
         wet = fl ? new byte[ids.length] : null;
         springs = StateInfo.COUNT_DECOR ? new java.util.BitSet() : null;
         if (springs != null) { int w = StateInfo.defaultState("water"); for (int i = 0; i < s.ids.length; i++) if (s.ids[i] == w) springs.set(i); }
+        damp = springs != null && CANE_FLOW ? damp(s) : null;
         int water = fl ? StateInfo.defaultState("water") : -1, lava = fl ? StateInfo.defaultState("lava") : -1;
         for (int i = 0; i < ids.length; i++) {
             int id = s.ids[i];
@@ -65,7 +72,33 @@ public final class Target {
         }
     }
 
-    /** This target with the given cells (indices into {@link #ids}) empty: see {@link LeftOut}. */
+    /** The state the bot is to leave in cell i, waterlogging included (with MCB_FLUIDS off: dewatered, as {@link #ids}); 0 = no block. */
+    public int exact(int i) { return exact(i, FLUIDS); }
+    int exact(int i, boolean fluids) { return fluids && fluid != null && ids[i] != 0 && fluid[i] != 0 ? fluid[i] : ids[i]; }
+    private static char[] damp(Schem s) {
+        final int water = StateInfo.defaultState("water"), layer = s.sx * s.sz;
+        final char[] d = new char[s.ids.length];
+        final java.util.ArrayDeque<Integer> todo = new java.util.ArrayDeque<>();
+        for (int i = 0; i < d.length; i++) {
+            int id = s.ids[i];
+            if (id == 0 || id != water && StateInfo.dewater[id] == id) continue;
+            if (id != water) d[i] = (char) id;
+            todo.add(i);
+        }
+        // the streams from there, down and to the sides
+        while (!todo.isEmpty()) {
+            int i = todo.poll(), x = i % s.sx, z = i / s.sx % s.sz;
+            int[] next = {i - layer, x > 0 ? i - 1 : -1, x + 1 < s.sx ? i + 1 : -1, z > 0 ? i - s.sx : -1, z + 1 < s.sz ? i + s.sx : -1};
+            for (int k : next) {
+                if (k < 0 || d[k] != 0 || s.ids[k] == water || !"water".equals(StateInfo.blockName[s.ids[k]])) continue;
+                d[k] = (char) s.ids[k];
+                todo.add(k);
+            }
+        }
+        return d;
+    }
+
+    /** (E01333) This target with the given cells (indices into {@link #ids}) empty: see {@link LeftOut}. */
     Target without(java.util.BitSet gone) { return new Target(this, gone); }
     private Target(Target t, java.util.BitSet gone) {
         sx = t.sx; sy = t.sy; sz = t.sz;
@@ -73,6 +106,7 @@ public final class Target {
         fluid = t.fluid == null ? null : t.fluid.clone();
         wet = t.wet;
         springs = t.springs;
+        damp = t.damp;
         fluidCells = t.fluidCells; floatingGravityCells = t.floatingGravityCells; technicalCells = t.technicalCells; blocks = t.blocks;
         waterSources = t.waterSources; lavaSources = t.lavaSources; waterlogged = t.waterlogged;
         for (int i = gone.nextSetBit(0); i >= 0; i = gone.nextSetBit(i + 1)) {

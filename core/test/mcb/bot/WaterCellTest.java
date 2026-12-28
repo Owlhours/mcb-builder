@@ -242,7 +242,7 @@ class WaterCellTest {
 
     /** A flat world with a hollow in it, and a body that walks, jumps, falls and places in it (roughly the game's numbers;
      *  water is still, holds nothing up and slows nothing down). */
-    static final class World extends OwnToolsTest.Inv {
+    static class World extends OwnToolsTest.Inv {
         final int n; final char fill;
         final java.util.HashMap<Long, Integer> set = new java.util.HashMap<>();
         double x, y, z, vx, vy, vz;

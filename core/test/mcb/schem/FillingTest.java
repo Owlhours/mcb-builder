@@ -89,6 +89,13 @@ class FillingTest {
         assertEquals(Filling.UNKNOWN, f.left.stream().filter(l -> l.what().startsWith("legacy")).findFirst().orElseThrow().why());
     }
 
+    /** The stack there is more of is then the padding, not the item it sorts. */
+    @Test void aFilterPaddedWithAStackOfFillerStillSortsTheOneThatDiffers() {
+        List<FileStack> l = new ArrayList<>(List.of(new FileStack(0, "minecraft:emerald_block", 1, false, 0), new FileStack(1, "minecraft:stick", 18, false, 0)));
+        for (int i = 2; i < 5; i++) l.add(new FileStack(i, "minecraft:stick", 1, false, 0));
+        assertEquals(java.util.Set.of(1, 2, 3, 4), Filling.fillers(l));
+    }
+
     /** Another one of the item is not what it sorts, and without it the filter would take in whatever comes first. */
     @Test void aFilterForARenamedItemIsLeftWhole() throws Exception {
         CompoundTag named = item(0, "minecraft:gold_ingot", 41);

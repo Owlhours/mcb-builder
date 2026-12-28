@@ -117,4 +117,63 @@ class LeftOutBuilderTest {
         assertTrue(b.failingSections(new long[1]).isEmpty());
         assertTrue(ticks[0] < 2000, ticks[0] + " ticks for nothing to build");
     }
+
+    /** In a gathered build one bad cell fails the build: the repair takes up a cell given up beside a machine block as any other.
+     *  Under the 3 % rule such a section is left alone. */
+    @Test void repairTakesUpACellGivenUpInAMachineSection() {
+        int P = SimplePalette.PLANKS;   // (stands for an observer, which the palette lacks)
+        mcb.build.StateInfo.machine[P] = true;
+        try {
+            for (boolean strict : new boolean[] {true, false}) {
+                Target t = LeftOutTest.wall(new int[] {P, SimplePalette.STONE});
+                char[] now = {(char) P, 0};
+                Builder b = builder(LeftOut.of(t, now, it -> true, LeftOutTest.SURVIVAL), now, new long[1]);
+                List<Integer> asked = new ArrayList<>();
+                boolean[] before = new boolean[1];
+                b.shortage = item -> { if (b.inRepair) asked.add(item); else before[0] = true; return false; };
+                b.maxTicks = 100_000;
+                b.strictSections = strict;
+                b.run();
+                assertTrue(before[0] && b.skipReasons.containsKey("out of stock"), "given up before the repair: " + b.skipReasons);
+                assertEquals(strict, asked.contains(SimplePalette.I_STONE), "strict " + strict + ": asked for in the repair: " + asked);
+            }
+        } finally { mcb.build.StateInfo.machine[P] = false; }
+    }
+
+    /** (MCB_GRASSDIRT) The repair counts dirt in a grass cell under a covering block as right, as the judge does, and leaves it
+     *  standing. In a java of its own: the switch is read once. */
+    @Test void repairLeavesDirtUnderACoverAlone() throws Exception {
+        List<String> cp = new ArrayList<>();
+        for (Class<?> c : List.of(Builder.class, LeftOutBuilderTest.class, Test.class, it.unimi.dsi.fastutil.ints.IntArrayList.class))
+            cp.add(java.nio.file.Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI()).toString());
+        ProcessBuilder own = new ProcessBuilder(java.nio.file.Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx200m", "-cp",
+            String.join(java.io.File.pathSeparator, cp), CoveredDirt.class.getName()).redirectErrorStream(true);
+        own.environment().put("MCB_GRASSDIRT", "1");
+        Process p = own.start();
+        String said = new String(p.getInputStream().readAllBytes());
+        assertEquals(0, p.waitFor(), said);
+    }
+
+    static final class CoveredDirt {
+        public static void main(String[] a) {
+            LeftOutTest.tables();
+            int G = SimplePalette.GRASS, P = SimplePalette.PLANKS;
+            mcb.build.StateInfo.killsGrass = new boolean[mcb.build.StateInfo.N];
+            mcb.build.StateInfo.killsGrass[P] = true;
+            // dirt under planks, dirt under nothing
+            Target t = LeftOutTest.wall(new int[] {G, G}, new int[] {P, SimplePalette.AIR});
+            char[] now = {(char) SimplePalette.DIRT, (char) SimplePalette.DIRT, (char) P, 0};
+            Builder b = builder(LeftOut.of(t, now, it -> true, LeftOutTest.SURVIVAL), now, new long[1]);
+            int covered = b.g.idx(3, 0, 0), open = b.g.idx(4, 0, 0);
+            assertFalse(b.needs(covered));
+            assertEquals(0, b.badKind(covered), "dirt under planks");
+            assertEquals(2, b.badKind(open), "dirt under the sky");
+            b.strictSections = true;
+            long[] bad = new long[1];
+            b.failingSections(bad);
+            assertEquals(1, bad[0]);
+            assertTrue(b.tryCell(covered));
+            assertEquals(SimplePalette.DIRT, b.g.cur[covered]);
+        }
+    }
 }

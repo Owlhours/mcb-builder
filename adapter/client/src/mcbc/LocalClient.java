@@ -115,7 +115,8 @@ public final class LocalClient implements mcb.game.Client {
     }
     private long turnStart;
 
-    /** Game thread: give the turn to the bot. */
+    /** Game thread: give the turn to the bot. After {@link #stopAsked} always, also when it was late: it may have come to its end since and wait
+     *  here; if it still thinks, the turn is one too many and never used ({@link #handOff} ends it first). */
     public void giveTurn() { botTurn.release(); }
     /** Game thread: wait for the bot to hand the turn back (true), or give up after ms (false: it is still thinking). */
     public boolean awaitTurn(long ms) throws InterruptedException { return gameTurn.tryAcquire(ms, TimeUnit.MILLISECONDS); }

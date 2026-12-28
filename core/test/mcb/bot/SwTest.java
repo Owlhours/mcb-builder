@@ -126,7 +126,7 @@ class SwTest {
         }
         assertEquals(6, Sw.CLIENT_TOO.size());
         // MCB_HOTFLOOR, MCB_DECAYSTAND: on in the client mod, with -Dmcbc.berryHurt.
-        assertEquals(java.util.Set.of("MCB_FLOODSEAL", "MCB_TOOLWORK", "MCB_GRASSDIRT", "MCB_HOTFLOOR", "MCB_DECAYSTAND", "MCB_CELLCLEAR"), Sw.CLIENT_DEFAULTS.keySet());
+        assertEquals(java.util.Set.of("MCB_FLOODSEAL", "MCB_TOOLWORK", "MCB_GRASSDIRT", "MCB_HOTFLOOR", "MCB_DECAYSTAND", "MCB_CELLCLEAR", "MCB_LEFTPAIR"), Sw.CLIENT_DEFAULTS.keySet());
         assertEquals("1", Sw.resolveClient("MCB_TOOLWORK", null, false));   // (the client uses both only for builds that ask for it)
         assertNull(Sw.resolveClient("MCB_TOOLWORK", "off", false));
         assertNull(Sw.resolve("MCB_TOOLWORK", null, false, true));   // survival has MCB_TILL

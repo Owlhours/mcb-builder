@@ -29,23 +29,47 @@ public final class McbcBridge {
     public record Info(String name, int sx, int sy, int sz, long blocks, int offX, int offY, int offZ,
                        Map<Item, Integer> need, String error) { }
 
-    private static final Map<String, Info> CACHE = new HashMap<>();
-    private static final Map<String, Schem> SCHEMS = new HashMap<>();
+    /** What was read of a file, and the file's time and size then: another file under the same name is read again. */
+    private record Read(Info info, Schem schem, long time, long size) { }
+
+    private static final Map<String, Read> CACHE = new HashMap<>();
+    private static final Map<String, Long> LOOKED = new HashMap<>();
+    /** The panel asks on every frame: a file is looked at once in so many milliseconds. */
+    static long lookEveryMs = 1000;
 
     public static boolean usable() {
         return true;
     }
 
     public static Info info(String name) {
-        return CACHE.computeIfAbsent(name, McbcBridge::load);
+        return read(name).info;
     }
 
-    private static Info load(String name) {
+    private static Read read(String name) {
+        Read r = CACHE.get(name);
+        long now = System.currentTimeMillis();
+        if (r != null && now - LOOKED.get(name) < lookEveryMs) return r;
+        LOOKED.put(name, now);
         Path file = McbcPort.schematicDir().resolve(name);
+        long time = -1, size = -1;
+        try {
+            var a = Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class);
+            time = a.lastModifiedTime().toMillis();
+            size = a.size();
+        } catch (java.io.IOException e) { }   // (not there: load says so)
+        if (r != null && r.time == time && r.size == size) return r;
+        Schem[] schem = {null};
+        Info info = load(name, file, schem);
+        r = new Read(info, schem[0], time, size);
+        CACHE.put(name, r);
+        return r;
+    }
+
+    private static Info load(String name, Path file, Schem[] read) {
         try {
             if (!Files.isRegularFile(file)) return failed(name, "file not found");
             Schem schem = SchemFile.read(file).keepingHeight();
-            SCHEMS.put(name, schem);
+            read[0] = schem;
             Map<Item, Integer> need = new LinkedHashMap<>();
             if (StateInfo.N == 0) StateInfo.init();
             int[] perState = new int[StateInfo.N];
@@ -67,8 +91,7 @@ public final class McbcBridge {
 
     /** The loaded schematic as the builder places it (blocks for the ghost), or null when it could not be read. */
     public static Schem schem(String name) {
-        info(name);
-        return SCHEMS.get(name);
+        return read(name).schem;
     }
 
     /** The running (or last) build's target, for drawing the blocks still to place. */
@@ -83,6 +106,8 @@ public final class McbcBridge {
 
     /** The {@code /mcbc build} arguments that put the box's minimum corner at {@code min}. */
     public static String buildArgs(Info info, BlockPos min) {
+        Info now = info(info.name());   // (saved again since it was picked: the command reads the file of now, with its offsets)
+        if (now.error() == null) info = now;
         return info.name() + " " + (min.getX() - info.offX()) + " " + (min.getY() - info.offY()) + " " + (min.getZ() - info.offZ());
     }
 
@@ -191,6 +216,14 @@ public final class McbcBridge {
     /** Sends one {@code /mcbc} command through the client, exactly as typed in chat. */
     public static void command(String args) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.getConnection() != null) mc.getConnection().sendCommand("mcbc " + args);
+        if (mc.getConnection() != null) mc.getConnection().sendCommand("mcbc " + quoted(args));
+    }
+
+    private static final java.util.regex.Pattern PLACED = java.util.regex.Pattern.compile("(build|gather) (.+)((?: -?\\d+){3})");
+
+    /** {@link #buildArgs} has the bare name, which {@link GatherBridge#pending} compares; the command takes one with a space or a bracket only in quotes. */
+    static String quoted(String args) {
+        var m = PLACED.matcher(args);
+        return m.matches() ? m.group(1) + " " + com.mojang.brigadier.arguments.StringArgumentType.escapeIfRequired(m.group(2)) + m.group(3) : args;
     }
 }

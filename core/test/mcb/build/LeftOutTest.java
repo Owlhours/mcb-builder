@@ -66,6 +66,25 @@ public class LeftOutTest {
         } finally { StateInfo.COUNT_DECOR = was; StateInfo.blockName[MOSS] = name; }
     }
 
+    /** (MCB_CANEFLOW) so is cane by a stream the schematic feeds, or by a waterlogged block; by a stream from outside it is exempt. */
+    @Test void aPlantByAStreamOrAWetBlockIsNotExempt() {
+        boolean decor = StateInfo.COUNT_DECOR, was = Target.CANE_FLOW;
+        String name = StateInfo.blockName[MOSS];
+        StateInfo.blockName[MOSS] = "sugar_cane";
+        StateInfo.dewater[GLASS] = (char) STONE;   // (glass stands in for a waterlogged stone)
+        Survival cane = (st, x, y, z, w) -> st != MOSS || w.stateAt(x + 1, y - 1, z) == WATER_FLOW || w.stateAt(x + 1, y - 1, z) == GLASS;
+        int[][] stream = {{PLANKS, WATER_FLOW, WATER}, {MOSS, 0, 0}}, outside = {{PLANKS, WATER_FLOW, 0}, {MOSS, 0, 0}}, wet = {{PLANKS, GLASS, 0}, {MOSS, 0, 0}};
+        try {
+            StateInfo.COUNT_DECOR = true;
+            for (boolean on : new boolean[] {false, true}) {
+                Target.CANE_FLOW = on;
+                assertEquals(on ? 1 : 0, Judge.judge(wall(stream), new char[] {PLANKS, WATER_FLOW, WATER, 0, 0, 0}, cane).missing);
+                assertEquals(on ? 1 : 0, Judge.judge(wall(wet), new char[] {PLANKS, GLASS, 0, 0, 0, 0}, cane).missing);
+                assertEquals(0, Judge.judge(wall(outside), new char[] {PLANKS, WATER_FLOW, 0, 0, 0, 0}, cane).missing);
+            }
+        } finally { StateInfo.COUNT_DECOR = decor; Target.CANE_FLOW = was; StateInfo.blockName[MOSS] = name; StateInfo.dewater[GLASS] = (char) GLASS; }
+    }
+
     @Test void blocksNoPlayerCanGetAreNotOnTheBill() {
         Target t = wall(new int[] {PLANKS, BEDROCK, GLASS, BEDROCK});
         LeftOut o = LeftOut.of(t, new char[4], NOTHING, SURVIVAL);
@@ -212,6 +231,19 @@ public class LeftOutTest {
         for (int x : new int[] {0, 2, 3, 4}) assertEquals(t.get(x, 0, 0), o.target.get(x, 0, 0));
         assertEquals(1, o.cells);
         assertEquals(1 + 1, new Site(t, 0, 0, 0).requirements().get(I_BEDROCK));   // (bedrock and the chest share an item id here)
+    }
+
+    /** (MCB_MULTIPOUR) the bill's buckets can be had alone, for the bot whose chests hold them. */
+    @Test void fluidBucketsAlone() {
+        int was = ItemInfo.WATER_BUCKET;
+        try {
+            ItemInfo.WATER_BUCKET = 77;
+            Site site = new Site(wall(new int[] {STONE, WATER, WATER, STONE}), 0, 0, 0);
+            Map<Integer, Integer> need = new java.util.HashMap<>();
+            site.addFluidBuckets(need);
+            assertEquals(Map.of(77, 2), need);
+            assertEquals(2, site.requirements().get(77));   // (once in the whole bill)
+        } finally { ItemInfo.WATER_BUCKET = was; }
     }
 
     // ---- what can't be had, left out as asked

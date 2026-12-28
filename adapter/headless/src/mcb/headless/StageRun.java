@@ -120,6 +120,16 @@ public final class StageRun {
         return Judge.judge(target, snap, new mcb.mc.GameSurvival(env.level));
     }
 
+    /** The stage can end between the click that opens a chest and the bot's closing it: a screen still open is closed here (one
+     *  client tick, not the bot's, not traced). The next bot starts with a restock, where the stray-screen guard is off: it
+     *  could not walk, or read the open chest as the one it wants. */
+    static void closeLeftScreen(BotClient client) {
+        if (!client.screenOpen()) return;
+        Runnable after = client.afterTick; var tap = client.tap;
+        client.afterTick = null; client.tap = null;
+        try { client.closeScreen(); client.tick(); } finally { client.afterTick = after; client.tap = tap; }
+    }
+
     /** Runs the build in stages (in place of b.run()). */
     /** hand = { first stage's Builder, its TraceWriter or null }; both slots are cleared here, so that nothing keeps an
      *  earlier stage's bot, grid or trace buffers alive once the next stage has started (they held 2 GB on one large build). */
@@ -186,6 +196,7 @@ public final class StageRun {
                 r.peak = Math.max(r.peak, b.scaffoldPeak);
                 base[0] += b.ticks; stageStart[0] = base[0]; stageW[0] = System.currentTimeMillis();
                 decision = "";
+                closeLeftScreen(client);
                 // the next stage: a new bot, its picture read from the world, its standing temporary blocks taken over
                 Grid g2 = newGrid.get();
                 readWorld(env, g2);

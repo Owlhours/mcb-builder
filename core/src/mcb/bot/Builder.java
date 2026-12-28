@@ -85,6 +85,8 @@ public final class Builder extends Supplies {
                 boolean inBox = g.inBox(nx, ny, nz);
                 // (taking one of its own seals in the box away: only the water outside the box is shut off again)
                 if (ownSeal && inBox) continue;
+                // (between two cells of the water the build pours itself, once it pours: Pour.pourRow breaks its row's blocks one by one)
+                if (inBox && pour != null && pour.pours > 0 && fluidWanted(x, y, z, g.get(nx, ny, nz)) && fluidWanted(nx, ny, nz, g.get(nx, ny, nz))) continue;
                 if (sealWater(nx, ny, nz, inBox)) floodSeals++; else floodSealFails++;
             }
         } finally { sealing = false; }
@@ -131,7 +133,7 @@ public final class Builder extends Supplies {
         if (!stranded) return true;
         if (strandHolding || strandHolds >= STRAND_HOLD_MAX || timeShort() || c.dead()) return false;
         strandHolding = true; strandHolds++;
-        if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold", cx() - g.ox, cy() - g.oy, cz() - g.oz, "stranded: getting back before cells are put off");
+        if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold", cx(), cy(), cz(), "stranded: getting back before cells are put off");
         try {
             for (int round = 0; round < STRAND_HOLD_ROUNDS && stranded && !timeShort() && !c.dead(); round++) {
                 strandHoldRounds++;
@@ -144,7 +146,7 @@ public final class Builder extends Supplies {
             }
         } finally { strandHolding = false; }
         if (!stranded) strandHoldOk++;
-        if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold_end", cx() - g.ox, cy() - g.oy, cz() - g.oz, stranded ? "still stranded" : "back: carried temp " + count(scaffoldItem) + "/" + count(towerItem));
+        if (Trace.sink != null) Trace.sink.event(ticks, "strand_hold_end", cx(), cy(), cz(), stranded ? "still stranded" : "back: carried temp " + count(scaffoldItem) + "/" + count(towerItem));
         return !stranded;
     }
     public long blockDownStrands;
@@ -185,9 +187,9 @@ public final class Builder extends Supplies {
             if (!found) return false;
         }
         blockDownStrands++;
-        if (Trace.sink != null) Trace.sink.event(ticks, "block_down", x - g.ox, y - g.oy, z - g.oz, own ? "in place" : "out " + dx + "," + dz);
+        if (Trace.sink != null) Trace.sink.event(ticks, "block_down", x, y, z, own ? "in place" : "out " + dx + "," + dz);
         boolean ok = blockDown(scaffoldItem, dx, dz);
-        if (Trace.sink != null) Trace.sink.event(ticks, "block_down_end", cx() - g.ox, cy() - g.oy, cz() - g.oz, ok ? "down" : "failed: " + bdWhy);
+        if (Trace.sink != null) Trace.sink.event(ticks, "block_down_end", cx(), cy(), cz(), ok ? "down" : "failed: " + bdWhy);
         return ok;
     }
     @Override boolean untrapUnstrand() { lastUnstrand = ticks; return unstrand(); }
@@ -210,7 +212,7 @@ public final class Builder extends Supplies {
             if (!StateInfo.water[g.get(x, y, z)]) { unstrands++; stranded = false; settle(); return true; }
             // a source under the bot: step aside into a neighbour it opens, then fill the old cell
             boolean moved = false;
-            for (int d = 0; d < 4 && !moved; d++) {
+            for (int d = 0; d < 6 && !moved; d++) {
                 int nx = x + DX[d], nz = z + DZ[d];
                 if (DY[d] != 0) continue;
                 int w = g.get(nx, y, nz), h = g.get(nx, y + 1, nz);
@@ -777,7 +779,7 @@ public final class Builder extends Supplies {
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "start");
             restock(g.oy);
             if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "main");
-            if (mcb.build.Target.FLUIDS && Pour.EARLY && hasFluids()) pour = new Pour(this);
+            if (mcb.build.Target.FLUIDS && Pour.EARLY && pours()) pour = new Pour(this);
             mainLoop();
             if (pour != null) pour.earlyRest();   // (MCB_FLUIDS: before the put-off cells: a cane goes in only beside water)
             // WALK_WAY: if none of the walkway is left hanging, the clean-up is the one it was (Rust's `walkdown` line before
@@ -814,7 +816,7 @@ public final class Builder extends Supplies {
             downAtBuilt = downTicks; upAtBuilt = upTicks;
             // (MCB_FLUIDS) pour while the temporary blocks still stand: the ways to the pouring places are
             // open then. What does not go in here is tried again at the end.
-            if (mcb.build.Target.FLUIDS && hasFluids() && !scaffold.isEmpty() && !timeShort()) {
+            if (mcb.build.Target.FLUIDS && pours() && !scaffold.isEmpty() && !timeShort()) {
                 if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "pour before clean-up");
                 if (pour == null) pour = new Pour(this);
                 pour.run();
@@ -877,14 +879,14 @@ public final class Builder extends Supplies {
                     if (Trace.sink != null) Trace.sink.event(ticks, "supply_round", Trace.NO, 0, 0, "cut off from the chests earlier; waiting, then repairing again (round " + (round + 1) + ")");
                     supplyRounds++;
                     for (int w = 0; w < SUPPLY_WAIT * SUPPLY_WAITS && !c.dead() && !timeShort(); w++) { if (w % 20 == 0) careHook(); tick(); }
-                    stranded = false; supplyFailTick = -1_000_000 + 1;
+                    stranded = false; supplyFailTick = -1_000_000 + 1; supplyFailAt.clear();
                     long had = cellsPlaced;
                     repair();
                     idle = cellsPlaced > had ? 0 : idle + 1;
                 }
             }
             // (idea-fluids, MCB_FLUIDS) the water and lava source cells and the waterlogged blocks, last (see Pour)
-            if (mcb.build.Target.FLUIDS && hasFluids() && !timeShort()) {
+            if (mcb.build.Target.FLUIDS && pours() && !timeShort()) {
                 if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "pour");
                 if (pour == null) pour = new Pour(this);
                 try { pour.run(); } finally {
@@ -941,6 +943,9 @@ public final class Builder extends Supplies {
     public java.util.function.BooleanSupplier steal;
     /** Asked before the repair pass: false = skip it (a partner still at work will have it). */
     public java.util.function.BooleanSupplier soloRepair;
+    /** (MCB_MULTIPOUR) Asked before each pour phase: false = a partner pours. Null: this bot pours. */
+    public java.util.function.BooleanSupplier mayPour;
+    private boolean pours() { return hasFluids() && (mayPour == null || mayPour.getAsBoolean()); }
     /** (round 2) Asked after the own end game: true when part of a partner's scaffolding was handed over. */
     public java.util.function.BooleanSupplier helpClean, shareTail;
     public long shares, shareTicks;
@@ -1350,6 +1355,7 @@ public final class Builder extends Supplies {
         if (StateInfo.air[w]) w = 0;
         if (a != 0 && (StateInfo.decorative(a) || StateInfo.gameMaster(a))) return 0;
         if (a == 0) return w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w] && !grownVine(i) ? 3 : 0;
+        if (GRASS_DIRT && grassDirtHere && grassOk(i)) return 0;   // (as needs() has it: dug out, it would leave a hole)
         if (w == 0) return 1;
         return mcb.build.Judge.cellOk(a, w) || grassForDirt && mcb.build.Judge.grassOnDirt(a, w) ? 0 : 2;
     }
@@ -1547,7 +1553,8 @@ public final class Builder extends Supplies {
     /** (simulator revision "repair", bot/repair.rs) When the programme is over and sections still fail by the bot's own
      *  picture, it takes them up again with its own routines. Up to three rounds: if more than six sections fail and
      *  more than 150,000 ticks are left the whole build goes back into the main programme (the bot had stopped early);
-     *  otherwise the failing sections with the fewest bad cells, up to 24, sections with machine parts left alone.
+     *  otherwise the failing sections with the fewest bad cells, up to 24, sections with machine parts left alone
+     *  (in a gathered build, where one bad cell fails it, their cells are built again too, but no shaft is dug there).
      *  Their bad cells are forgotten as "given up" and built again by the main loop, then tried with the helper rules
      *  and with the trap rules; then the whole end game runs again. A round that does not lower the bad cells is the
      *  last. */
@@ -1570,7 +1577,7 @@ public final class Builder extends Supplies {
                 secs.sort((p, q) -> Integer.compare(p[0], q[0]));   // (a stable sort: sections of equal count stay in scan order)
                 for (int n = 0; n < secs.size() && n < 24; n++) {
                     int[] s = secs.get(n);
-                    if (s[2] != 0 || s[1] == 0) continue;
+                    if (s[2] != 0 && !strictSections || s[1] == 0) continue;
                     queued += requeue(s[3], s[4], s[5], s[6], s[7], s[8]);
                 }
             }
@@ -2353,7 +2360,10 @@ public final class Builder extends Supplies {
         if ((SLEEP || HUTNIGHT) && !night()) nightDone = false;
     }
 
-    boolean night() { long t = c.dayTime(); return (t >= 12542 && t < 23460) || c.thunder(); }
+    /** (the survival runner after a death, MCB_RECOVER_NONIGHT) This builder takes no night: it fetches the dropped items, which last
+     *  6,000 ticks, and a night waited out in the hut is up to 10,900. */
+    public boolean nightOff;
+    boolean night() { if (nightOff) return false; long t = c.dayTime(); return (t >= 12542 && t < 23460) || c.thunder(); }
 
     /** (survmid) MCB_OOSMEMO: items a restock trip came back without (cleared per segment: a new Builder). See doCell. */
     static final boolean OOS_MEMO = Sw.env("MCB_OOSMEMO") != null;
@@ -3538,6 +3548,20 @@ public final class Builder extends Supplies {
      *  the gate's far edge); otherwise the cell waits for the end, and then goes in either way round as before. */
     public long gateStrictPlaced, gateClose, gateLooseFallback;
 
+    /** For a cell already begun (an empty pot, half a double slab): none carried of the item its further clicks need - from a box carried, from the
+     *  containers, from the ground, or the owner is asked, as doCell0 does before the first click. True if it is carried now. */
+    boolean fetchMore(int item, int y) {
+        if (count(item) == 0 && shulkerOn()) unpack(item);
+        if (count(item) == 0) cheatGive(item);
+        if (count(item) == 0 && !stranded && inDepot(item) > 0) { mustFetch = item; restock(y); mustFetch = ItemInfo.NONE; }
+        if (count(item) == 0 && !stranded) { lastCollect = Math.min(lastCollect, ticks - 100); collectDrops(item); }
+        if (count(item) == 0 && !stranded && inDepot(item) == 0 && shortage != null && shortage.test(item)) {
+            survey();
+            mustFetch = item; restock(y); mustFetch = ItemInfo.NONE;
+        }
+        return count(item) > 0;
+    }
+
     /** (survival) MCB_CELLCLEAR: a target cell held by another block that can be broken by hand in reasonable time
      *  (natural terrain the box clearing left: powder snow it could not reach, terrain uncovered later) is cleared from a
      *  stance and then placed, instead of being skipped as "occupied by another block". */
@@ -3568,6 +3592,8 @@ public final class Builder extends Supplies {
             else floodFillFails++;
         }
         int w = g.cur[i];
+        if (w != 0 && sp.content != ItemInfo.NONE && w == sp.first && !fetchMore(sp.content, y) && stranded) { deferWhy = "stranded"; return DEFER; }   // (a pot whose plant is not carried)
+        if (w != 0 && sp.multi && StateInfo.block[w] == StateInfo.block[t] && !scaffold.contains(i)) fetchMore(sp.item, y);   // (the rest of a double slab, of snow layers ...)
         if (w != 0 && !placeInto(w)) {
             if (scaffold.contains(i)) { long kept = keptForExit; if (!removeScaffold(i)) { if (keptForExit > kept) { deferWhy = "own way out stands in the cell"; return DEFER; } skip(i, "scaffold in the way"); if (!depot) skipScaffold.add(i); return SKIP; } }
             else if (sp.multi && StateInfo.block[w] == StateInfo.block[t]) { deferWhy = "top-up failed"; return topUp(x, y, z, t, sp) ? PLACED : DEFER; }
@@ -3942,6 +3968,8 @@ public final class Builder extends Supplies {
             // (MCB_QUARRYHILL) nor out in the farther part of the world: water that spread, grass that turned to dirt. The bot went to
             // take it down, into water and to lava, or took 78 cells of a brook for its own
             if (g.dryFar >= 0 && g.far(x, y, z)) continue;
+            // (without STRAY_BOX, the client) out there only what can be the bot's own: it dug the leaves of trees beside the site, up to 88 at once
+            if (rules.ownBlocksOnly && !g.inBox(x, y, z) && !ownOutside(i)) continue;
             int t = g.tgt[i];
             // (MCB_FLUIDS) water or lava where the target has that fluid: poured, not a stray
             if (fluidWanted(x, y, z, w) || t == 0 && runsFromPlan(w)) continue;

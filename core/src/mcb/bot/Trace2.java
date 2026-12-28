@@ -26,8 +26,17 @@ public final class Trace2 {
         routes = cells = null;
     }
 
+    private static boolean hooked;
+    /** What is still in the buffers is written when the process ends (System.exit too). Flushed, not closed: another thread may still trace. */
+    private static void flush() {
+        PrintWriter r = routes, c = cells;
+        if (r != null) r.flush();
+        if (c != null) c.flush();
+    }
+
     static void open() {
         if (routes != null) return;
+        if (!hooked) { hooked = true; Runtime.getRuntime().addShutdownHook(new Thread(Trace2::flush)); }
         try {
             routes = new PrintWriter(Files.newBufferedWriter(Paths.get(PREFIX + ".routes.tsv")));
             cells = new PrintWriter(Files.newBufferedWriter(Paths.get(PREFIX + ".cells.tsv")));

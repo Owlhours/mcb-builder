@@ -22,8 +22,8 @@ public final class SimplePalette {
         SLAB_BOTTOM = 7, SLAB_TOP = 8, SLAB_DOUBLE = 9, LADDER_NORTH = 10, LADDER_SOUTH = 11, SCAFFOLDING = 12,
         TORCH = 13, WATER = 14, LANTERN = 15, MOSS = 16, CHEST = 17,
         DOOR_SHUT = 18, DOOR_OPEN = 19, IRON_DOOR_SHUT = 20, GATE_SHUT = 21, GATE_OPEN = 22, HATCH_SHUT = 23, HATCH_OPEN = 24,
-        WATER_FLOW = 25;
-    private static final int N = 26;
+        WATER_FLOW = 25, LAVA = 26, SOUL_SAND = 27, SCAFFOLDING_HANG = 28;
+    private static final int N = 29;
     // items
     public static final int I_AIR = 0, I_STONE = 1, I_DIRT = 2, I_GRASS = 3, I_PLANKS = 4, I_GLASS = 5, I_SLAB = 6,
         I_LADDER = 7, I_SCAFFOLDING = 8, I_TORCH = 9, I_LANTERN = 10, I_MOSS = 11, I_CHEST = 12;
@@ -80,6 +80,14 @@ public final class SimplePalette {
         state(WATER_FLOW, "water[level=3]", "water", I_AIR, 0, 0);
         StateInfo.fluid[WATER_FLOW] = true; StateInfo.noCollision[WATER_FLOW] = true; StateInfo.walkThrough[WATER_FLOW] = true; StateInfo.replaceable[WATER_FLOW] = true;
         StateInfo.outline[WATER_FLOW] = new float[0]; StateInfo.water[WATER_FLOW] = true; StateInfo.water[WATER] = true;
+        state(LAVA, "lava[level=0]", "lava", I_AIR, 0, 0);
+        StateInfo.fluid[LAVA] = true; StateInfo.replaceable[LAVA] = true; StateInfo.lava[LAVA] = true;
+        StateInfo.outline[LAVA] = new float[0];
+        // a full block one sinks 2/16 into, and a piece of scaffolding that hangs on its neighbour
+        state(SOUL_SAND, "soul_sand", "soul_sand", I_AIR, 14, 0);
+        state(SCAFFOLDING_HANG, "scaffolding[distance=1,bottom=true]", "scaffolding", I_SCAFFOLDING, 16, 14);
+        StateInfo.scaffolding[SCAFFOLDING_HANG] = true; StateInfo.walkThrough[SCAFFOLDING_HANG] = true; StateInfo.climbable[SCAFFOLDING_HANG] = true;
+        StateInfo.scaffoldDistance[SCAFFOLDING_HANG] = 1; StateInfo.scaffoldBottom[SCAFFOLDING_HANG] = true;
         // a single chest
         state(CHEST, "chest[type=single]", "chest", I_CHEST, 14, 0);
         StateInfo.chest[CHEST] = true; StateInfo.chestSingle[CHEST] = (char) CHEST; StateInfo.interactive[CHEST] = true;

@@ -199,7 +199,10 @@ public final class StateInfo {
     public static int defaultState(String blockName) { return defaults.getOrDefault(blockName, -1); }
 
     /** "Decorative" for judging purposes: a block with no collision box at all (flowers, torches, signs, rails, redstone dust ...). */
-    public static boolean decorative(int id) { return noCollision[id] && !air[id] && !(COUNT_DECOR && does(blockName[id])); }
+    public static boolean decorative(int id) { return noCollision[id] && !air[id] && !(COUNT_DECOR && does(blockName[id]) && !hangingPod(id)); }
+
+    /** A propagule hanging under mangrove leaves: only a tree or bone meal makes it, the item places the sapling on the ground. So it stays decoration. */
+    public static boolean hangingPod(int id) { return "mangrove_propagule".equals(blockName[id]) && name[id].contains("hanging=true"); }
 
     /** A block without a collision box that does something in a farm or a machine: cane, saplings, torches, rails, redstone.
      *  Flowers, grass and the like are not: they stay decoration. */

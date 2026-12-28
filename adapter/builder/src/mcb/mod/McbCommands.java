@@ -84,6 +84,8 @@ public final class McbCommands {
         MinecraftServer server = src.getServer();
         String name = StringArgumentType.getString(c, "name");
         if (Job.current != null) return fail(src, "[mcb] a build is running (" + Job.current.name + "); /mcb stop first");
+        // (the run judges the site every few seconds: the bot's blocks would count as the player's)
+        if (HumanRun.current != null && HumanRun.current.server == server) return fail(src, "[mcb] a human run is going; /mcb done first");
         Path file = find(server, name);
         if (file == null) return fail(src, "[mcb] no schematic " + name + " in " + Job.schematicDir(server) + " (/mcb list)");
         Schem schem;
@@ -194,6 +196,8 @@ public final class McbCommands {
         return r.pass ? 1 : 0;
     }
 
+    private static String stem(String file) { return file.replaceAll("\\.(schem|litematic|nbt|schematic)$", ""); }
+
     /** Clickable list: each schematic starts a human run (the bot's site, no bot). */
     private static int menu(CommandContext<CommandSourceStack> c) {
         MinecraftServer server = c.getSource().getServer();
@@ -202,12 +206,14 @@ public final class McbCommands {
         say(c.getSource(), "[mcb] Pick a build. It clears the build site at " + HumanRun.OX + " " + HumanRun.OY + " " + HumanRun.OZ
             + ", fills the supply chests like the bot's, puts you at the bot's start and starts the clock and recording:");
         for (String n : names) {
-            String stem = n.replaceAll("\\.(schem|litematic|nbt|schematic)$", "");
+            // (the click names the whole file: of two files with one stem /mcb human <stem> only ever starts the first)
+            boolean shared = names.stream().filter(o -> stem(o).equals(stem(n))).count() > 1;
+            String label = shared ? n : stem(n), command = "/mcb human " + StringArgumentType.escapeIfRequired(n);
             net.minecraft.network.chat.MutableComponent line = Component.literal("  [build] ").withStyle(st -> st
                     .withColor(net.minecraft.ChatFormatting.GREEN)
-                    .withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand("/mcb human " + StringArgumentType.escapeIfRequired(stem)))
-                    .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("start: /mcb human " + stem))))
-                .append(Component.literal(stem).withStyle(net.minecraft.ChatFormatting.WHITE));
+                    .withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand(command))
+                    .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal("start: " + command))))
+                .append(Component.literal(label).withStyle(net.minecraft.ChatFormatting.WHITE));
             c.getSource().sendSuccess(() -> line, false);
         }
         return names.size();

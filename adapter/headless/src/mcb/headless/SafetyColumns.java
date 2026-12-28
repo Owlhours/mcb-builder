@@ -19,7 +19,11 @@ import net.minecraft.world.level.block.state.BlockState;
  * empty = that client job would never have paused). Measurement only: everything here is read-only (no chunk is loaded,
  * no entity or block state touched), so the run and every other column stay as they were.
  *
- * <p>Differences from the client mod's reading, all on the side of reading less: a climbable is the block at the feet
+ * <p>Lava where the schematic has lava is the build's own and no hazard, as in the client mod (mcbc.Job.ownLava). Water is
+ * read as a client with MCB_SWIM and MCB_WATERMOVE off reads it (its default): with either set the client mod gives a wet
+ * bot some time first, so there the client column's water count is too high.
+ *
+ * <p>The other differences from the client mod's reading are on the side of reading less: a climbable is the block at the feet
  * (the game's onClimbable also counts an open trapdoor over a ladder, and records the position); cells in chunks the
  * server does not hold read as "no hazard, no landing" (the site is pinned, so this is only far from it); mob names are
  * entity type ids.
@@ -31,11 +35,20 @@ final class SafetyColumns {
     private float lastHp = -1;
     /** CATCH as the client mod reads it (MCB_CATCH). */
     private final boolean catchOn;
+    private final mcb.build.Target target;
+    private final int ox, oy, oz;
 
     /** @param fight MCB_FIGHT in force, @param swim MCB_SWIM in force (read after the survival world was declared) */
-    SafetyColumns(boolean fight, boolean swim, boolean catchOn) {
+    SafetyColumns(boolean fight, boolean swim, boolean catchOn, mcb.build.Target target, int ox, int oy, int oz) {
         stageA = SafetyRule.stageA(client, fight, swim);
         this.catchOn = catchOn;
+        this.target = target; this.ox = ox; this.oy = oy; this.oz = oz;
+    }
+
+    /** (as mcbc.Job.ownLava) Lava where the schematic has lava. */
+    static boolean ownLava(mcb.build.Target target, int x, int y, int z) {
+        return mcb.build.Target.FLUIDS && target.wet != null && x >= 0 && y >= 0 && z >= 0 && x < target.sx && y < target.sy && z < target.sz
+            && target.wet[target.index(x, y, z)] == mcb.build.Target.KIND_LAVA;
     }
 
     /** One client tick. */
@@ -50,7 +63,7 @@ final class SafetyColumns {
     void gap() { lastHp = -1; clientEp.gap(); stageAEp.gap(); }
 
     /** The rule's view of a server player, read-only; the scans are kept for the tick (both profiles ask them). */
-    static final class View implements SafetyRule.View {
+    final class View implements SafetyRule.View {
         final ServerLevel level; final ServerPlayer p; final float was; final boolean catchOn;
         private double fallAsked = Double.NaN; private String fallAns;
         private double playerAsked = Double.NaN; private String playerAns;
@@ -122,7 +135,7 @@ final class SafetyColumns {
                 int x = c.getX() + dx, y = c.getY() + dy, z = c.getZ() + dz;
                 if (!mcb.env.BotClient.loaded(level, x, z) || y < level.getMinY() || y > level.getMaxY()) continue;
                 BlockState s = blocks.getBlockState(q.set(x, y, z));
-                if (s.getFluidState().is(FluidTags.LAVA)) return hazardAns = "lava at " + q.toShortString();
+                if (s.getFluidState().is(FluidTags.LAVA) && !ownLava(target, x - ox, y - oy, z - oz)) return hazardAns = "lava at " + q.toShortString();
                 if (s.getBlock() instanceof BaseFireBlock) return hazardAns = "fire at " + q.toShortString();
             }
             return hazardAns;

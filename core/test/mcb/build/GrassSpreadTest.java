@@ -196,6 +196,38 @@ class GrassSpreadTest {
         assertEquals(0, GrassSpread.plan(t, new char[9], NOTHING, 2).wanting());
     }
 
+    /** Real grass goes to the lone cells no grass can get to, not to the lawn below that turns green by itself. */
+    @Test void realGrassGoesWhereNoGrassGets() {
+        Target t = target(5, 9, 5, (char) 0);
+        for (int i = 0; i < 25; i++) t.ids[i] = GRASS;                  // a lawn on the ground
+        int one = t.index(0, 8, 0), two = t.index(4, 8, 4);            // two planters high above it
+        t.ids[one] = t.ids[two] = GRASS;
+        char[] now = new char[t.ids.length];
+        GrassSpread.Plan none = GrassSpread.plan(t, now, ground(-1), 0);
+        assertEquals(2, none.unreached().cardinality());
+        assertEquals(2, none.wanting());
+        GrassSpread.Plan p = GrassSpread.plan(t, now, ground(-1), 1);
+        assertFalse(p.dirt().get(one));
+        assertEquals(1, p.unreached().cardinality());
+        assertEquals(1, p.wanting());
+        p = GrassSpread.plan(t, now, ground(-1), 3);
+        assertFalse(p.dirt().get(one) || p.dirt().get(two));
+        assertTrue(p.unreached().isEmpty());
+        assertEquals(0, p.wanting());
+        assertEquals(24, p.dirt().cardinality(), "the third one goes into the lawn");
+    }
+
+    /** Cells that help no other come first in the box, more of them than are tried at once: the patch behind them is still found. */
+    @Test void aPatchBehindManyLoneCellsIsFound() {
+        int lone = GrassSpread.SEEDS + 6;
+        Target t = target(2 * lone + 3, 1, 1, (char) 0);
+        for (int k = 0; k < lone; k++) t.ids[2 * k] = GRASS;
+        for (int x = 2 * lone; x < 2 * lone + 3; x++) t.ids[x] = GRASS;
+        GrassSpread.Plan p = GrassSpread.plan(t, new char[t.ids.length], NOTHING, lone + 1);
+        assertTrue(p.unreached().isEmpty(), p.unreached().toString());
+        assertEquals(2, p.dirt().cardinality());
+    }
+
     @Test void aWrongBlockPassesNoGrassOn() {
         Target t = target(3, 1, 1, GRASS);
         BlockView left = (x, y, z) -> x == -1 && y == 0 && z == 0 ? GRASS : 0;

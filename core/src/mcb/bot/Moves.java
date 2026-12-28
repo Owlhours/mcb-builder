@@ -769,6 +769,31 @@ abstract class Moves extends BuildState {
         return false;
     }
 
+    /** KEPT_OUT (MCB_KEPTOUT, on): routePlan's kept searches for a bot that may break out too. Without it every spot of every
+     *  plan costs up to four searches from zero, and a shut-in bot thought for minutes between two ticks (c2de5f6a: 282 s). */
+    boolean keptOut = Sw.env("MCB_KEPTOUT") != null;
+    private long outKey, outPlan = -1;
+    /** KEPT_OUT: what the searches of a plan depend on, worked out once a plan; the same for two plans only if no tick has passed
+     *  between them and the world and the rules are the same. */
+    private long outKey() {
+        if (outPlan == plans) return outKey;
+        outPlan = plans;
+        int rules = java.util.Arrays.asList(clearingCell, forceMine, shutIn >= 3, acceptTraps, desperate, reckless, pocket, forTower, mendOnly, helperCell, layerNow,
+            java.util.Arrays.hashCode(colNext), tempBan, mine, teamTemp, nav.snowOn, goingAway == null ? "" : java.util.Arrays.toString(goingAway),
+            scaffold.hashCode(), brokenOut.hashCode(), nav.blockedEdges.hashCode()).hashCode();
+        outKey = ((ticks * 1000003L + rules) * 1000003L + java.util.Arrays.hashCode(g.cur)) * 1000003L + 1;
+        return outKey;
+    }
+    /** routePlan's question to one of the kept searches; {@code thrifty}: with the prices search() has in the last rounds of the clean-up. */
+    private boolean keptAsk(int slot, long key, boolean mayMine, boolean thrifty, int x, int y, int z, int maxExpand) {
+        if (mayMine) nav.mine = this::mineTicks;
+        if (thrifty) { nav.towerPenalty = 120; nav.scaffoldPenalty = 170; nav.effort = 4; }
+        try { return nav.searchKept(slot, key, cx(), cy(), cz(), x, y, z, maxExpand, this::scaffoldOk); }
+        finally { if (mayMine) nav.mine = null; if (thrifty) { nav.towerPenalty = 3; nav.scaffoldPenalty = 40; nav.effort = 1; } }
+    }
+    /** KEPT_OUT: spots put to the breaking search, and those it answered with no. */
+    long keptOutAsked, keptOutNo;
+
     /**
      * route() for a column or hung-block candidate of the stance planner (steps 3 and 4). The
      * questions of one plan all start from the bot's cell in the same world, so the first one's search is kept
@@ -776,11 +801,13 @@ abstract class Moves extends BuildState {
      * is first put to it, continued. "Not reached" is the answer no. "Reached" is only a sign that there may be a
      * route: the search from zero is asked, as before - so the planner's answers and routes are those of route(),
      * except where the continued search says no and the search from zero would have found a way.
-     * Left to route(): a bot that may break out (the search then differs from try to try) and one that can hardly
-     * move (the special cases of search()).
+     * Left to route(): one that can hardly move (the special cases of search()). A bot that may break out is asked the
+     * plain search first and then the one that may break most (KEPT_OUT); a yes of either goes to route().
      */
     boolean routePlan(int x, int y, int z, int maxExpand) {
-        if (((shutIn >= 3 || forceMine) && !mendOnly) || (cleaning && forceMine)) return route(x, y, z, maxExpand);
+        boolean out = (shutIn >= 3 || forceMine) && !mendOnly;
+        boolean thrifty = cleaning && forceMine;   // (as in search(): the last rounds of the clean-up)
+        if (out ? !keptOut : thrifty) return route(x, y, z, maxExpand);
         int here = g.in(cx(), cy(), cz()) ? g.idx(cx(), cy(), cz()) : -1;
         if (here != unreachableFrom || placed - unreachableAt > 30) { unreachable.clear(); unreachableFrom = here; unreachableAt = placed; }
         int goal = g.idx(x, y, z);
@@ -793,12 +820,30 @@ abstract class Moves extends BuildState {
         // test of that here; it holds because a plan only changes the world in thought and puts every block back
         // before it asks for a route, a new plan is a new key (plans), and the one thing that really changes the
         // world between two questions of a plan - route() getting the bot unstuck - drops the kept searches.
-        long key = plans;
+        // (KEPT_OUT: for a bot that may break out the key is the tick, the world and the rules instead of the plan: it asks for
+        // cell after cell without a tick passing, and all these plans start from the same cell in the same world.)
+        long key = (out ? outKey() : plans) * 2 + (thrifty ? 1 : 0);
         for (int v : new int[] {here, towersOff ? 1 : 0, nav.startH, noScaffoldNav ? 1 : 0, haveTower ? 1 : 0, haveScaffold ? 1 : 0, nav.towersOn ? 1 : 0, relaxNext ? 1 : 0, nav.scaffoldPenalty, nav.towerPenalty, nav.effort, nav.keepOutN()}) key = key * 1000003L + v;
-        boolean ok = nav.searchKept(towersOff ? 1 : 0, key, cx(), cy(), cz(), x, y, z, maxExpand, this::scaffoldOk);
-        if (ok && nav.keptWasResumed) return route(x, y, z, maxExpand);
-        if (!ok && nav.expanded <= 400) { nav.dropKept(); return route(x, y, z, maxExpand); }
+        boolean ok = keptAsk(towersOff ? 1 : 0, key, thrifty, thrifty, x, y, z, maxExpand);
+        // (KEPT_OUT: reached, but only because the kept search has gone further than one from zero may: that one says no)
+        if (ok && out && nav.keptRank > nav.keptBudget) ok = false;
+        else if (ok && nav.keptWasResumed) return route(x, y, z, maxExpand);
+        else if (!ok && nav.expanded <= (out ? 12 : 400)) { nav.dropKept(); return route(x, y, z, maxExpand); }
         if (!ok && (Nav.SNOW_LAST || nav.streamCutOff())) return route(x, y, z, maxExpand);
+        if (!ok && out) {
+            // (KEPT_OUT) no way without breaking anything: the same question to a second kept search, which may break all
+            // that route()'s last resort may (in a pocket that is more). Where that one finds nothing, none of route()'s
+            // stricter ones does.
+            boolean despWas = desperate, small = enclosed();
+            desperate = true;
+            if (small) pocket = reckless = true;
+            try { ok = keptAsk(towersOff ? 3 : 2, key * 2 + (small ? 1 : 0), true, thrifty, x, y, z, maxExpand); }
+            finally { desperate = despWas; if (small) pocket = reckless = false; }
+            keptOutAsked++;
+            if (ok && nav.keptRank <= nav.keptBudget) return route(x, y, z, maxExpand);
+            ok = false;
+            keptOutNo++;
+        }
         boxedExpanded = nav.expanded;
         if (!ok) unreachable.add(goal);
         return ok;
@@ -887,7 +932,7 @@ abstract class Moves extends BuildState {
                 if (!keep && !keepRope) { churnUndo(top, st); undoRope(); }
             }
             towersOff = st.moss;
-            nav.extraEffort = st.column * 400;
+            nav.extraEffort = st.effort;
             boolean nsnWas = noScaffoldNav;
             if (plainOnly) noScaffoldNav = true;
             try {
@@ -1541,6 +1586,7 @@ abstract class Moves extends BuildState {
     boolean clickHatch(int x, int y, int z) {
         c.releaseKeys();
         if (c.onGround() && hspeed() > 0.003) settle();
+        endBreak();
         int before = g.get(x, y, z);
         if (before == 0 || !aimAtBlock(x, y, z)) return false;
         c.clickUse();
@@ -1570,6 +1616,21 @@ abstract class Moves extends BuildState {
         }
     }
 
+    /** MCB_DOORHALF (on): after a click on the lower half of a door the news of the upper half can come later than that of the lower. It is waited
+     *  for: a click on the upper half shut the door again, the step was given up for good, and the bot of 23d2277e (start 3) fetched all its
+     *  supplies through the doorway from a piece of its own scaffolding on the doorstep (6,561 s of computing against 1,131). */
+    static final boolean DOOR_HALF = Sw.env("MCB_DOORHALF") != null;
+    long doorHalfWaits;
+    private static String kindName(int st) { String n = StateInfo.name[st]; int k = n.indexOf('['); return k < 0 ? n : n.substring(0, k); }
+    /** Does the upper half (x, y, z) of the door just opened below still stand in the way after a wait for it? A gate over a gate: yes, at once. */
+    private boolean otherHalfWaits(int x, int y, int z, int side) {
+        int st = g.get(x, y, z);
+        if (StateInfo.closedGate[st] || StateInfo.fenceGate[st] || !kindName(st).equals(kindName(g.get(x, y - 1, z)))) return true;
+        doorHalfWaits++;
+        for (int w = 0; w < c.answerTicks(10) && (StateInfo.doorEdges[g.get(x, y, z)] >> side & 1) != 0; w++) tick();
+        return (StateInfo.doorEdges[g.get(x, y, z)] >> side & 1) != 0;
+    }
+
     /** Walks from cell a to the neighbouring cell b through a door or gate: opens what is in the way, steps through, closes it again. */
     boolean passGate(int ax, int ay, int az, int bx, int by, int bz) {
         int d = bx > ax ? 0 : bx < ax ? 1 : bz > az ? 2 : 3;
@@ -1582,6 +1643,7 @@ abstract class Moves extends BuildState {
             int st = g.get(x, y, z);
             boolean blocks = (StateInfo.doorEdges[st] >> (k < 2 ? d : d ^ 1) & 1) != 0 || (k == 2 && StateInfo.closedGate[st]);
             if (!blocks) continue;
+            if (DOOR_HALF && (k & 1) == 1 && n > 0 && opened[n - 1] == g.idx(x, y - 1, z) && !otherHalfWaits(x, y, z, k < 2 ? d : d ^ 1)) continue;
             if (!StateInfo.handDoor[st] || !toggle(x, y, z)) { for (int j = 0; j < n; j++) toggle(g.xOf(opened[j]), g.yOf(opened[j]), g.zOf(opened[j])); return false; }
             opened[n++] = g.idx(x, y, z);
         }
@@ -1619,9 +1681,22 @@ abstract class Moves extends BuildState {
         }
     }
 
+    /** ENDBREAK (MCB_ENDBREAK, on): the game drops a use click while the player still counts as breaking a block. A break that ends
+     *  at once (scaffolding) after a blow that landed on something else (the door in front of it) leaves that state for one more tick. */
+    static final boolean ENDBREAK = Sw.env("MCB_ENDBREAK") != null;
+    int breaksEnded;
+    /** One tick without the attack button if the player still counts as breaking, so that the use click that follows is not lost. */
+    void endBreak() {
+        if (!ENDBREAK || !c.isBreaking()) return;
+        c.holdAttack(false);
+        tick();
+        breaksEnded++;
+    }
+
     /** One click on a door or gate; true if it changed. */
     boolean toggle(int x, int y, int z) {
         if (!c.onGround() || hspeed() > 0.003) settle();
+        endBreak();
         int before = g.get(x, y, z);
         if (before == 0 || !aimAtBlock(x, y, z)) return false;
         c.clickUse();
@@ -2009,8 +2084,9 @@ abstract class Moves extends BuildState {
      * towerOk, search and the stance planner read, the budgets, and the sets they consult. Left out because they stay as
      * they are while no tick passes: the inventory and what the chests hold (spare, the tool for breakTicks), the target,
      * Rules, the bot's health. Left out because no search reads it: leaveAlone and hopeless (they choose which block is
-     * asked about). The stance planner's kept searches are per plan and every plan starts anew. What only the stance
-     * planner reads comes in {@code how}.
+     * asked about). The stance planner's kept searches are per plan and every plan starts anew; for a bot that may break
+     * out (KEPT_OUT) they go on from plan to plan within a tick, under {@link #outKey}. What only the stance planner
+     * reads comes in {@code how}.
      */
     private java.util.List<Object> question(int kind, int how, int x, int y, int z) {
         int here = g.in(cx(), cy(), cz()) ? g.idx(cx(), cy(), cz()) : -1;

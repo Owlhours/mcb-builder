@@ -35,14 +35,15 @@ public final class SorterFiller {
      * @param rather what is better not used: an item in its other containers (it may pass through one day)
      * @param spare how many of an item the player has left over
      * @return the item, or {@link ItemInfo#NONE}: first one that is not {@code rather} out, then one there are enough of, then the cheapest
+     *     (of kinds that are all too few: the one there is most of, it fills the most filters)
      */
     public static int choose(int stack, int n, IntPredicate never, IntPredicate rather, IntUnaryOperator spare) {
-        int best = ItemInfo.NONE, bestRank = 4;
+        int best = ItemInfo.NONE, bestRank = 4, most = 0;
         for (String name : CHEAP) {
             int it = ItemInfo.byName(name);
             if (it == ItemInfo.NONE || ItemInfo.maxStack(it) != stack || never.test(it)) continue;
-            int rank = (rather.test(it) ? 2 : 0) + (spare.applyAsInt(it) >= n ? 0 : 1);
-            if (rank < bestRank) { best = it; bestRank = rank; }
+            int there = spare.applyAsInt(it), rank = (rather.test(it) ? 2 : 0) + (there >= n ? 0 : 1);
+            if (rank < bestRank || rank == bestRank && there < n && there > most) { best = it; bestRank = rank; most = Math.max(0, there); }
         }
         return best;
     }

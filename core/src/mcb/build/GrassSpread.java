@@ -113,12 +113,13 @@ public final class GrassSpread {
         if (cells.isEmpty() || real >= cells.cardinality()) return new Plan(new BitSet(), new BitSet(), 0);
         final char[] with = now.clone();
         final BitSet kept = new BitSet();
+        final Sky sky = new Sky(t, world);
         BitSet unreached = minus(open, reach(t, with, world), kept);
         while (kept.cardinality() < real && !unreached.isEmpty()) {
-            int best = seed(t, with, world, open, kept, unreached);
-            if (best < 0) break;
-            kept.set(best);
-            with[best] = t.ids[best];
+            int best = seed(t, with, world, sky, open, kept, unreached);
+            if (best >= 0) { kept.set(best); with[best] = t.ids[best]; }
+            // (none of those tried helps another cell, nor will it later: each needs its own)
+            else for (int i = unreached.nextSetBit(0), n = 0; i >= 0 && n < SEEDS && kept.cardinality() < real; i = unreached.nextSetBit(i + 1), n++) { kept.set(i); with[i] = t.ids[i]; }
             unreached = minus(open, reach(t, with, world), kept);
         }
         // how many more real ones would finish the job
@@ -126,7 +127,7 @@ public final class GrassSpread {
         final BitSet more = (BitSet) kept.clone();
         final char[] withMore = with.clone();
         for (BitSet left = unreached; !left.isEmpty() && wanting < SEEDS; left = minus(open, reach(t, withMore, world), more)) {
-            int best = seed(t, withMore, world, open, more, left);
+            int best = seed(t, withMore, world, sky, open, more, left);
             if (best < 0) best = left.nextSetBit(0);   // (none helps another cell: each needs its own)
             more.set(best);
             withMore[best] = t.ids[best];
@@ -141,9 +142,10 @@ public final class GrassSpread {
     }
 
     /** The unreached cell where a real grass block brings grass to the most other cells, or -1: none brings it to any. */
-    private static int seed(Target t, char[] with, BlockView world, BitSet open, BitSet kept, BitSet unreached) {
+    private static int seed(Target t, char[] with, BlockView world, Sky sky, BitSet open, BitSet kept, BitSet unreached) {
         int best = -1, gain = 0, tried = 0;
         for (int i = unreached.nextSetBit(0); i >= 0 && tried < SEEDS; i = unreached.nextSetBit(i + 1), tried++) {
+            if (!sky.lit(i % t.sx, i / (t.sx * t.sz), (i / t.sx) % t.sz)) continue;   // (passes nothing on: no need to walk the box for it)
             char was = with[i];
             with[i] = t.ids[i];
             BitSet left = minus(open, reach(t, with, world), kept);

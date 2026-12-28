@@ -28,3 +28,6 @@ env 2.
 - 12-11 (owner R069): `MCB_HARNESS_FALLS=1` (fall damage per client tick) joins the survival env with the next3 null; the `surv_env` marker then ends in `+falls` (e.g. `3+logoff+falls`), and abcheck refuses to pair it with rows without it.
 
 - 12-11 (owner): the hut starts with `MCB_SURV_SPARE` = 4 empty double chests for put-backs (marker `+spare4`); sized from the most debris taken in over a run in the q0e3 traces (191 stacks).
+
+- `MCB_SURV_PORCH=1` (default off) ends the hut's plank path one block outside the build's box (marker `+porch`). Without it the
+  path's last row lies in the box, so up to three cells of its floor are planks, or a hole where the hut stands lower.

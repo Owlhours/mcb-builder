@@ -83,7 +83,12 @@ public final class SurvivalRun {
     /** (owner R069 12-11) MCB_HARNESS_FALLS (BotPlayer: on whenever the variable is set) is part of the env: rows and traces
      *  say "+falls", so a falls-on null never pairs with falls-off rows (abcheck refuses mixed surv_env values). */
     static final boolean FALLS = System.getenv("MCB_HARNESS_FALLS") != null;
-    static String survEnvTag() { return ENV + (logoff() ? "+logoff" : "") + (FALLS ? "+falls" : "") + (SPARE > 0 ? "+spare" + SPARE : ""); }
+    /** MCB_HARNESS_GRAZE, MCB_HARNESS_SWIM (BotPlayer, each on with 1) change the body, so they are part of the env in the same way. */
+    static final boolean GRAZE = "1".equals(System.getenv("MCB_HARNESS_GRAZE")), SWIM_BODY = "1".equals(System.getenv("MCB_HARNESS_SWIM"));
+    static String survEnvTag() { return ENV + (logoff() ? "+logoff" : "") + (FALLS ? "+falls" : "") + (GRAZE ? "+graze" : "") + (SWIM_BODY ? "+hswim" : "") + (SPARE > 0 ? "+spare" + SPARE : "") + (PORCH_OUT ? "+porch" : ""); }
+    /** MCB_SURV_PORCH=1: the hut's plank path ends one block outside the build's box. Without it the path's last row lies in the box: up to
+     *  three cells of the box's floor become planks (a sapling cannot stand there) or a hole. Env change: marker "+porch". */
+    static final boolean PORCH_OUT = "1".equals(System.getenv("MCB_SURV_PORCH"));
     /** (owner 12-11, "it can just make more chests or we start with empty chests at the beginning") MCB_SURV_SPARE=<n>: the
      *  hut gets n EMPTY double chests (registered containers, before the spare-kit chest) for put-backs: the kit filled
      *  ~374 of 378 slots and a put-back had nowhere to go (a2247ce0 salt 4: full-inventory deadlock). n = 4 (216 stacks)
@@ -102,6 +107,9 @@ public final class SurvivalRun {
     public static final int LOOSE = ENV >= 2 ? LOOSE_ENV2 : Integer.getInteger("loose", 256), SCAF = ENV >= 2 ? SCAF_ENV2 : Integer.getInteger("scaf", 64);
     /** Reject sites whose estimated ground range over the footprint exceeds this (blocks); 0 = keep any. */
     public static final int RELIEF = envInt("MCB_SURV_RELIEF", 12);
+    /** A run for which SurvivalSite found no fit site stops before the bot starts, status "unfit: no site": its row says nothing
+     *  about the bot. MCB_SURV_NOSITE=build: it builds on the last rejected candidate, as before. */
+    static final boolean NOSITE_BUILD = "build".equals(System.getenv("MCB_SURV_NOSITE"));
     /** Breakable tools with mending + a chest of experience bottles (final mode). */
     public static final boolean BREAKABLE = System.getenv("MCB_SURV_BREAKABLE") != null;
     /** Tick limit of a run (all segments, the clock runs through deaths and resets). */
@@ -167,7 +175,10 @@ public final class SurvivalRun {
     static int slack(int n) { return !SLACK ? 0 : SLACK_PCT < 0 ? Math.max(4, n / 20) : Math.max(SLACK_MIN, (int) Math.ceil(n * SLACK_PCT / 100.0)); }
     /** MCB_RECOVER: full item recovery after a death (see recover()); off = the round-1 walk back and pick up. */
     static final boolean RECOVER = mcb.bot.Sw.env("MCB_RECOVER") != null;
-    /** MCB_SURV_TOOLHINT=off: the harness does not hand the bot its kit's item ids (tools,
+    /** MCB_RECOVER_NONIGHT: the bot that goes back for its items does not first wait the night out in the hut (its drops would
+     *  despawn meanwhile, and the site is reset); with MCB_RECOVER_WAIT recover() waits for daylight where the drops last that long. */
+    static final boolean RECOVER_NONIGHT = mcb.bot.Sw.env("MCB_RECOVER_NONIGHT") != null;
+    /** (client parity, plan Q9) MCB_SURV_TOOLHINT=off: the harness does not hand the bot its kit's item ids (tools,
      *  sword); the bot picks them from its own inventory (Builder.pickKit, mcb.bot.KitPicker) at the start of every
      *  segment, as the client mod does. Default: the hint, as before. With MCB_TOOLSCAN the client mod's whole path. */
     static final boolean TOOLHINT = !"off".equals(System.getenv("MCB_SURV_TOOLHINT"));
@@ -279,6 +290,7 @@ public final class SurvivalRun {
         for (int z = 0; z < target.sz; z++) for (int x = 0; x < target.sx; x++) ground[z * target.sx + x] = groundTop(level, ox + x, oz + z);
         int[] sorted = ground.clone(); java.util.Arrays.sort(sorted);
         int oy = sorted[sorted.length / 2] + 1;
+        if (oy <= level.getMinY() + 1) throw new IllegalStateException("site floor at the world bottom (floor_y " + oy + " at " + ox + "," + oz + "): the site's chunks were not read");
         int gmin = sorted[0], gmax = sorted[sorted.length - 1];
         String biome = SurvivalSite.biome(env, ox + target.sx / 2, oy, oz + target.sz / 2);
         int waterCells = 0, treeCells = 0, terrainInBox = 0;
@@ -381,8 +393,10 @@ public final class SurvivalRun {
         Map<Integer, Integer>[] lastCarried = new Map[] { ClientRun.carried(client) };
         final long moveChestAt = envInt("MCB_SURV_MOVECHEST", -1);
         if (client.timer != null) { timerBody = null; timerSite = new int[] { ox, oz, ox + target.sx - 1, oz + target.sz - 1 }; client.timerGate = timerGate(client); }
-        // the client mod's pause rule, asked every tick, read-only: the safetyWouldPause* columns
-        SafetyColumns safety = new SafetyColumns(mcb.bot.Sw.env("MCB_FIGHT") != null, mcb.bot.Sw.env("MCB_SWIM") != null, mcb.bot.Sw.env("MCB_CATCH") != null);
+        // (client parity) the client mod's pause rule, asked every tick, read-only: the safetyWouldPause* columns
+        SafetyColumns safety = new SafetyColumns(mcb.bot.Sw.env("MCB_FIGHT") != null, mcb.bot.Sw.env("MCB_SWIM") != null, mcb.bot.Sw.env("MCB_CATCH") != null, target, ox, oy, oz);
+        // (what a death is judged by: a block placed in the very tick the bot dies is in the build, not lost)
+        client.afterInput = () -> { if (!client.player.isDeadOrDying()) lastCarried[0] = carriedAll(client); };
         client.afterTick = () -> {
             if (client.timer != null) {
                 // (timer) the run's clock, statistics and 48 h budget go by server (game) ticks; the bot counts sent ticks
@@ -435,8 +449,15 @@ public final class SurvivalRun {
         Builder b = null;
         String status = "";
         long placed = 0, broken = 0, trips = 0;
+        boolean noSite = pick[2] >= SurvivalSite.TRIES && !NOSITE_BUILD;
         try {
         while (true) {
+            if (noSite) {
+                // (the untouched site is judged and the row written with all its columns; only the status counts)
+                b = ClientPlanner.builder(client, grid, new Site(target, ox, oy, oz, new HashMap<>()), oracle, ClientRun.maxFall16);
+                status = "unfit: no site";
+                break;
+            }
             Site site = survey(client, grid, containers, target, ox, oy, oz, oracle, keep, st.ticks);
             b = gathered(ClientPlanner.builder(client, grid, site, oracle, ClientRun.maxFall16));
             b.keep.addAll(keep);
@@ -490,6 +511,7 @@ public final class SurvivalRun {
             Builder r2 = gathered(ClientPlanner.builder(client, grid, s0, oracle, ClientRun.maxFall16));
             r2.keep.addAll(keep);
             care(r2, hut);
+            r2.nightOff = RECOVER_NONIGHT;
             r2.ticks = st.ticks; r2.maxTicks = TICK_LIMIT;
             if (client.timer != null) timerBody = r2;
             try { r2.careNow(); r2.pickUpAround(diedAt[0], diedAt[1], diedAt[2], 18, 5000); } catch (RuntimeException e) { }
@@ -559,6 +581,7 @@ public final class SurvivalRun {
             status = "wall limit";
         }
         client.afterTick = null;
+        client.afterInput = null;
         out.status = status;
         out.ticks = st.ticks; out.placed = placed; out.broken = broken; out.trips = trips;
         out.scaffoldPlaced = b.scaffoldPlaced; out.scaffoldLeft = b.scaffoldLeft();
@@ -773,7 +796,11 @@ public final class SurvivalRun {
     /** The top ground cell of a column: the highest block that is neither air, nor a plant / leaves / log, nor
      *  without collision; water counts as ground (its surface). */
     static int groundTop(net.minecraft.server.level.ServerLevel level, int x, int z) {
-        int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        // the chunk's own heightmap, loaded if it is not: Level.getHeight answers getMinY() for an unloaded
+        // chunk, and an unpinned site (> 2500 chunks, e.g. 5f7bf626's 237x200) unloads during TerrainCache's 20 restore ticks:
+        // every column read the world bottom, floor_y -64, the bot fell out of the world (17,128 deaths, 0 placed). Same value
+        // as before for a loaded chunk.
+        int y = level.getChunk(x >> 4, z >> 4).getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(x, y, z);
         while (y > level.getMinY()) {
             BlockState s = level.getBlockState(p.setY(y));
@@ -859,6 +886,7 @@ public final class SurvivalRun {
 
     /** Alive again at the hut (the same player entity; as ClientRun's scripted death: the respawn screen skipped). */
     static void revive(Env env, BotClient client, Hut hut) {
+        client.resetInput();
         try {
             java.lang.reflect.Field dead = LivingEntity.class.getDeclaredField("dead");
             dead.setAccessible(true);
@@ -1058,7 +1086,7 @@ public final class SurvivalRun {
             var level = env.level;
             BlockState planks = Blocks.OAK_PLANKS.defaultBlockState(), log = Blocks.OAK_LOG.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
             int fy = floorY;
-            for (int u = -1; u <= W; u++) for (int v = -(GAP + 1); v <= len; v++) {
+            for (int u = -1; u <= W; u++) for (int v = PORCH_OUT ? -GAP : -(GAP + 1); v <= len; v++) {
                 boolean porch = v < -1;   // (a 3-wide plank path from the door to the edge of the box)
                 if (porch && (u < 1 || u > 3)) continue;
                 int x = wx(u, v), z = wz(u, v);
@@ -1172,6 +1200,7 @@ public final class SurvivalRun {
             Builder r2 = gathered(ClientPlanner.builder(client, grid, s0, oracle, ClientRun.maxFall16));
             r2.keep.addAll(keep);
             care(r2, hut);
+            r2.nightOff = RECOVER_NONIGHT;
             r2.ticks = st.ticks; r2.maxTicks = TICK_LIMIT;
             if (client.timer != null) timerBody = r2;
             r2.verbose = Boolean.getBoolean("mcb.verbose");

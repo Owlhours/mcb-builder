@@ -68,7 +68,7 @@ printf '%s\n' "${jobs[@]}" > "$W/jobs"
 run() {  # side job...
     local side=$1; shift
     local d; d=$(mktemp -d "$W/$side/run.XXXXXX")
-    (cd "$d" && java -Xmx3g -XX:+UseSerialGC -Djava.io.tmpdir="$d" -cp "$W/$side/classes:$SERVER_CP" mcb.headless.ClientGate "$@" 2> /dev/null | grep -v '^\[') >> "$W/$side.rows"
+    (cd "$d" && java -Xmx3g -XX:+UseSerialGC -Djava.io.tmpdir="$d" -cp "$W/$side/classes:$SERVER_CP" mcb.headless.ClientGate "$@" 2> /dev/null | grep -v '^\[' | { if [ "$1" = mcb ]; then sed 's/^/mcb:/'; else cat; fi; }) >> "$W/$side.rows"   # (a given file's row: "mcb:" before its name)
     rm -rf "$d"
 }
 export -f run; export W SERVER_CP
@@ -94,7 +94,7 @@ elif [ "$MODE" = record ]; then
 else
     [ -f "$EXPECTED" ] || { echo "client-check: no $EXPECTED (record it with --record)"; exit 1; }
     grep -v '^#' "$EXPECTED" | sort > "$W/expected.rows"
-    if [ $# -gt 0 ]; then grep -v '^mcb' "$W/new.rows" > "$W/new.cmp" || true; else cp "$W/new.rows" "$W/new.cmp"; fi
+    if [ $# -gt 0 ]; then grep -v '^mcb:' "$W/new.rows" > "$W/new.cmp" || true; else cp "$W/new.rows" "$W/new.cmp"; fi
     if diff "$W/expected.rows" "$W/new.cmp" > "$W/diff.txt"; then
         echo "client-check: PASS, $(wc -l < "$W/expected.rows") client-mode rows as recorded in $EXPECTED"
     else

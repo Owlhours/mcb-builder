@@ -370,6 +370,7 @@ abstract class BuildState extends Body {
             log("WATCH " + rel(x, y, z) + " -> " + StateInfo.name(state) + " by " + StackWalker.getInstance().walk(st -> st.skip(3).limit(7).map(f -> f.getMethodName()).toList()) + " lastHit=" + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z)));
         }
         int i = g.idx(x, y, z);
+        if (!g.inBox(x, y, z)) noteOutside(i, before, state);
         if (StateInfo.technical[state] && pistonFaces(x, y, z)) { machineLive = true; if (g.tgt[i] != 0) pushedInto.set(i); }
         if (!StateInfo.air[state] && !mainDone && doorWaiters.containsKey(i)) doorEvents.add(i);
         // the remembered way out (see wayOut): gone when anything was taken away, or something now stands in it
@@ -665,6 +666,28 @@ abstract class BuildState extends Body {
 
     public long misplaced;
 
+    /** Cells outside the box into which a block came while the bot was there: they held nothing, a fluid or a plant that a click replaces. What
+     *  stood there before and only changed its state (leaves whose distance changed, a crop, a door, a bank's grass) is the world's or the player's. */
+    final IntOpenHashSet cameOutside = new IntOpenHashSet();
+    void noteOutside(int i, int before, int now) {
+        if (StateInfo.air[now]) cameOutside.remove(i);
+        else if (before == 0 || StateInfo.air[before] || StateInfo.replaceable[before]) cameOutside.add(i);
+    }
+    private boolean[] ownItems;
+    /** A stray outside the box can be the bot's own: it came there, and it is a block of the build, scaffolding or a loose block. */
+    boolean ownOutside(int i) {
+        if (!cameOutside.contains(i)) return false;
+        if (ownItems == null) {
+            boolean[] own = new boolean[mcb.build.ItemInfo.name.length];
+            for (char t : g.tgt) if (t != 0) own[StateInfo.item[t]] = true;
+            for (int s : looseStates) own[StateInfo.item[s]] = true;
+            if (towerItem >= 0) own[towerItem] = true;
+            own[0] = false;
+            ownItems = own;
+        }
+        int it = StateInfo.item[g.cur[i]];
+        return it == scaffoldItem || ownItems[it];
+    }
     /** Cells where a block appeared since the last look (from the server's block updates). */
     final IntArrayList appeared = new IntArrayList();
     public long strays;
@@ -704,6 +727,7 @@ abstract class BuildState extends Body {
         int lean = -1;     // 0..3: sneak to the edge towards DXH/DZH[lean] before clicking
         boolean moss;      // to be reached with loose blocks only (no scaffolding column: it will be leant from)
         int column;        // height of the temporary column the stance stands on (0 = none)
+        int effort;        // the extra effort (Nav.extraEffort) the way to it was found with: the walk there searches as far
         boolean cap;       // stands on one loose block put on top of a scaffolding column
         int cost;
     }

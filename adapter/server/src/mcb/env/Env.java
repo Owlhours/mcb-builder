@@ -542,7 +542,9 @@ public final class Env {
         // distance 32): otherwise the moving chunk tracking's async loads make such a run differ from run to run
         boolean all = System.getenv("MCB_PINALL") != null && count <= 12000;
         if (!all && (radius > 32 || count > 2500)) { unpinSite(); if (live == null) server.getPlayerList().setViewDistance(3); viewDistance = 3; return false; }
-        for (int x = cx0; x <= cx1; x++) for (int z = cz0; z <= cz1; z++) { level.setChunkForced(x, z, true); pins.add(new long[] {x, z}); }
+        // only what this call forced is let go again: a chunk forced before (the owner's /forceload) stays his. (So does one
+        // left forced by a game that crashed in the middle of a build.)
+        for (int x = cx0; x <= cx1; x++) for (int z = cz0; z <= cz1; z++) if (level.setChunkForced(x, z, true)) pins.add(new long[] {x, z});
         viewDistance = Math.max(3, Math.min(32, radius));
         if (live == null) server.getPlayerList().setViewDistance(viewDistance);
         pinned = true;

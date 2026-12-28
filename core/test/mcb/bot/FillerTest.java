@@ -78,7 +78,7 @@ class FillerTest {
         void stocked() { survey(); surveys = 0; }
 
         @Override public boolean reach(int x, int y, int z) { return !walled.contains(List.of(x, y, z)); }
-        @Override public boolean hold(int item) { for (int i = 0; i < 36; i++) if (inv[i].getItem() == item && !inv[i].isEmpty()) { selected = i; return true; } return false; }
+        @Override public boolean holdSlot(int slot) { selected = slot; return !inv[slot].isEmpty(); }
         @Override public List<Site.Stock> stock() { return stock; }
         @Override public boolean mine(int item) { return false; }
         @Override public void start() { }
@@ -130,6 +130,7 @@ class FillerTest {
                 case "y" -> 0.0;
                 case "eye" -> new Vec3(0.5, 1.62, 0.5);
                 case "blockAt" -> (int) a[2] == 9 ? SimplePalette.CHEST : s.get((int) a[0], (int) a[1], (int) a[2]);
+                case "selectedSlot" -> selected;
                 case "inventorySlot" -> inv[(int) a[0]];
                 case "containerOpen", "screenOpen" -> open != null;
                 case "menuSize" -> open == null ? 46 : boxes.get(open).length + 36;
@@ -343,6 +344,14 @@ class FillerTest {
         assertEquals("null", r.not());
     }
 
+    /** Two filters, seven of the substitute that was gathered: one is filled (it went back to the oak button, of which there is none). */
+    @Test void oneFillerTooFewLeavesOneFilterEmptyNotAll() {
+        Room r = new Room(FillPalette.filter(FillPalette.filter(new Plan(8, 1, 1), 0, "stick!"), 4, "stick!"));
+        r.inv[0] = new Stack(GOLD, 64); r.inv[1] = new Stack(GOLD, 64); r.inv[2] = new Stack(SPRUCE_BUTTON, 7);
+        r.run();
+        assertEquals(1, (in(r.at(0)).size() == 5 ? 1 : 0) + (in(r.at(4)).size() == 5 ? 1 : 0), in(r.at(0)) + " " + in(r.at(4)));
+    }
+
     @Test void cartsGoOnLastAndNoneTwice() {
         Plan p = new Plan(6, 1, 1).put(0, 0, 0, RAIL).put(1, 0, 0, RAIL).put(2, 0, 0, RAIL).put(3, 0, 0, LIVE_RAIL).put(5, 0, 0, DISPENSER, "0 1 arrow")
             .cart(0, 0, 0, "minecart").cart(1, 0, 0, "minecart").cart(2, 0, 0, "minecart").cart(3, 0, 0, "tnt_minecart");
@@ -356,6 +365,18 @@ class FillerTest {
         assertTrue(r.not().contains("1 tnt_minecart (" + Filler.SET_OFF + ")"), r.not());
         assertFalse(r.not().contains("1 minecart"), r.not());
         assertTrue(r.fill.done().endsWith("2 minecarts put on their rails; 1 minecart had its already"), r.fill.done());
+    }
+
+    /** The player's own named cart lies first, and in the hand: the plain one goes on the rail. */
+    @Test void aNamedCartIsNotPutDown() {
+        Room r = new Room(new Plan(1, 1, 1).put(0, 0, 0, RAIL).cart(0, 0, 0, "minecart"));
+        Stack own = r.inv[0] = new Stack(MINECART, 1);
+        r.named.add(own);
+        r.inv[20] = new Stack(MINECART, 1);
+        r.run();
+        assertEquals(1, r.carts.size(), r.not());
+        assertTrue(r.inv[0] == own, "the named one is still there");
+        assertTrue(r.inv[20].isEmpty());
     }
 
     /** The cart put down before the death counts for its own rail, not for the other one. */

@@ -34,4 +34,10 @@ public interface StateResolver {
      * value, as found in MCEdit {@code .schematic} files.
      */
     int resolveLegacy(int blockId, int data);
+
+    /**
+     * The two halves of a door from a file older than 1.13, where each half held only a part of its state (the lower one facing and open, the
+     * upper one hinge and powered), made to agree: {new lower, new upper}. Null when the two are not the halves of one door.
+     */
+    default int[] joinDoor(int lower, int upper) { return null; }
 }

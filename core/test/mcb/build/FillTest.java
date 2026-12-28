@@ -176,6 +176,8 @@ class FillTest {
         assertEquals(SPRUCE_BUTTON, filler(f));
         f.fillers(i -> i == SPRUCE_BUTTON ? 4 : 0, i -> i == SPRUCE_BUTTON);
         assertEquals(BUTTON, filler(f), "(what can't be had is not taken)");
+        f.fillers(i -> i == SPRUCE_BUTTON ? 3 : i == BUTTON ? 1 : 0, i -> false);
+        assertEquals(SPRUCE_BUTTON, filler(f), "too few of each: the one there is most of");
     }
 
     /** With one of each the odd one out is what is sorted; five different ones can't be told apart, and are taken as they are. */

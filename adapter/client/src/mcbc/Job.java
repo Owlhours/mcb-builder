@@ -74,6 +74,8 @@ public final class Job {
     final mcb.build.GapList notBuilt = new mcb.build.GapList();
     /** (gathered builds) Items the build ran out of and no more can be got: their cells are skipped and named at the end. */
     final java.util.Set<Integer> doWithout = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Of those, the ones the containers were read for once more ({@link #askFor}); empty again after a pause: the player may have put some in. */
+    final java.util.Set<Integer> lookedLast = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** (-Dmcbc.fill) What goes into the build's containers and onto its rails; null: nothing, or the switch is off. */
     mcb.build.Fill fill;
     /** What of it can't be had, as the gathering found out: item -> how many (why: {@link #gapWhy}). */
@@ -388,6 +390,7 @@ public final class Job {
             }
             if (dry > 0) { r.missing += dry; r.pass = r.passStrict = false; }
         }
+        if (setup.strict()) r.pass = r.passStrict;   // (here, so that the end of the build, right() and /mcbc judge go by one rule)
         if (r.grassLater > 0) {   // (the two verdicts side by side, for checking the rule)
             Judge.Result old = Judge.judge(target, now, new mcb.mc.GameSurvival(level), above);
             McbcMod.LOG.info("[mcbc] judge with dirt-for-grass: {} (wrong {}, {} grass cells as dirt); without it: {} (wrong {})",
@@ -555,7 +558,9 @@ public final class Job {
 
     private void doResume() {
         resumeAsked = false;
-        wetTicks = swamAt = 0;
+        wetTicks = swamAt = underTicks = 0;
+        wadeFrom = null;
+        lookedLast.clear();
         setbackTimes.clear();   // (the owner looked and said go on: the count starts again)
         lastHealth = mc.player.getHealth();
         appliedYaw = Float.NaN;
@@ -572,7 +577,7 @@ public final class Job {
         McbcMod.event("stop: " + why);
         if (client != null) client.stopAsked = true;
         if (client != null && thread != null && thread.isAlive()) {
-            if (!late) client.giveTurn();
+            client.giveTurn();
             try { thread.join(3000); } catch (InterruptedException ignored) { }
         }
         endText = endText == null ? "stopped: " + why : endText;
@@ -751,7 +756,7 @@ public final class Job {
      * picks up what it dropped there (while that is still lying about); if it is short even then, the run says so,
      * as at any start.
      */
-    private void afterDeath() {
+    void afterDeath() {
         if (!waitingAfterDeath) {
             waitingAfterDeath = true;
             deaths++;
@@ -760,7 +765,7 @@ public final class Job {
             if (client != null) {
                 client.stopAsked = true;
                 if (thread != null && thread.isAlive()) {
-                    if (!late) client.giveTurn();
+                    client.giveTurn();
                     try { thread.join(3000); } catch (InterruptedException ignored) { }
                 }
             }
@@ -776,7 +781,7 @@ public final class Job {
         }
         ticksSinceRespawn++;
         if (mc.gui.screen() != null || mc.player.isDeadOrDying()) return;   // (the death screen, or a chat)
-        boolean go = resumeAsked;
+        boolean go = resumeAsked, asked = go;
         if (!go && Config.autoResumeAfterDeath && ticksSinceRespawn > 40) {
             lastHealth = mc.player.getHealth();
             go = Safety.check(mc, this) == null;
@@ -784,8 +789,8 @@ public final class Job {
         if (!go) return;
         resumeAsked = false;
         Job next = new Job(mc, name, schem, ox, oy, oz, supplies, setup);
-        if (next.layoutProblem != null) { if (next.unreachable != null) Blocked.show(mc, next.unreachable.pos, next.unreachable.other); Driver.say("cannot start again: " + next.layoutProblem); return; }
-        if (next.plan().unloadedChunks > 0) { Driver.say("cannot start again yet: parts of the site are not loaded; come closer, then /mcbc resume"); return; }
+        if (next.layoutProblem != null) { if (next.unreachable != null) Blocked.show(mc, next.unreachable.pos, next.unreachable.other); notAgainYet("cannot start again: " + next.layoutProblem, asked); return; }
+        if (next.plan().unloadedChunks > 0) { notAgainYet("cannot start again yet: parts of the site are not loaded; come closer, then /mcbc resume", asked); return; }
         next.deaths = deaths;
         next.gaps.putAll(gaps);
         next.gapWhy.putAll(gapWhy);
@@ -802,6 +807,15 @@ public final class Job {
         Driver.job = next;
         next.start();
         Driver.say("starting " + name + " again after the death (" + deaths + ")");
+    }
+
+    private String notAgain;
+
+    /** The restart after a death failed: by itself it tries again in 12 seconds, not on every tick, and says so only when the reason is a new one. */
+    private void notAgainYet(String why, boolean asked) {
+        ticksSinceRespawn = -200;
+        if (asked || !why.equals(notAgain)) Driver.say(why);
+        notAgain = why;
     }
 
     // ------------------------------------------------------------------ the run (bot thread)
@@ -861,6 +875,7 @@ public final class Job {
         if (diedAt != null && dropped.worthWalking()) {
             phase = "picking up what was dropped at the death";
             reader = new Builder(client, readGrid(level, DEATH_MARGIN), site0, oracle, Rules.client(Config.maxFall16));
+            addFoods(reader.foods);   // (a trip to the containers for blocks to climb with puts neither food nor these into them)
             client.clearChanges();
             reader.maxTicks = Long.MAX_VALUE;
             int got = reader.pickUpAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R, dropped.ticksLeft());
@@ -1024,8 +1039,7 @@ public final class Job {
 
     /** Whether the box passes now, by the rule the end goes by. */
     private boolean right(ClientLevel level) {
-        Judge.Result r = judge(level);
-        return setup.strict() ? r.passStrict : r.pass;
+        return judge(level).pass;
     }
 
     // ------------------------------------------------------------------ the build's contents (bot thread)
@@ -1048,7 +1062,7 @@ public final class Job {
         String more = "";
         if (builder.status.equals("done")) {   // (else the bot died or was stopped)
             boolean right = right(level);
-            new mcb.bot.Filler(builder, fill, site, s -> phase = s).run();
+            new mcb.bot.Filler(builder, fill, site, s -> phase = s, noFiller::contains).run();
             // (a machine that runs moves its blocks, and the judge counts them where they are)
             if (right && !right(level)) more = " Every section was right before the contents went in: the machine is running now.";
         }
@@ -1118,6 +1132,9 @@ public final class Job {
         // nothing to wait for, and in a gathered build nobody to end it: "out of Cobblestone: 0 more needed" stood for ever. Before the
         // containers are read, or each cell that asks sends the bot there
         if (!loose && stillShort(item) == 0) { McbcMod.event("out of " + itemName(item) + ", which no cell needs any more: it goes on"); return false; }
+        // given up on: one more look at the containers (part of it may have been got and lie there), then no more until the build is resumed after a pause, or
+        // each later cell that needs it sends the bot round them again
+        if (!loose && doWithout.contains(item) && !lookedLast.add(item)) return false;
         // first look again: the bot's picture of the containers comes from reading them and from what it took since,
         // and a container read wrong once (a slot looked empty) must not stop the build. The planner reads them again
         // itself after a true answer.

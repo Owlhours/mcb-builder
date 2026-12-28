@@ -180,6 +180,7 @@ public final class MultiRun {
      */
     public static void ownDepots(Env env, Site[] sites, Target target, int[] owner, int n) {
         int sx = target.sx, sz = target.sz;
+        java.util.List<java.util.Map<Integer, Integer>> work = sites[0].sharedWork(owner, n, RES_MIN, RES_FRAC);
         java.util.List<java.util.List<net.minecraft.world.item.ItemStack>> per = new ArrayList<>();
         for (int k = 0; k < n; k++) {
             java.util.Map<Integer, Integer> need = new java.util.LinkedHashMap<>();
@@ -195,12 +196,14 @@ public final class MultiRun {
                 int extra = StateInfo.contentItem[id];
                 if (extra != mcb.build.ItemInfo.NONE) need.merge(extra, 1, Integer::sum);
             }
+            if (MULTI_POUR && k == 0) sites[0].addFluidBuckets(need);
             int scaffoldCount = (int) Math.min(64L * 54 * 20, 64 * 27 + blocks * 3 + 64L * target.sy * 2);
             int towerCount = (int) Math.min(64L * 54 * 20, 64 * 27 + blocks * 3 + 64L * target.sy * 8);
             java.util.List<net.minecraft.world.item.ItemStack> stacks = new ArrayList<>();
             addStacks(stacks, mcb.mc.BlockFacts.item(sites[0].scaffoldItem), scaffoldCount);
             addStacks(stacks, net.minecraft.world.item.Items.SCAFFOLDING, towerCount);
             for (var e : need.entrySet()) { int c = e.getValue(); addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), c + Math.max(RES_MIN, (int) (c * RES_FRAC))); }
+            for (var e : work.get(k).entrySet()) addStacks(stacks, mcb.mc.BlockFacts.item(e.getKey()), e.getValue());   // (its reserve is in it)
             per.add(stacks);
         }
         int ox = sites[0].ox, oy = sites[0].oy, oz = sites[0].oz;
@@ -291,26 +294,39 @@ public final class MultiRun {
         return owner;
     }
 
+    /** (MCB_MULTIPOUR=1) With own chests: buckets for the plan's water and lava in bot 0's chests, and one bot pours, the
+     *  one that has the solo repair (it takes over every chest, and all its partners are done by then). */
+    static final boolean MULTI_POUR = "1".equals(mcb.bot.Sw.env("MCB_MULTIPOUR"));
+
     /** Gives each bot its share (owner per column), its view of its partners' temporary blocks, the solo repair
      *  (unless -DeachRepairs=true) and work stealing (-Dsteal=true). */
     public static void wire(Builder[] bs, BotClient[] cl, Grid[] gs, int[] owner0, Target target, int ox, int oz, boolean ownChests, Site[] sites, Outcome out) {
         int n = bs.length, sx = target.sx;
         TailBarrier tb = new TailBarrier();
         tb.at = new boolean[n];
+        final boolean[] passed = new boolean[n];   // told no by soloRepair: will not repair the whole any more
+        final boolean[] solo = new boolean[n];
         for (int k = 0; k < n; k++) {
             final int kk = k;
             final Grid gk = gs[k];
+            if (MULTI_POUR && ownChests) bs[k].mayPour = () -> bs[kk].soloRepair == null ? kk == 0 : solo[kk];
             bs[k].mine = i -> { int x = gk.xOf(i) - ox, z = gk.zOf(i) - oz; return x < 0 || z < 0 || x >= sx || z >= target.sz || owner0[x + z * sx] == kk; };
             bs[k].sharedSupply = !ownChests;
             bs[k].teamTemp = i -> { for (int j = 0; j < n; j++) if (j != kk && bs[j].ownsTemp(i)) return true; return false; };
             if (!Boolean.getBoolean("eachRepairs")) bs[k].soloRepair = () -> {
-                for (int j = 0; j < n; j++) if (j != kk && bs[j].status.isEmpty() || j != kk && bs[j].status.equals("built")) return false;
+                for (int j = 0; j < n; j++) if (j != kk && !passed[j] && working(bs[j])) { passed[kk] = true; return false; }
+                // the last to ask has the repair: partners that were told no may still be pouring (status "built"), so it
+                // waits for them before it takes over their chests and temporary blocks
+                long w0 = bs[kk].ticks;
+                for (int j = 0; j < n; j++) while (j != kk && working(bs[j])) bs[kk].tick();
+                bs[kk].waitTicks += bs[kk].ticks - w0;
                 bs[kk].mine = null; bs[kk].teamTemp = null;
                 for (int j = 0; j < n; j++) if (j != kk) for (int i : bs[j].tempCells()) bs[kk].adoptStray(i);
                 // the partners' chests are its now too (what is left in them, as their ledgers say)
                 if (ownChests) for (int j = 0; j < n; j++) if (j != kk && sites[j] != sites[kk]) for (Site.Stock st : sites[j].stock) if (st.count > 0) {
                     Site.Stock c = new Site.Stock(st.item, st.count, st.chestX, st.chestY, st.chestZ, st.slot); c.setAccess(st); sites[kk].stock.add(c); st.count = 0;
                 }
+                solo[kk] = true;
                 out.soloRepairs++;
                 return true;
             };

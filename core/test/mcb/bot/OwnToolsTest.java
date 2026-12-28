@@ -83,6 +83,7 @@ class OwnToolsTest {
         @Override public void closeScreen() { }
         @Override public int queuedSlotClicks() { return 0; }
         @Override public void tick() { }
+        @Override public void forceHit(Hit h) { }
     }
 
     /** A 3 x 1 x 1 box whose one cell wants stone. */
@@ -154,5 +155,21 @@ class OwnToolsTest {
         b.holdOwnTool(0, 1, 0, SimplePalette.DIRT);
         assertEquals(5, c.selected);
         assertEquals(0, b.toolSwaps);
+    }
+
+    /** MCB_KITOWNTOOL: a kit from the player's inventory knows one item id a class; the client tells two pickaxes apart. */
+    @Test void withAKitTheClientStillNamesTheTool() {
+        for (boolean on : new boolean[] {true, false}) {
+            Inv c = fullHotbar(true);
+            c.put(25, PICK, 1);
+            c.toolAnswer = 25;
+            Body b = body(c);
+            b.g.set(1, 1, 0, SimplePalette.STONE);
+            b.tools = new int[] {PICK};
+            b.kitOwnTool = on;
+            b.breakBlock(1, 1, 0, 1.5, 1.5, 0.5, 1);
+            assertEquals(on ? Boolean.TRUE : null, c.silkAsked);
+            assertEquals(on ? 2 : 0, c.selected);   // (off: the hotbar's own pickaxe, as before)
+        }
     }
 }

@@ -1342,7 +1342,7 @@ public class Body {
         // (survival) FLOOD_SEAL: water beside or above the block is shut off first (a loose block into each water cell)
         if (FLOOD_SEAL) beforeBreak(x, y, z, before);
         if (FIGHT_HOOK && fightFooting() && fightHook()) { var e = c.eye(); Click cl = new Click(); if (findBreak(x, y, z, e.x, e.y, e.z, cl)) { ax = cl.ax; ay = cl.ay; az = cl.az; } else return false; }
-        if (TOOLS && tools != null) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
+        if (TOOLS && tools != null && !byOwnTool()) { holdTool(before); if (mcb.build.StateInfo.silk[before] && isKitTool(heldItem())) silkBreaks++; }
         else if (TOOLS) holdOwnTool(x, y, z, before);
         mcb.game.Hit fh = ANYFACE ? forcedBreakHit(x, y, z, ax, ay, az) : null;
         if (fh != null) { anyfaceBreaks++; lookAt(ax, ay, az); c.forceHit(fh); }
@@ -1377,6 +1377,12 @@ public class Body {
     public long toolSwaps;
     /** (int3) breaks of silk-only blocks (StateInfo.silk) begun with a kit tool in hand (the kit's tools carry silk touch). */
     public long silkBreaks;
+    /** MCB_KITOWNTOOL (client mod only: other clients name no tool): with a kit picked from the player's inventory the tool for a break is
+     *  still the player's best for that block ({@link #holdOwnTool}: silk touch where it is wanted, none about to break). The kit keeps
+     *  only one item id a class, so of two pickaxes the one without silk touch could be taken. Not where a tool is forced or spared. */
+    static final boolean KIT_OWN_TOOL = Sw.env("MCB_KITOWNTOOL") != null;
+    boolean kitOwnTool = KIT_OWN_TOOL;
+    private boolean byOwnTool() { return kitOwnTool && forceTool < 0 && !spareTools; }
     boolean isKitTool(int item) { if (tools == null || item < 0) return false; for (int t : tools) if (t == item) return true; return false; }
     /** (survival3, MCB_HARVEST) when set (>= 0), breaking holds this item instead of the fitting tool (dirt from grass
      *  wants no silk touch: the sword). */

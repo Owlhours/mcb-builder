@@ -19,6 +19,8 @@ import mcb.schem.Nbt.ListTag;
 public final class SchemIO {
     /** Larger boxes (width x height x length, before cropping) are refused. */
     public static final long MAX_VOLUME = 400_000_000L;
+    /** From this data version on (1.13) both halves of a door hold its whole state. */
+    private static final int JOINED_DOORS = 1451;
     private final StateResolver resolver;
 
     public SchemIO(StateResolver resolver) {
@@ -35,9 +37,20 @@ public final class SchemIO {
         else if (root.contains("Blocks") && root.contains("Width")) s = sponge(root);
         else if (root.contains("size") && (root.contains("palette") || root.contains("palettes"))) s = structure(root);
         else throw new IOException("unrecognised schematic layout (" + name + "): keys " + root.keySet());
+        if (s.dataVersion < JOINED_DOORS && "on".equals(System.getProperty("mcb.oldDoors"))) joinDoors(s);
         Schem c = s.cropped();
         if (c == null) throw new IOException("no blocks");
         return c;
+    }
+
+    /** (each cell was read alone: the part of a door's state that its other half held is a fixed value) */
+    private void joinDoors(Schem s) {
+        int layer = s.sx * s.sz;
+        for (int i = 0; i + layer < s.ids.length; i++) {
+            if (s.ids[i] == 0 || s.ids[i + layer] == 0) continue;
+            int[] d = resolver.joinDoor(s.ids[i], s.ids[i + layer]);
+            if (d != null) { s.ids[i] = (char) d[0]; s.ids[i + layer] = (char) d[1]; }
+        }
     }
 
     private static void checkDims(long sx, long sy, long sz) throws IOException {
@@ -152,7 +165,8 @@ public final class SchemIO {
         int[] map = new int[pal.size()];
         for (int i = 0; i < map.length; i++) {
             CompoundTag st = pal.getCompoundOrEmpty(i);
-            map[i] = st.getStringOr("Name", "").equals("minecraft:structure_void") ? 0 : resolver.resolve(st, dv);
+            map[i] = st.getStringOr("Name", st.getStringOr("id", "")).equals("minecraft:structure_void")   // ("id": since 26.3)
+                ? 0 : resolver.resolve(st, dv);
         }
         char[] ids = new char[sx * sy * sz];
         long unknown = 0;

@@ -12,14 +12,18 @@ import net.minecraft.world.level.levelgen.RandomState;
  * build), without generating chunks (the generator's biome source and its base height estimate). A candidate is
  * rejected when any of 9 sample points over the area (build footprint + 24 blocks round it) lies in an ocean, river or
  * beach biome, or when the estimated surface there is at or below sea level + 0 (water); lakes and swamps inside land
- * biomes are kept. After 200 rejected candidates the last one is taken as it is.
+ * biomes are kept. After {@link #TRIES} rejected candidates the last one is returned as it is, with tries = TRIES: no site
+ * (SurvivalRun then does not build, status "unfit: no site").
  */
 public final class SurvivalSite {
     private SurvivalSite() { }
     /** MCB_SURV_WATER: sites with water in and round the footprint (10-50 % of the box + 4 wet, centre dry): a test list for swimming. */
     static final boolean WATER = System.getenv("MCB_SURV_WATER") != null;
 
-    /** Returns {x, z, tries}: the build origin (min corner) of the chosen site. */
+    /** Candidates looked at before the picker gives up. */
+    static final int TRIES = WATER ? 2000 : 200;
+
+    /** Returns {x, z, tries}: the build origin (min corner) of the chosen site; tries = {@link #TRIES}: none was fit. */
     public static int[] pick(Env env, long salt, int sx, int sz) { return pick(env, salt, sx, sz, 0); }
 
     /** As above; relief &gt; 0 also rejects a candidate whose estimated surface over the footprint ranges more than that. */
@@ -29,7 +33,7 @@ public final class SurvivalSite {
         int sea = gen.getSeaLevel();
         java.util.SplittableRandom r = new java.util.SplittableRandom(salt * 0x9E3779B97F4A7C15L + 12345);
         int x = 0, z = 0, tries = 0;
-        for (; tries < (WATER ? 2000 : 200); tries++) {
+        for (; tries < TRIES; tries++) {
             x = r.nextInt(-12000, 12000); z = r.nextInt(-12000, 12000);
             boolean ok = true;
             for (int i = 0; i < 3 && ok; i++) for (int k = 0; k < 3 && ok; k++) {

@@ -49,6 +49,8 @@ public final class Sw {
         // pillar worker (int2): climb height 12, scoped by MCB_CLIMBH_SCOPE to a finite supply without fall damage
         // (the capped depot); huge3 re-measures it
         Map.entry("MCB_CLIMBH", "12"), Map.entry("MCB_CLIMBH_SCOPE", "1"),
+        // a bot that may break out plans its column spots with kept searches too: no minutes of thinking between two ticks
+        Map.entry("MCB_KEPTOUT", "1"),
         // int3 2026-12-07: survival behaviours that need what only a survival run or the client mod hands the planner
         // (food items, kit tools, the hut, a death to recover from); without it they do nothing. MCB_EAT on in the client
         // mod by the owner's decision (12-06; still needs a live check).
@@ -109,6 +111,10 @@ public final class Sw {
         // watermove: the bot walks and swims by its own water handler
         // (WaterSteer), in every env; swimming (Grid.SWIM) is on with it. MCB_WATERMOVE=off turns it off.
         Map.entry("MCB_WATERMOVE", "1"),
+        // a use click right after a break is dropped by the game while the player still counts as breaking: one tick first. MCB_ENDBREAK=off.
+        Map.entry("MCB_ENDBREAK", "1"),
+        // the upper half of a door just opened is waited for, not clicked (that shut the door again). MCB_DOORHALF=off.
+        Map.entry("MCB_DOORHALF", "1"),
         // default3's TOWERSTRIP (2026-12-11, owner rule: targeted BETTER on bad cells vs placebo 8/1 p 0.039, passes 2 -> 5;
         // no-harm seed 0 48 -> 49; depot + client guards OK): towers/pillars stay out of the columns next to a supply
         // container only, not the whole strip north of the box. Every env (the depot keeps the old rule); MCB_TOWERSTRIP=off.
@@ -137,6 +143,8 @@ public final class Sw {
         // vs placebo 18 -> 18; blocks broken -19 %, leftover cells 522 -> 52, leaves decay instead of being broken.
         // Survival only; MCB_TREEFELL=off / MCB_LEVELGAP=off turn them off.
         Map.entry("MCB_TREEFELL", "2"), Map.entry("MCB_LEVELGAP", "1"),
+        // every env; with pouring on, two builds of dev130 walked down into their own old lava (46968c5a, d1fd403a)
+        Map.entry("MCB_LAVAWAY", "1"),
         // survmid's null-runaway fixes (owner Q13 2026-12-12: "Both on, survival only"): MCB_OOSMEMO (no repeated chest trip for
         // an item the stock picture shows none of; restock-loop-bcfe0ffa-s4: wasted trips 967 -> 11) and MCB_FIGHTSTALE
         // (back-to-back fights against one mob share their no-attack time, so the give-up is reached; offground-starve-
@@ -170,7 +178,9 @@ public final class Sw {
         "MCB_HOTFLOOR", "1", "MCB_DECAYSTAND", "1",
         // a cell a tree's leaves or log still stand in (the clearing before the build could not get at it) is cleared once it is in reach, not
         // skipped as occupied for good (seen: up to 21 wrong cells in a corner over lower ground)
-        "MCB_CELLCLEAR", "1");
+        "MCB_CELLCLEAR", "1",
+        // the clearing at every start (a build gone on with, too) keeps the head of a piston that stands extended: breaking it takes the piston along
+        "MCB_LEFTPAIR", "1");
     private static volatile boolean client;
     /** This process runs a client world (ClientRun, the client mod): the CLIENT_TOO and CLIENT_DEFAULTS
      *  switches take their defaults from here on. Fails if one of them was already read (its reader would keep the off value). */

@@ -123,7 +123,7 @@ public final class Judge {
         if (y + 1 < t.sy) c = world[i + t.sx * t.sz];
         else { char[] above = ABOVE.get(); if (above == null) return false; c = above[i % (t.sx * t.sz)]; }
         return c == 0 || StateInfo.air[c]
-            || StateInfo.killsGrass != null && !(StateInfo.water[c] || StateInfo.lava[c]);
+            || StateInfo.killsGrass != null && !StateInfo.lava[c];
     }
 
     /** As {@link #judge(Target, char[], Survival, char[])}; an open grass cell holding dirt is right too when it is in
@@ -207,6 +207,10 @@ public final class Judge {
         for (int i = 0; i < t.ids.length; i++) { int a = t.ids[i]; if (a != 0 && cls[i] == null && StateInfo.gameMaster(a) && (there == null || !there.get(i))) cls[i] = "game master"; }
         for (int i = 0; i < cls.length; i++) if (cls[i] != null) w[i] = 0;
         if (t.springs != null) for (int i = t.springs.nextSetBit(0); i >= 0; i = t.springs.nextSetBit(i + 1)) if (w[i] == 0) w[i] = (char) StateInfo.defaultState("water");
+        if (t.damp != null) for (int i = 0; i < w.length; i++) {
+            int d = t.damp[i];   // (flowing water into an empty cell, a waterlogged block's water back into the block)
+            if (d != 0 && w[i] == (StateInfo.fluid[d] ? 0 : StateInfo.dewater[d])) w[i] = (char) d;
+        }
         BlockView at = onGround(t, w);
         while (true) {
             IntArrayListLite gone = new IntArrayListLite();
@@ -370,6 +374,15 @@ public final class Judge {
         // (idea-fluids) pass_full: the same world judged with the fluid cells counted
         if (t.fluid != null) r.passFull = Target.FLUID_JUDGE ? r.pass : judge(t, world, survival, true).pass;
         return r;
+    }
+
+    /** (MCB_FLUIDJUDGE) What the judge finds wrong with cell i for its fluid alone, world state w there: 1 = a source cell without its source
+     *  (missing), 2 = the right block, but dry (wrong), 0 = nothing. The trace's judged cells follow it. */
+    public static int fluidFault(Target t, int i, int w) {
+        int f = t.fluid == null ? 0 : t.fluid[i], a = t.ids[i];
+        if (f == 0) return 0;
+        if (a == 0) return w != f ? 1 : 0;
+        return w != 0 && rightCell(a, w) && StateInfo.dewater[w] == w ? 2 : 0;
     }
 
     /** @param fluids count the schematic's fluid cells (see {@link Target#FLUID_JUDGE}); needs {@link Target#fluid} */

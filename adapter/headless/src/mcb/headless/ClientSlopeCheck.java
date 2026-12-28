@@ -51,9 +51,9 @@ public final class ClientSlopeCheck {
         int[] asked = new int[1];
         ClientRun.owner = (c, item) -> { if (item != mcb.mc.BlockFacts.itemId(Items.OAK_PLANKS)) asked[0]++; return false; };
         ClientRun.Outcome r = ClientRun.run(env, new Schem(sx, sy, sz, ids));
-        boolean ok = r.judge.pass && r.judge.missing == 0 && r.judge.wrong == 0 && r.judge.leftover == 0 && !r.died && asked[0] == 0;
+        boolean ok = r.judge.pass && r.judge.missing == 0 && r.judge.wrong == 0 && r.judge.leftover == 0 && "done".equals(r.status) && !r.died && r.scaffoldLeft == 0 && asked[0] == 0;
         out.println("slope check: " + r.status + " missing=" + r.judge.missing + " wrong=" + r.judge.wrong + " leftover=" + r.judge.leftover + " died=" + r.died
-            + " ticks=" + r.ticks + " out of temporary blocks " + asked[0] + "x, " + r.skips + " -> " + (ok ? "PASS" : "FAIL"));
+            + " temporary blocks left=" + r.scaffoldLeft + " ticks=" + r.ticks + " out of temporary blocks " + asked[0] + "x, " + r.skips + " -> " + (ok ? "PASS" : "FAIL"));
         System.exit(ok ? 0 : 1);
     }
 }

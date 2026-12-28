@@ -115,6 +115,9 @@ public final class ClientRun {
     public static Outcome run(Env env, Schem schem) {
         mcb.bot.Sw.clientWorld();   // (owner Q5 12-11) the recovery switches' defaults apply in the client env too
         StateInfo.init();
+        // (before the join and DetRand.reset, as BuildRun does: the oracle's own player takes an entity seed, which would
+        // otherwise shift every later entity's random by one in this JVM's first build only)
+        if (oracle == null) oracle = new mcb.env.ServerOracle(env);
         Outcome out = new Outcome();
         Target target = new Target(schem);
         out.targetBlocks = target.blocks;
@@ -185,7 +188,6 @@ public final class ClientRun {
         readGrid(level, grid, gy0 + 1, gy1, gx0, gz0, gx1, gz1, stone);
         client.clearChanges();
         client.takeLoadedChunks();
-        if (oracle == null) oracle = new mcb.env.ServerOracle(env);
         DetRand.resetEntityIds(DetRand.ITEM_IDS);   // MCB_DETRAND: entity ids independent of earlier builds in this JVM (no-op otherwise)
         // ---- read the containers
         Site site0 = new Site(target, ox, oy, oz, carried(client));

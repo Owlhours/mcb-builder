@@ -26,7 +26,9 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 /**
  * (survmid, owner 12-10: MCB_CHESTDIRECT) Does a container click open the INTENDED container, from close, diagonal,
  * far and lower stands, and do the right items move? Run once per arm, as the switches are read from the environment:
- * MCB_CHESTDIRECT=1, the CHESTAIM default (q0e3), and MCB_CHESTAIM=off (the old fixed-point aim, the control).
+ * nothing set (MCB_CHESTDIRECT, the default since 12-11), MCB_CHESTDIRECT=off MCB_CHESTAIM=1 (the aim at the block, q0e3),
+ * and MCB_CHESTDIRECT=off alone (the old fixed-point aim, the control). CHESTDIRECT wins over CHESTAIM, so it must be off
+ * for the other two.
  * <p>
  * The layout is a hut wall: two chests stacked (the survival hut's far wall, where the old aim opened the upper chest
  * for the lower one), a double chest, a chest under glass (a solid block above a chest stops it opening in vanilla, in

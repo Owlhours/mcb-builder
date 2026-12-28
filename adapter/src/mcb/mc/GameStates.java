@@ -28,7 +28,9 @@ import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.util.datafix.fixes.BlockStateData;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 /**
  * The game's {@link StateResolver}: turns block states as written in schematic files (any game version) into the
@@ -96,6 +98,15 @@ public final class GameStates implements StateResolver {
         return id;
     }
 
+    @Override
+    public int[] joinDoor(int lower, int upper) {
+        BlockState lo = Block.stateById(lower), up = Block.stateById(upper);
+        if (!(lo.getBlock() instanceof DoorBlock) || up.getBlock() != lo.getBlock()
+            || lo.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER || up.getValue(DoorBlock.HALF) != DoubleBlockHalf.UPPER) return null;
+        lo = lo.setValue(DoorBlock.HINGE, up.getValue(DoorBlock.HINGE)).setValue(DoorBlock.POWERED, up.getValue(DoorBlock.POWERED));
+        return new int[] {Block.getId(lo), Block.getId(lo.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER))};
+    }
+
     static CompoundTag parseSpec(String spec) {
         CompoundTag t = new CompoundTag();
         int b = spec.indexOf('[');
@@ -121,7 +132,7 @@ public final class GameStates implements StateResolver {
                 Dynamic<Tag> upgraded = fixer().update(References.BLOCK_STATE, new Dynamic<>(NbtOps.INSTANCE, tag), dataVersion, CURRENT);
                 if (upgraded.getValue() instanceof CompoundTag ct) tag = ct;
             }
-            if (!StateTags.LEGACY_KEYS) tag = withCurrentKeys(tag);
+            tag = withCurrentKeys(tag);
             String name = tag.getStringOr(StateTags.NAME, "");
             Identifier id = Identifier.tryParse(name);
             if (id == null || !BuiltInRegistries.BLOCK.containsKey(id)) return -1;
@@ -135,14 +146,15 @@ public final class GameStates implements StateResolver {
     /**
      * A block state with the keys schematics use ("Name", "Properties": the specs above, and palettes of files at this
      * game's data version, which the data fixer leaves as they are) given this game's keys instead, where they differ
-     * ({@link StateTags}; since 26.3).
+     * ({@link StateTags}; since 26.3). On 26.2 the other way round: a file saved by 26.3 has "id" and "properties".
      */
     private static CompoundTag withCurrentKeys(CompoundTag tag) {
-        if (!tag.contains("Name") || tag.contains(StateTags.NAME)) return tag;
+        String name = StateTags.LEGACY_KEYS ? "id" : "Name", properties = StateTags.LEGACY_KEYS ? "properties" : "Properties";
+        if (!tag.contains(name) || tag.contains(StateTags.NAME)) return tag;
         CompoundTag t = tag.copy();
-        t.put(StateTags.NAME, t.get("Name"));
-        t.remove("Name");
-        if (t.contains("Properties")) { t.put(StateTags.PROPERTIES, t.get("Properties")); t.remove("Properties"); }
+        t.put(StateTags.NAME, t.get(name));
+        t.remove(name);
+        if (t.contains(properties)) { t.put(StateTags.PROPERTIES, t.get(properties)); t.remove(properties); }
         return t;
     }
 

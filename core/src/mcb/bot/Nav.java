@@ -81,7 +81,11 @@ public final class Nav {
     }
     public static final int C_SWIM = 14;
     static final boolean SWIM_UP = Sw.env("MCB_SWIMUP") != null;
-    /** Out of the water onto a bank one block up (the water jump), per search: as MCB_SWIMUP. */
+    /** MCB_SIDEHEAD (off): a cell broken or cleared into from the side has no head room for a jump or a pillar while the
+     *  block two above its floor stands (only feet and head height were opened). Off: taken as open, as after a shaft down. */
+    static final boolean SIDE_HEAD = Sw.env("MCB_SIDEHEAD") != null;
+    boolean sideHead = SIDE_HEAD;
+    /** Out of the water onto a bank one block up (the water jump), per search. */
     public boolean swimUp;
     /** Up a ladder / vine column from the ground at its foot, per search. */
     public boolean climbFromGround;
@@ -223,11 +227,13 @@ public final class Nav {
     }
     /** The budget the last kept question had. */
     public int keptBudget;
-    final Kept[] keptSearch = { new Kept(), new Kept() };
+    final Kept[] keptSearch = { new Kept(), new Kept(), new Kept(), new Kept() };   // (2, 3: those that may break out, Moves.KEPT_OUT)
     private Kept kept;
     private boolean keptResume;
     /** Whether the last kept search was a continued one. */
     public boolean keptWasResumed;
+    /** After a continued search that found its goal: about how many cells a search from zero looks at before it takes it (0: not known). */
+    public int keptRank;
     /** Cells expanded by the last call alone (a continued search counts in `expanded` from its beginning). */
     public int newExpanded;
     void dropKept() { for (Kept k : keptSearch) k.live = false; }
@@ -559,7 +565,7 @@ public final class Nav {
      * Grid.get and every scaffold-set question is listed with its answer while the pocket is made, and a pocket answers
      * only while all those cells still hold what they held (checked at each use: a write in thought that was put back
      * leaves the pocket valid; one that is still there makes it give no answer; pockets go by least recent use). Besides those cells the expansions
-     * read: maxFall16, Grid.hangFloor and gapNow (kept with the pocket and compared), towerRule (false everywhere:
+     * read: maxFall16, Grid.hangFloor, gapNow and swimUp (kept with the pocket and compared), towerRule (false everywhere:
      * the callers set towersOff), snowOn, mine, scaffoldOk, goalAny, kept (not used: no pocket then), Grid.outside
      * (null only: the headless world outside the grid does not change), static switches and tables.
      *
@@ -602,7 +608,7 @@ public final class Nav {
         int[] reads; char[] vals;     // cells read, and what they held
         int[] scaf; boolean[] scafIn; // scaffold-set questions, and the answers
         long[] outKeys; int[] outVals;   // (DRY_OUT) cells outside the grid read, and what they held
-        int maxFall16, start, startH, count, lastBad = -1; boolean hangFloor, gapNow, startSpecial;
+        int maxFall16, start, startH, count, lastBad = -1; boolean hangFloor, gapNow, startSpecial, swimUp;
         long used;
         boolean hasState(int k) { return java.util.Arrays.binarySearch(keys, k) >= 0; }
         boolean hasCell(int c) { return java.util.Arrays.binarySearch(cells, c) >= 0; }
@@ -725,7 +731,7 @@ public final class Nav {
         int h0 = -2;
         for (DryPocket p : pockets) {
             if (p == null || !p.live) continue;
-            if (p.maxFall16 != maxFall16 || p.hangFloor != g.hangFloor || p.gapNow != gapNowQ) continue;
+            if (p.maxFall16 != maxFall16 || p.hangFloor != g.hangFloor || p.gapNow != gapNowQ || p.swimUp != swimUp) continue;
             if (h0 == -2) h0 = maxFall16 != NO_FALL_LIMIT && narrowExposed(sx, sy, sz) ? -1 : g.stand16(sx, sy, sz);
             boolean special = h0 < 0 && startH >= 0;
             if (special ? !(p.startSpecial && p.start == s && p.startH == startH) : !p.hasState(s << 1)) continue;
@@ -797,7 +803,7 @@ public final class Nav {
         p.scafIn = new boolean[scafN];
         for (int k = 0; k < scafN; k++) p.scafIn[k] = scaffold.contains(p.scaf[k]);
         if (g.outside != null) { p.outKeys = java.util.Arrays.copyOf(g.recOutKey, g.recOutN); p.outVals = java.util.Arrays.copyOf(g.recOutVal, g.recOutN); }
-        p.maxFall16 = maxFall16; p.hangFloor = g.hangFloor; p.gapNow = gapNowQ;
+        p.maxFall16 = maxFall16; p.hangFloor = g.hangFloor; p.gapNow = gapNowQ; p.swimUp = swimUp;
         p.start = g.idx(sx, sy, sz); p.startSpecial = dryStartSpecial; p.startH = startH; p.count = expanded;
         p.live = true; p.used = ++dryClock;
         int slot = -1;
@@ -845,7 +851,7 @@ public final class Nav {
         boolean live; long used;
         // the question
         int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, streamCost, towerPenalty, perchPenalty, keepOut;
-        boolean hangFloor, gapOn, towersOn, freeStilts, scafRule, towerRuleSet, gapNow, wingOn, stiltOn;
+        boolean hangFloor, gapOn, towersOn, freeStilts, scafRule, towerRuleSet, gapNow, wingOn, stiltOn, swimUp;
         long[] blocked;
         // what it read
         int[] reads; char[] vals; long[] outKeys; int[] outVals; int[] scaf; boolean[] scafIn;
@@ -861,7 +867,8 @@ public final class Nav {
         return r.sx == sx && r.sy == sy && r.sz == sz && r.gx == gx && r.gy == gy && r.gz == gz && r.maxExpand == maxExpand && r.effort == effort
             && r.extraEffort == extraEffort && r.onceAfter == onceAfter && r.startH == startH && r.maxFall16 == maxFall16 && r.climbH == climbH
             && r.scaffoldPenalty == scaffoldPenalty && r.streamCost == streamCost && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.keepOut == keepOutN() && r.hangFloor == g.hangFloor
-            && r.gapOn == gapOn && r.towersOn == towersOn && r.freeStilts == freeStilts && r.scafRule == (scaffoldOk != null) && r.towerRuleSet == (towerRule != null);
+            && r.gapOn == gapOn && r.towersOn == towersOn && r.freeStilts == freeStilts && r.scafRule == (scaffoldOk != null) && r.towerRuleSet == (towerRule != null)
+            && r.swimUp == swimUp;
     }
 
     private static int kx(long k) { return (int) (k >> 38); }
@@ -968,7 +975,7 @@ public final class Nav {
         r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.onceAfter = onceAfter;
         r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.streamCost = streamCost; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty; r.keepOut = keepOutN();
         r.hangFloor = g.hangFloor; r.gapOn = gapOn; r.towersOn = towersOn; r.freeStilts = freeStilts; r.scafRule = scaffoldOk != null; r.towerRuleSet = towerRule != null;
-        r.gapNow = gapNow; r.wingOn = rplWing; r.stiltOn = rplStilt;
+        r.gapNow = gapNow; r.wingOn = rplWing; r.stiltOn = rplStilt; r.swimUp = swimUp;
         r.blocked = blocked;
         r.reads = java.util.Arrays.copyOf(g.recList, g.recN); r.vals = new char[g.recN];
         for (int k = 0; k < g.recN; k++) r.vals[k] = g.cur[r.reads[k]];
@@ -1678,6 +1685,13 @@ public final class Nav {
             // (a goal reached by the very last expansion of a continued search)
             if (resume && !found && !spent && stamp[goal] == epoch) { build(goal); goalCost = cost[goal]; reached = goal; found = true; }
             exhausted = !found && heap.size() == 0;
+            // (what a search from zero would look at before it takes this goal: the cells that rate better)
+            keptRank = 0;
+            if (found && resume) {
+                int lb = Math.min(Math.max(goalCost, 0) >> 3, KEPT_BUCKETS);
+                while (ePtr < lb) eOld += keptHist[ePtr++];
+                keptRank = eOld + (expanded - expandedBefore);
+            }
             // (what was really expanded: the cell at which the budget ran out went back on the heap)
             int real = countSpent ? expanded : spent ? Math.max(expandedBefore, expanded - 1) : expanded;
             if (countSpent) expanded = keptBudget + 1;
@@ -1715,7 +1729,11 @@ public final class Nav {
         if (climbFromGround && h >= 0 && h <= 8 && hangs(x, y + 1, z)) relax(i, x, y + 1, z, c + C_CLIMB, LADDER);
         if (h < 0) { fallMoves(i, x, y, z, c); return; }
         boolean headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)] || (dug && StateInfo.walkThrough[gAt(true, i, x, y, z, 3)] && false);
-        if (dug && !(extra != null && extra.headShut(this, i, y))) headUp = true;
+        // (a cell dug into sideways or stepped up into still has the rock over its head: the own walker's stairs, and with MCB_SIDEHEAD the builder too)
+        boolean side = dug && (extra != null && extra.headShut(this, i, y) || sideHead && (how[i] == MINE || how[i] == CLEAR) && parent[i] >= 0 && g.yOf(parent[i]) <= y);
+        if (dug && !side) headUp = true;
+        // (a dry pocket keeps one mark for a cell dug from above or from the side; here the two differ: no pocket)
+        else if (sideHead && side && !headUp && DRY && dryRec && dryVerify == null) dryFail = true;
         // (SNOW: only what is dug is open; powder snow above the head stays)
         if (how[i] == SNOW) headUp = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)];
         // (FLOOD_SEAL) no jump up a block while the feet are in water deeper than a thin film (26.2: the jump in
@@ -1736,11 +1754,24 @@ public final class Nav {
     // C2's inlining budget per compile (DesiredMethodLimit) and left the per-cell reads (gAt, s16, relax ...) as calls.
     // Pure code motion: the same tests in the same order; locals passed as arguments, fields read where they were.
 
+    /** MCB_LAVAWAY: no way through lava, old and still as it may be: not down a column that holds some between here and the floor, and not
+     *  across onto a hanging piece of scaffolding from lower than its bottom. 46968c5a dropped through its own lava to a scaffolding below it,
+     *  d1fd403a walked from soul sand under the piece beside, into the lava there; both had stood in the plan for thousands of ticks. */
+    static final boolean LAVA_WAY = Sw.env("MCB_LAVAWAY") != null;
+    /** Is there lava in the column (x, z) from level hi down to level lo? */
+    private boolean lavaDown(int x, int hi, int lo, int z) {
+        if (LAVA_WAY) for (int yy = hi; yy >= lo; yy--) if (StateInfo.lava[g.get(x, yy, z)]) return true;
+        return false;
+    }
+    /** From a floor h (sixteenths over the bottom of cell y) up into cell (x, y + 1, z): a hanging piece there bears only feet that come in at its
+     *  bottom or higher (ScaffoldingBlock.getCollisionShape); from soul sand or farmland the bot walks in under it. */
+    private boolean underHang(int x, int y, int z, int h) { return LAVA_WAY && h < 16 && g.hangFloor && Grid.hangPiece(g.get(x, y + 1, z)); }
+
     /** expand: no footing in the cell (and no ladder): the drop straight down. */
     private void fallMoves(int i, int x, int y, int z, int c) {
         for (int ty = y - 1; ty >= g.y0; ty--) {
             if ((y - ty) * 16 > maxFall16 + 16) break;
-            if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP, DROP); break; }
+            if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16 && (StateInfo.lava[g.get(x, y, z)] || !lavaDown(x, y - 1, ty + 1, z))) relax(i, x, ty, z, c + C_DROP, DROP); break; }   // (in lava already: out of it, down too)
             if (!g.passable(x, ty, z)) break;
         }
     }
@@ -1789,7 +1820,8 @@ public final class Nav {
                 else if (rise <= 19 && headUp && !noJump) relax(i, nx, y, nz, c + C_JUMP, JUMP);
             } else if (hu >= 0) {
                 int rise = 16 + hu - h;
-                if (rise <= 9) relax(i, nx, y + 1, nz, c + C_WALK, WALK);
+                if (rise <= 9 && underHang(nx, y, nz, h)) { }   // (it would walk in under the piece)
+                else if (rise <= 9) relax(i, nx, y + 1, nz, c + C_WALK, WALK);
                 else if (rise <= 19 && !noJump) relax(i, nx, y + 1, nz, c + C_JUMP, JUMP);
                 // MINE_FENCE: what stands there can be stood on but is too high to get onto - a fence, a wall: a
                 // search that may break through may break through it. Before, such a block was never offered for
@@ -1823,7 +1855,10 @@ public final class Nav {
         }
         // down the column beside: the first level with a floor (stand16 >= 0), a ladder, or something solid
         int land = landing(nx, y - 1, nz), ty = land >> 2;
-        if ((land & 3) == L_STAND) {
+        // (too deep a drop is no move anyway: the column is not read again for it, landing() has it from its memory)
+        if (((land & 3) == L_STAND && (y - ty) * 16 + h - s16(nx, ty, nz) <= maxFall16 || (land & 3) == L_HANG) && lavaDown(nx, y + 1, ty + 1, nz) && !StateInfo.lava[g.get(x, y, z)]) {
+            // (through lava: no way)
+        } else if ((land & 3) == L_STAND) {
             int hd = s16(nx, ty, nz);
             int fall = (y - ty) * 16 + h - hd;
             if (fall <= maxFall16) {
@@ -1897,7 +1932,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16 && !lavaDown(x, y - 2, ty + 1, z)) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -1908,7 +1943,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16 && !lavaDown(x, y - 2, ty + 1, z)) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -1919,7 +1954,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 1; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if (ty + 1 < y && (y - ty - 1) * 16 + h <= maxFall16) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if (ty + 1 < y && (y - ty - 1) * 16 + h <= maxFall16 && !lavaDown(x, y - 1, ty + 1, z)) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -1936,7 +1971,7 @@ public final class Nav {
                 if ((y - ty) * 16 > maxFall16) break;
                 // the cell we sink into: standable once the block is gone if there is support below it
                 int below = g.get(x, ty - 1, z);
-                if (Grid.colTopS(below) >= 16) { relax(i, x, ty, z, c + C_DIG + (y - 1 - ty) / 2, DIG); break; }
+                if (Grid.colTopS(below) >= 16) { if (!lavaDown(x, y - 2, ty, z)) relax(i, x, ty, z, c + C_DIG + (y - 1 - ty) / 2, DIG); break; }
                 if (Grid.colTopS(below) != 0) break;
             }
         }
@@ -2112,8 +2147,8 @@ public final class Nav {
         }
         if (g.rung(x, y - 1, z) != 3 && hangs(x, y - 1, z)) { relax(i, x, y - 1, z, c + C_DESCEND, LADDER); return; }
         for (int ty = y - 1; ty >= g.y0; ty--) {
-            if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16) relax(i, x, ty, z, c + C_DROP + (y - ty) / 2, LADDER); break; }
-            if (g.rung(x, ty, z) != 3 && hangs(x, ty, z)) { relax(i, x, ty, z, c + C_DESCEND * (y - ty), LADDER); break; }
+            if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16 && !lavaDown(x, y - 1, ty + 1, z)) relax(i, x, ty, z, c + C_DROP + (y - ty) / 2, LADDER); break; }
+            if (g.rung(x, ty, z) != 3 && hangs(x, ty, z)) { if (!lavaDown(x, y - 1, ty + 1, z)) relax(i, x, ty, z, c + C_DESCEND * (y - ty), LADDER); break; }
             if (!g.passable(x, ty, z)) break;
         }
     }

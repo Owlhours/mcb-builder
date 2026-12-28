@@ -97,7 +97,7 @@ public final class Gate {
     }
 
     static String row(Synth.Build b, BuildRun.Outcome o) {
-        return String.join("\t", b.name, b.digest(), o.judge.pass ? "PASS" : "FAIL", o.status, "" + o.targetBlocks, "" + o.ticks, "" + o.placed, "" + o.skipped,
+        return String.join("\t", b.name, b.digest(), o.pass() ? "PASS" : "FAIL", o.status, "" + o.targetBlocks, "" + o.ticks, "" + o.placed, "" + o.skipped,
             "" + o.judge.missing, "" + o.judge.wrong, "" + o.judge.leftover, "" + o.judge.sections, "" + o.judge.failedSections,
             "" + o.scaffoldPlaced, "" + o.scaffoldLeft, "" + o.trips);
     }

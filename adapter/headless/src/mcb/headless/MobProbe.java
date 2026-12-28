@@ -45,7 +45,8 @@ public final class MobProbe {
         java.util.Random rnd = new java.util.Random(5);
         for (int rep = 0; rep < reps; rep++) {
             pad();
-            c.player.setHealth(20f); c.player.getFoodData().setFoodLevel(20);
+            c.player.removeAllEffects(); c.player.clearFire();   // (poison, wither or fire of the repeat before)
+            c.player.setHealth(20f); c.player.getFoodData().setFoodLevel(20); c.player.getFoodData().setSaturation(5f);
             c.player.teleportTo(X + 0.5, Y, Z + 0.5);
             env.setClockTicks(18000);   // midnight (burning off)
             switch (p) {
@@ -57,7 +58,7 @@ public final class MobProbe {
                 case "use" -> use();
                 default -> throw new IllegalArgumentException(p);
             }
-            for (var e : lvl.getEntities((net.minecraft.world.entity.Entity) null, c.player.getBoundingBox().inflate(48), e -> e instanceof Mob)) e.discard();
+            for (var e : lvl.getEntities((net.minecraft.world.entity.Entity) null, c.player.getBoundingBox().inflate(48), e -> !(e instanceof Player))) e.discard();   // (arrows in flight too)
         }
         System.exit(0);
     }
@@ -73,13 +74,16 @@ public final class MobProbe {
         // a roof of barrier-free darkness is not needed: it is night; block light 0 (no torches)
     }
 
+    /** Types beside the skeletons that always come with a weapon of their own. */
+    static final java.util.Set<String> OWN_WEAPON = java.util.Set.of("stray", "bogged", "parched", "pillager", "vindicator", "vex", "piglin_brute");
+
     static Mob spawn(String type, double x, double y, double z) {
         EntityType<?> t = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(type));
         Mob m = (Mob) t.create(env.level, EntitySpawnReason.COMMAND);
         m.snapTo(x, y, z, 0, 0);
         m.finalizeSpawn(env.level, env.level.getCurrentDifficultyAt(m.blockPosition()), EntitySpawnReason.COMMAND, null);
-        // no armour / held items beyond the type's own (finalizeSpawn may add some; skeletons keep their bow)
-        if (!type.contains("skeleton") && !type.equals("stray") && !type.equals("pillager") && !type.equals("bogged")) for (var es : net.minecraft.world.entity.EquipmentSlot.values()) m.setItemSlot(es, ItemStack.EMPTY);
+        // no armour / held items beyond the type's own (finalizeSpawn may add some; skeletons keep their bow, a vindicator its axe)
+        if (!type.contains("skeleton") && !OWN_WEAPON.contains(type)) for (var es : net.minecraft.world.entity.EquipmentSlot.values()) m.setItemSlot(es, ItemStack.EMPTY);
         env.level.addFreshEntity(m);
         return m;
     }

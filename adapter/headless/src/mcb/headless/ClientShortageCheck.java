@@ -44,9 +44,9 @@ public final class ClientShortageCheck {
             return true;
         };
         ClientRun.Outcome helped = ClientRun.run(env, tower);
-        boolean ok = asked[0] > 0 && asked[1] > 0 && helped.judge.pass && helped.judge.missing == 0 && helped.judge.wrong == 0 && helped.judge.leftover == 0;
+        boolean ok = asked[0] > 0 && asked[1] > 0 && helped.judge.pass && helped.judge.missing == 0 && helped.judge.wrong == 0 && helped.judge.leftover == 0 && "done".equals(helped.status) && !helped.died && helped.scaffoldLeft == 0;
         out.println("shortage check: no answer: asked " + asked[0] + "x, " + alone.status + " missing=" + alone.judge.missing + " leftover=" + alone.judge.leftover
-            + "; owner hands over blocks: asked " + asked[1] + "x, " + helped.status + " " + helped.judge + " ticks=" + helped.ticks + " -> " + (ok ? "PASS" : "FAIL"));
+            + "; owner hands over blocks: asked " + asked[1] + "x, " + helped.status + " " + helped.judge + " died=" + helped.died + " temporary blocks left=" + helped.scaffoldLeft + " ticks=" + helped.ticks + " -> " + (ok ? "PASS" : "FAIL"));
         System.exit(ok ? 0 : 1);
     }
 }

@@ -129,11 +129,14 @@ class JudgeTest {
             char stone = (char) SimplePalette.STONE, water = (char) SimplePalette.WATER;
             Target t = new Target(new Schem(3, 2, 1, new char[] {d, d, d, torch, stone, water}));
             Judge.Result r = Judge.judge(t, new char[] {g, g, g, torch, stone, water});
-            assertEquals(2, r.dirtGrass);
-            assertEquals(1, r.wrong);
+            assertEquals(3, r.dirtGrass);
+            assertEquals(0, r.wrong);
+            assertTrue(r.passStrict);
             assertTrue(r.grassOk.get(0));
             assertTrue(r.grassOk.get(1));
-            assertFalse(r.grassOk.get(2));
+            assertTrue(r.grassOk.get(2));
+            StateInfo.lava[water] = true;   // (the palette has no lava)
+            try { assertEquals(1, Judge.judge(t, new char[] {g, g, g, torch, stone, water}).wrong); } finally { StateInfo.lava[water] = false; }
         } finally { StateInfo.killsGrass = kg; }
     }
 
@@ -181,6 +184,22 @@ class JudgeTest {
             StateInfo.COUNT_DECOR = false;
             assertTrue(Judge.judge(t, built).pass);
         } finally { StateInfo.COUNT_DECOR = was; }
+    }
+
+    /** The item places a propagule on the ground only: one that hangs from the leaves is decoration, the planted one is required. */
+    @Test void aHangingPropaguleIsExempt() {
+        String block = StateInfo.blockName[SimplePalette.TORCH], name = StateInfo.name[SimplePalette.TORCH];
+        boolean was = StateInfo.COUNT_DECOR;
+        Target t = new Target(new Schem(2, 1, 1, new char[] {(char) SimplePalette.PLANKS, (char) SimplePalette.TORCH}));
+        char[] built = {(char) SimplePalette.PLANKS, 0};
+        try {
+            StateInfo.COUNT_DECOR = true;
+            StateInfo.blockName[SimplePalette.TORCH] = "mangrove_propagule";
+            StateInfo.name[SimplePalette.TORCH] = "mangrove_propagule[age=4,hanging=true,stage=0,waterlogged=false]";
+            assertTrue(Judge.judge(t, built).passStrict);
+            StateInfo.name[SimplePalette.TORCH] = "mangrove_propagule[age=4,hanging=false,stage=0,waterlogged=false]";
+            assertEquals(1, Judge.judge(t, built).missing);
+        } finally { StateInfo.COUNT_DECOR = was; StateInfo.blockName[SimplePalette.TORCH] = block; StateInfo.name[SimplePalette.TORCH] = name; }
     }
 
     @Test void fluidsAreNotPartOfTheTarget() {

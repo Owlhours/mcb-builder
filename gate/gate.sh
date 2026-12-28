@@ -33,7 +33,8 @@ for i in $(seq 0 $((J - 1))); do
       java ${JAVA_OPTS:--Xmx2g -XX:+UseSerialGC} -Djava.io.tmpdir="$PWD" -cp "$CP" mcb.headless.Gate run $(cat "../share$i") > out.txt 2> err.txt ) &
 done
 wait
-cat "$W"/w*/out.txt | awk -F'\t' 'NF == 16 && $1 != "name"' | sort > "$W/rows.tsv"
+# (by number, not by w*: over a network file system a fresh folder came twice in the listing, and its rows were counted double)
+for i in $(seq 0 $((J - 1))); do cat "$W/w$i/out.txt"; done | awk -F'\t' 'NF == 16 && $1 != "name"' | sort > "$W/rows.tsv"
 got=$(wc -l < "$W/rows.tsv")
 [ "$got" -eq "$n" ] || { echo "gate: $got rows for $n builds (see $W/w*/err.txt)"; exit 1; }
 if [ -n "$RECORD" ]; then

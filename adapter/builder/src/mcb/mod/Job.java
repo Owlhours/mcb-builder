@@ -193,14 +193,16 @@ public final class Job {
                 } catch (Stop s) {
                     phase = "stopped";
                 } catch (RuntimeException e) {
-                    phase = "crashed: " + e;
+                    crash = e;
+                    phase = crashPhase(e);
                     mcb.mod.McbMod.LOG.error("[mcb] the bot crashed", e);
                 }
             }
         } catch (Stop s) {
             phase = "stopped";
         } catch (RuntimeException e) {
-            phase = "crashed: " + e;
+            crash = e;
+            phase = crashPhase(e);
             mcb.mod.McbMod.LOG.error("[mcb] the build crashed", e);
         } finally {
             try {
@@ -210,11 +212,17 @@ public final class Job {
             current = null;
             last = this;
         }
+        if (server.isRunning() && crash != null) tell.accept(Component.literal("[mcb] " + name + " crashed: " + crash));
         if (server.isRunning() && site != null) {
             result = Judge.judge(target, site.snapshot(mcb.mc.Convert.view(level)), new mcb.mc.GameSurvival(level));
             tell.accept(Component.literal("[mcb] " + name + ": " + phase + " after " + ticks() + " ticks - " + (result.pass ? "PASS" : "FAIL") + " (" + result.failedSections + " of " + result.sections + " sections fail; missing " + result.missing + ", wrong " + result.wrong + ", left behind " + result.leftover + "). /mcb judge for the sections."));
         }
     }
+
+    private RuntimeException crash;
+
+    /** A crash is an end too: scripts look for "finished" or "stopped" and the next hyphen, so the exception's own text (index -1) stays out. */
+    static String crashPhase(RuntimeException e) { return "finished: crash: " + e.getClass().getSimpleName(); }
 
     long ticks() { long t = builder != null ? builder.ticks : 0; if (crew != null) for (Builder b : crew) t = Math.max(t, b.ticks); return t; }
     Builder[] crew;
@@ -258,7 +266,7 @@ public final class Job {
             team.run(k -> {
                 try { crew[k].run(); st[k] = crew[k].status; }
                 catch (Stop s) { st[k] = "stopped"; }
-                catch (RuntimeException e) { st[k] = "crashed: " + e; McbMod.LOG.error("[mcb] a bot crashed", e); }
+                catch (RuntimeException e) { crew[k].status = "crash: " + e; st[k] = "crashed: " + e; McbMod.LOG.error("[mcb] a bot crashed", e); }
                 server.getPlayerList().remove(cl[k].player);
             });
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); }

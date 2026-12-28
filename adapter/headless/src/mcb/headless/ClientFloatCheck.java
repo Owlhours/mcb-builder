@@ -34,9 +34,9 @@ public final class ClientFloatCheck {
         ClientRun.Outcome o = ClientRun.run(env, placed);
         // (the judge looked at the whole box, the empty layers included: the blocks stand 4 and 6 above the origin's
         // layer, and nothing was left under them; ClientRun wiped the site after judging)
-        boolean ok = shapeOk && o.judge.pass && o.judge.missing == 0 && o.judge.wrong == 0 && o.judge.leftover == 0;
+        boolean ok = shapeOk && o.judge.pass && o.judge.missing == 0 && o.judge.wrong == 0 && o.judge.leftover == 0 && "done".equals(o.status) && !o.died && o.scaffoldLeft == 0;
         out.println("float check: cropped offY=" + read.offY + " restored height=" + placed.sy + "; built " + o.status + ", "
-            + o.judge + " ticks=" + o.ticks + " -> " + (ok ? "PASS" : "FAIL"));
+            + o.judge + " died=" + o.died + " temporary blocks left=" + o.scaffoldLeft + " ticks=" + o.ticks + " -> " + (ok ? "PASS" : "FAIL"));
         System.exit(ok ? 0 : 1);
     }
 }

@@ -84,6 +84,21 @@ public final class BotPlayer extends ServerPlayer {
         return !isSprintingPossible() || !hasForwardImpulse() || (horizontalCollision && !minorHorizontalCollision);
     }
 
+    /** MCB_HARNESS_GRAZE=1: sliding along a wall at a small angle does not end a sprint, as in the client. */
+    private static final boolean GRAZE = "1".equals(System.getenv("MCB_HARNESS_GRAZE"));
+
+    /** LocalPlayer.isHorizontalCollisionMinor: the movement is within 8 degrees of where the keys point. */
+    @Override
+    protected boolean isHorizontalCollisionMinor(Vec3 movement) {
+        if (!GRAZE) return super.isHorizontalCollisionMinor(movement);
+        float yaw = getYRot() * ((float) Math.PI / 180.0f);
+        double sin = Mth.sin(yaw), cos = Mth.cos(yaw);
+        double kx = xxa * cos - zza * sin, kz = zza * cos + xxa * sin;
+        double keys = Mth.square(kx) + Mth.square(kz), moved = Mth.square(movement.x) + Mth.square(movement.z);
+        if (keys < 1.0E-5f || moved < 1.0E-5f) return false;
+        return Math.acos((kx * movement.x + kz * movement.z) / Math.sqrt(keys * moved)) < 0.13962634f;
+    }
+
     /** (javaspeed, agy) MCBX_FASTPHYS=1: exact allocation-free chunk-section collision checks in BotPlayer,
      *  boolean column cache across the 4 moveTowardsClosestSpace corners (preserving call order when suffocating),
      *  single-scan STANDING/CROUCHING pose fit check when not holding shift, and fast checkSupportingBlock.
@@ -101,6 +116,15 @@ public final class BotPlayer extends ServerPlayer {
     private Level cachedChunkLevel;
     private int cachedCx = Integer.MIN_VALUE, cachedCz = Integer.MIN_VALUE;
     private ChunkAccess cachedChunk;
+
+    /** MCB_HARNESS_SWIM=1: the client's own water rules: sneak sinks (goDownInWater), and a swimming sprint ends by the swim rule. */
+    private static final boolean CLIENT_SWIM = "1".equals(System.getenv("MCB_HARNESS_SWIM"));
+
+    /** LocalPlayer.shouldStopSwimSprinting: neither a wall nor shallow water ends it. */
+    private boolean shouldStopSwimSprinting() {
+        return isMobilityRestricted() || !hasEnoughFoodToDoExhaustiveManoeuvres() || !isInWater()
+            || (!hasForwardImpulse() && !onGround() && !keyPresses.shift());
+    }
 
     @Override
     public void aiStep() {
@@ -188,7 +212,8 @@ public final class BotPlayer extends ServerPlayer {
             }
             if (keyPresses.sprint()) setSprinting(true);
         }
-        if (isSprinting() && shouldStopRunSprinting()) setSprinting(false);
+        if (isSprinting() && (CLIENT_SWIM && isSwimming() ? shouldStopSwimSprinting() : shouldStopRunSprinting())) setSprinting(false);
+        if (CLIENT_SWIM && isInWater() && keyPresses.shift() && isAffectedByFluids()) goDownInWater();
         double x0 = getX(), y0 = getY(), z0 = getZ();
         if (clientOnly) moveAiStep(); else super.aiStep();   // (timer) a sent tick without a server tick: movement only
         // HARNESS_FALLS (gaps experiment, MCB_HARNESS_FALLS=1): a player is client-authoritative, so Entity.move never

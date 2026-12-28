@@ -122,16 +122,18 @@ public final class Filling {
     }
 
     /**
-     * The slots of an item filter that only hold its place: all but those with the item it is for. That is the one there is more than one of; with
-     * one of each, the one that differs from the other four. None when it can't be told: then every item is taken as it is.
+     * The slots of an item filter that only hold its place: all but those with the item it is for. That is the one that differs from the other four
+     * when those are all alike, whatever the counts (a stack of filler can pad the signal); else the one there is more than one of. None when it
+     * can't be told: then every item is taken as it is.
      */
     static Set<Integer> fillers(List<FileStack> stacks) {
-        FileStack its = stacks.stream().filter(s -> s.count() > 1).findFirst().orElse(null);
+        FileStack its = null;
         for (int i = 0; i < stacks.size() && its == null; i++) {
             List<FileStack> rest = new ArrayList<>(stacks);
             FileStack s = rest.remove(i);
             if (rest.stream().allMatch(o -> same(o, rest.get(0)) && !same(o, s))) its = s;
         }
+        if (its == null) its = stacks.stream().filter(s -> s.count() > 1).findFirst().orElse(null);
         Set<Integer> out = new HashSet<>();
         if (its != null) for (FileStack s : stacks) if (!same(s, its) && s.slot() >= 0) out.add(s.slot());
         return out;

@@ -27,6 +27,12 @@ abstract class Stances extends Placing {
     int dbgUnsafe;
     private final int[][] floating = new int[24][];
     private int nFloating;
+    /** MCB_HUNGNEAR: once the list of spots for step 4 is full it stays as it is, so the nearest are tried; without it later, farther spots
+     *  overwrite them (in open air 52 are noted: no spot beside the cell is left). */
+    boolean hungNear = Sw.env("MCB_HUNGNEAR") != null;
+    /** MCB_HUNGWALK: the walk to a stand on a hung block (step 4) searches as far as the plan for it did. Off: it searches less far and may find no way,
+     *  and the cell is done from elsewhere. Off by default: with it 896c4378 took 22 % and da0c7935 26 % longer, 395c354e 4 % less. */
+    boolean hungWalk = "1".equals(Sw.env("MCB_HUNGWALK"));
 
     /** LOW_COL (reach experiment, MCB_LOWCOL): see planStance, step 3. */
     static final boolean LOW_COL = Sw.env("MCB_LOWCOL") != null;
@@ -257,14 +263,14 @@ abstract class Stances extends Placing {
                     try { reach2 = cap ? routePlan(qx, top, qz, 20000) : routePlan(qx, top + 1, qz, 20000); } finally { towersOff = false; nav.extraEffort = 0; }
                     if (!reach2) { if (TRACE && verbose && failLogs++ < 200) log("column stance " + rel(qx, top + 1, qz) + (tw ? " tower" : " loose") + " for " + rel(x, y, z) + ": no route, expanded=" + nav.expanded + " base=" + (base - g.oy) + " unreachableCached=" + unreachable.contains(g.idx(qx, top + 1, qz)) + " haveScaffold=" + haveScaffold + " count=" + count(scaffoldItem)); continue; }
                     Stance s = new Stance();
-                    s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base;
+                    s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base; s.effort = 400 * s.column;
                     if (!breaking) noteColumn(qx, top, qz, top - base);
                     nPillarStance++;
                     if (pass == 1) lowCols++;
                     return s;
                 }
                 if (pass == 1) continue;
-                floating[nFloating % floating.length] = new int[] {qx, top, qz};
+                if (!hungNear || nFloating < floating.length) floating[nFloating % floating.length] = new int[] {qx, top, qz};
                 nFloating++;
             }
         }
@@ -288,7 +294,7 @@ abstract class Stances extends Placing {
             try { reached = routePlan(qx, top + 1, qz, few ? 6000 : 40000); } finally { nav.extraEffort = 0; }
             if (!reached) continue;
             Stance s = new Stance();
-            s.x = qx; s.y = top + 1; s.z = qz; s.cost = nav.goalCost;
+            s.x = qx; s.y = top + 1; s.z = qz; s.cost = nav.goalCost; s.effort = few || !hungWalk ? 0 : 6000;
             nPillarStance++;
             return s;
         }

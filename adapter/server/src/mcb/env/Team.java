@@ -81,8 +81,8 @@ public final class Team {
         members.remove(k);
         me.team = null;
         if (members.isEmpty()) { turn = null; return; }
-        int next = k;
-        if (next >= members.size()) { env.tickTeam(players()); rounds++; next = 0; }
-        handTo(members.get(next));
+        if (k < members.size()) { handTo(members.get(k)); return; }
+        // the server tick may throw (a build that is stopped): the turn goes on all the same, else the others wait for ever
+        try { env.tickTeam(players()); rounds++; } finally { handTo(members.get(0)); }
     }
 }

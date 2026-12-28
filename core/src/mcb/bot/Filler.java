@@ -30,8 +30,8 @@ public final class Filler {
     interface Hands {
         /** Walks to where the block at (x, y, z) of the world is in reach; false: there is no way. */
         boolean reach(int x, int y, int z);
-        /** Makes the hand hold the item. */
-        boolean hold(int item);
+        /** Makes the hand hold what lies in this slot (0..35) of the inventory. */
+        boolean holdSlot(int slot);
         void tick();
         /** The supply containers' contents, as last read (it is kept up to date here). */
         List<Site.Stock> stock();
@@ -58,19 +58,25 @@ public final class Filler {
     private final Fill fill;
     private final Site site;
     private final Consumer<String> say;
+    /** Items that could not be had as a filler: none is waited for. */
+    private final java.util.function.IntPredicate cannot;
     private final SlotMove moves;
     /** The slots the open screen must have to be the one that was asked for. */
     private int screen;
     /** Supply containers that could not be got at. */
     private final java.util.Set<Long> shut = new java.util.HashSet<>();
 
-    Filler(Client c, Hands h, Fill fill, Site site, Consumer<String> say) {
+    Filler(Client c, Hands h, Fill fill, Site site, Consumer<String> say) { this(c, h, fill, site, say, i -> false); }
+    Filler(Client c, Hands h, Fill fill, Site site, Consumer<String> say, java.util.function.IntPredicate cannot) {
+        this.cannot = cannot;
         this.c = c; this.h = h; this.fill = fill; this.site = site; this.say = say;
         moves = new SlotMove(c, () -> c.containerOpen() && c.menuSize() == screen, h::tick);
     }
 
     /** With the builder that has just built it. {@code say}: what it is doing, for the status line. */
     public Filler(Builder b, Fill fill, Site site, Consumer<String> say) { this(b.c, new FillHands(b), fill, site, say); }
+    /** @param cannot what could not be had when the fillers were chosen (the bill's own list) */
+    public Filler(Builder b, Fill fill, Site site, Consumer<String> say, java.util.function.IntPredicate cannot) { this(b.c, new FillHands(b), fill, site, say, cannot); }
 
     /** Goes through all of it. After a death in the middle (the thread is given up then) another filler with the same {@link Fill} goes on. */
     public void run() {
@@ -111,7 +117,7 @@ public final class Filler {
         return have;
     }
     /** What the build left over may do for the item filters. */
-    private void fillers() { Map<Integer, Integer> have = have(); fill.fillers(it -> have.getOrDefault(it, 0), it -> false); }
+    private void fillers() { Map<Integer, Integer> have = have(); fill.fillers(it -> have.getOrDefault(it, 0), cannot); }
     /** Shares it out among all that is still open. */
     private void share() { fill.share(have()); }
 
@@ -356,6 +362,16 @@ public final class Filler {
         }
     }
 
+    /** Where a plain one of the item is carried: the hand, else the first slot; -1: nowhere. */
+    private int plainSlot(int item) {
+        for (int i = -1; i < 36; i++) {
+            int at = i < 0 ? c.selectedSlot() : i;
+            Stack s = c.inventorySlot(at);
+            if (!s.isEmpty() && s.getItem() == item && c.plainInventory(at)) return at;
+        }
+        return -1;
+    }
+
     /** Puts one down; null, or why not. */
     private String cart(Fill.Cart k) {
         share();
@@ -367,7 +383,8 @@ public final class Filler {
         int rail = c.blockAt(x, y, z);
         if (!Fill.rail(Fill.block(rail))) return GONE;
         if (ItemInfo.name(k.item).equals("tnt_minecart") && Fill.block(rail).equals("activator_rail") && "true".equals(Fill.property(rail, "powered"))) return SET_OFF;
-        if (!h.hold(k.item)) return NOT_PLACED;
+        int slot = plainSlot(k.item);
+        if (slot < 0 || !h.holdSlot(slot)) return NOT_PLACED;   // (by the slot: one with a name of the player's own is the same item)
         h.tick();   // (the hand holds it from now on)
         int before = c.count(k.item);
         click(x, y, z);

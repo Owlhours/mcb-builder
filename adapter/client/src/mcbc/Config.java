@@ -53,6 +53,8 @@ public final class Config {
     /** The file's lines as last read. Those this class does not know (settings of what is in {@link Hooks}) go back into the
      *  file whenever it is written. */
     static final Properties others = new Properties();
+    /** The built-in defaults, for the keys the file lacks: the fields hold what was read last. */
+    private static final Properties BUILT_IN = values();
 
     /** The pause thresholds as mcb.bot.SafetyRule takes them (a fresh copy each call). */
     public static mcb.bot.SafetyRule.Profile safetyProfile() {
@@ -64,39 +66,53 @@ public final class Config {
 
     public static void load(Path configDir) {
         file = configDir.resolve("mcb-client.properties");
-        Properties p = new Properties();
+        Properties p = new Properties(BUILT_IN);
         if (Files.exists(file)) {
-            try (Reader r = Files.newBufferedReader(file)) { p.load(r); } catch (IOException e) { McbcMod.LOG.warn("[mcbc] config", e); }
+            try (Reader r = Files.newBufferedReader(file)) { p.load(r); } catch (IOException | IllegalArgumentException e) {   // (a file that can't be read is left as it is, and the settings too: saving would put the defaults over the player's own)
+                McbcMod.LOG.warn("[mcbc] config: " + file + " can't be read, the settings stay as they are", e);
+                return;
+            }
         }
         hostileRadius = d(p, "hostileRadius", hostileRadius);
         playerRadius = d(p, "playerRadius", playerRadius);
         hazardRadius = (int) d(p, "hazardRadius", hazardRadius);
         minHealth = (float) d(p, "minHealth", minHealth);
         minFood = (int) d(p, "minFood", minFood);
-        stopOnDamage = Boolean.parseBoolean(p.getProperty("stopOnDamage", "" + stopOnDamage));
-        pauseOnOwnerInput = Boolean.parseBoolean(p.getProperty("pauseOnOwnerInput", "" + pauseOnOwnerInput));
+        stopOnDamage = b(p, "stopOnDamage", stopOnDamage);
+        pauseOnOwnerInput = b(p, "pauseOnOwnerInput", pauseOnOwnerInput);
         maxThinkMs = (long) d(p, "maxThinkMs", maxThinkMs);
         maxClearTicks = (int) d(p, "maxClearTicks", maxClearTicks);
         meteorOff = p.getProperty("meteorOff", meteorOff);
         maxFall16 = (int) d(p, "maxFall16", maxFall16);
-        autoFill = Boolean.parseBoolean(p.getProperty("autoFill", "" + autoFill));
-        verboseLog = Boolean.parseBoolean(p.getProperty("verboseLog", "" + verboseLog));
-        autoResumeAfterDeath = Boolean.parseBoolean(p.getProperty("autoResumeAfterDeath", "" + autoResumeAfterDeath));
+        autoFill = b(p, "autoFill", autoFill);
+        verboseLog = b(p, "verboseLog", verboseLog);
+        autoResumeAfterDeath = b(p, "autoResumeAfterDeath", autoResumeAfterDeath);
         others.clear();
         others.putAll(p);
         // (every start writes the whole file: an older version put survival=false, its default, into everybody's. Such a file is known by all its
         // keys and no configVersion; its line is not the player's word)
         if (!p.containsKey("configVersion") && p.containsKey("maxThinkMs") && p.containsKey("meteorOff")) p.remove("survival");
-        survival = Boolean.parseBoolean(p.getProperty("survival", "" + survival).trim());
+        survival = b(p, "survival", survival);
         Hooks.configLoaded();
         save();
+    }
+
+    /** On or off, in the words {@code record} takes too; another word keeps the value and says so in the log. */
+    private static boolean b(Properties p, String k, boolean def) {
+        String v = p.getProperty(k, "" + def).trim();
+        switch (v.toLowerCase(java.util.Locale.ROOT)) {
+            case "true", "on", "yes", "1": return true;
+            case "false", "off", "no", "0": return false;
+            default: McbcMod.LOG.warn("[mcbc] config: " + k + "=" + v + " is neither on nor off; it stays " + (def ? "on" : "off")); return def;
+        }
     }
 
     static double d(Properties p, String k, double def) {
         try { return Double.parseDouble(p.getProperty(k, "" + def).trim()); } catch (NumberFormatException e) { return def; }
     }
 
-    static void save() {
+    /** The settings as they are now, as the file has them. */
+    private static Properties values() {
         Properties p = new Properties();
         p.putAll(others);
         p.setProperty("hostileRadius", "" + hostileRadius);
@@ -115,6 +131,11 @@ public final class Config {
         p.setProperty("autoResumeAfterDeath", "" + autoResumeAfterDeath);
         p.setProperty("survival", "" + survival);
         p.setProperty("configVersion", "2");
+        return p;
+    }
+
+    static void save() {
+        Properties p = values();
         try (Writer w = Files.newBufferedWriter(file)) { p.store(w, "MCB Builder (client). Delete a line to get its default back."); } catch (IOException e) { McbcMod.LOG.warn("[mcbc] config", e); }
     }
 }

@@ -42,13 +42,17 @@ public final class SupplyStock {
     private static BlockPos clicked;
     private static long clickedMs;
     private static int clickedMenu = -1;
+    /** The menu that opened after the click; -1: none yet. */
+    private static int shownMenu = -1;
     private static long lastServerRead;
     private static Object world;
 
     /** From SupplyClickMixin: the player right-clicked {@code pos} (it may be a container about to open). */
     public static void clicked(BlockPos pos) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null || !McbcMod.isContainer(mc.level.getBlockState(pos))) return;
+        if (mc.level == null) return;
+        shownMenu = -1;
+        if (!McbcMod.isContainer(mc.level.getBlockState(pos))) { clicked = null; return; }   // (an ender chest: its menu is not the last chest's)
         clicked = pos.immutable();
         clickedMs = System.currentTimeMillis();
         clickedMenu = mc.player == null ? -1 : mc.player.containerMenu.containerId;
@@ -64,14 +68,21 @@ public final class SupplyStock {
         if (mc.player == null || mc.level == null || clicked == null) return;
         AbstractContainerMenu menu = mc.player.containerMenu;
         if (menu == mc.player.inventoryMenu || !(menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu)) {
-            if (System.currentTimeMillis() - clickedMs > 5_000) clicked = null;
+            if (shownMenu != -1 || System.currentTimeMillis() - clickedMs > 5_000) clicked = null;
             return;
         }
         // The menu that opened after the click (a new container id), never one that was already open.
         if (menu.containerId == clickedMenu) return;
+        if (shownMenu != -1 && menu.containerId != shownMenu) { clicked = null; return; }   // (another one, opened with no click on a block: a chest minecart)
+        shownMenu = menu.containerId;
         if (!McbcMod.isContainer(mc.level.getBlockState(clicked))) return;
+        note(clicked, menu, mc.player.getInventory());
+    }
+
+    /** Remember what the open container {@code menu} at {@code pos} holds now. The gathering run calls it just before it closes one it moved items
+     *  in: it does both within one tick, so {@link #tick} never sees the contents after the move. */
+    public static void note(BlockPos pos, AbstractContainerMenu menu, Inventory inv) {
         Map<Item, Integer> items = new HashMap<>(), plain = new HashMap<>();
-        Inventory inv = mc.player.getInventory();
         for (Slot slot : menu.slots) {
             if (slot.container == inv) continue;
             ItemStack s = slot.getItem();
@@ -79,8 +90,8 @@ public final class SupplyStock {
             if (!s.isEmpty() && mayTake.test(s)) plain.merge(s.getItem(), s.getCount(), Integer::sum);
         }
         Seen seen = new Seen(items, plain, System.currentTimeMillis(), false);
-        SEEN.put(clicked, seen);
-        BlockPos other = McbcPort.otherHalf(clicked);
+        SEEN.put(pos.immutable(), seen);
+        BlockPos other = McbcPort.otherHalf(pos);
         if (other != null) SEEN.put(other, seen); // a double chest's menu shows both halves
     }
 
