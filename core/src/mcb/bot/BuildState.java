@@ -65,6 +65,7 @@ abstract class BuildState extends Body {
         this.scaffoldState = site.scaffoldState;
         this.looseStates = site.looseStates;
         this.nav = new Nav(g, scaffold);
+        this.nav.lowPillar = true;
         this.nav.streamCost = Nav.C_STREAM;
         this.nav.maxFall16 = rules.maxFall16;
         // GAP: no gap jumps in the clean-up
@@ -262,7 +263,7 @@ abstract class BuildState extends Body {
     boolean ringPlants;
     /** The loose ground plants of worldgen. Not vines, glow lichen or snow layers (put up or laid as decoration), nor anything
      *  else a click would replace. */
-    private static final java.util.Set<String> RING_PLANTS = java.util.Set.of("short_grass", "tall_grass", "fern", "large_fern",
+    static final java.util.Set<String> RING_PLANTS = java.util.Set.of("short_grass", "tall_grass", "fern", "large_fern",
         "dead_bush", "short_dry_grass", "tall_dry_grass", "bush");
     /** A cell of the ring holding one of {@link #RING_PLANTS}. */
     public boolean ringPlant(int x, int y, int z) {
@@ -311,7 +312,7 @@ abstract class BuildState extends Body {
     public final TreeMap<String, Long> tickUse = new TreeMap<>();
     /** (descent experiment) ticks that took the bot lower, per activity. */
     public final TreeMap<String, Long> downUse = new TreeMap<>();
-    { Gap.tickUse = tickUse; Gap.extra = () -> ";sS=" + this.nSelf + ";sN=" + this.nNatural + ";sL=" + this.nLean + ";sP=" + this.nPillarStance + ";mP=" + this.nPillarMoves + ";mB=" + this.nBridgeMoves + ";tw=" + this.nTowerBlocks + ";rt=" + this.routesTravelled + ";rs=" + this.routeSteps + ";trap=" + this.trapsAvoided; }
+    { Gap.tickUse = tickUse; Gap.extra = () -> ";sS=" + this.nSelf + ";sN=" + this.nNatural + ";sL=" + this.nLean + ";sP=" + this.nPillarStance + ";mP=" + this.nPillarMoves + (((Moves) this).lowPillars > 0 ? ";mPl=" + ((Moves) this).lowPillars : "") + (((Moves) this).lowSteps > 0 ? ";mBl=" + ((Moves) this).lowSteps : "") + ";mB=" + this.nBridgeMoves + ";tw=" + this.nTowerBlocks + ";rt=" + this.routesTravelled + ";rs=" + this.routeSteps + ";trap=" + this.trapsAvoided; }
     String activity = "place";
     String enter(String a) { String old = activity; activity = a; if ("travel".equals(a)) travelFor = old; return old; }
     private String travelFor = "";
@@ -373,6 +374,8 @@ abstract class BuildState extends Body {
         if (!g.inBox(x, y, z)) noteOutside(i, before, state);
         if (StateInfo.technical[state] && pistonFaces(x, y, z)) { machineLive = true; if (g.tgt[i] != 0) pushedInto.set(i); }
         if (!StateInfo.air[state] && !mainDone && doorWaiters.containsKey(i)) doorEvents.add(i);
+        // (a temporary block that stood in water leaves the water, not air)
+        if (StateInfo.plainFluid(state) && scaffold.remove(i)) { lastTempGone = ticks; if (Trace.sink != null) Trace.sink.temp(ticks, x, y, z, false); scaffoldInColumn[col(x, z)]--; scaffoldRemoved++; churnGone.put(i, ticks); }
         // the remembered way out (see wayOut): gone when anything was taken away, or something now stands in it
         worldEdits++;   // (THOUGHT_WAY: a world-in-thought is the same only while nothing really changes)
         if (exitValid && (StateInfo.air[state] || exitCells.contains(i))) exitValid = false;
@@ -509,6 +512,8 @@ abstract class BuildState extends Body {
         deferReasons.entrySet().stream().sorted((a, b) -> b.getValue() - a.getValue()).limit(5).forEach(e -> sb.append("defer_").append(e.getKey().replaceAll("[^A-Za-z0-9]+", "_")).append(':').append(e.getValue()).append(','));
         ascBy.forEach((k, v) -> sb.append("asc_").append(k.replace(' ', '_')).append(':').append(String.format("%.0f", v)).append(','));
         clByAct.forEach((k, v) -> sb.append("peakAct_").append(k.replace(' ', '_')).append(':').append(String.format("%.0f", v)).append(','));
+        if (this instanceof Supplies s && s.unpaidRefused > 0) sb.append("unpaidRefused:").append(s.unpaidRefused).append(',');
+        if (lends > 0) sb.append("lends:").append(lends).append(",lentBlocks:").append(lentBlocks).append(',');
         return sb.toString();
     }
 
@@ -550,6 +555,7 @@ abstract class BuildState extends Body {
         s.first = first;
         s.chest = StateInfo.chest[state];
         char[] t = oracle.table(s.item);
+        if (StateInfo.manyFaces(state)) t = faceTable(t, state);
         int want = StateInfo.loose[s.first];
         boolean any = false, all = true;
         for (char e : t) {
@@ -561,6 +567,52 @@ abstract class BuildState extends Body {
         // (MCB_COUNTDECOR) the probe has no water, so cane places nowhere there; beside the build's water it does
         if (StateInfo.COUNT_DECOR && mcb.build.Target.FLUIDS && "block.minecraft.sugar_cane".equals(StateInfo.descriptionId[state])) { s.placeable = true; s.table = null; }
         return s;
+    }
+
+    /** MCB_CANEWAIT: sugar cane is not clicked before it could stand: on cane, or on ground with water beside it (a source, a
+     *  stream or a waterlogged block, SugarCaneBlock.canSurvive). It waits without a click and is taken up again once the water is
+     *  there; a build whose water never came clicked 6,549 times for its 75 canes (d426c142). */
+    static boolean CANE_WAIT = Sw.env("MCB_CANEWAIT") != null && mcb.build.Target.FLUIDS;   // (without MCB_FLUIDS cane is not placed at all)
+    static final String NO_WATER = "no water beside it";
+    /** Canes found waiting and not taken up again since. */
+    final IntOpenHashSet caneWaited = new IntOpenHashSet();
+
+    static boolean isCane(int state) { return "block.minecraft.sugar_cane".equals(StateInfo.descriptionId[state]); }
+
+    boolean waitsForWater(int x, int y, int z, int t) {
+        if (!CANE_WAIT || !StateInfo.COUNT_DECOR || !isCane(t)) return false;
+        int below = g.get(x, y - 1, z);
+        if (isCane(below)) return false;
+        if (StateInfo.replaceable[below]) return true;
+        for (int d = 0; d < 4; d++) {
+            int s = g.get(x + DXH[d], y - 1, z + DZH[d]);
+            if (holdsWater(s) || "frosted_ice".equals(StateInfo.blockName[s])) return false;
+        }
+        return true;
+    }
+    /** Water itself, a waterlogged block, or a plant that only grows in it (StateInfo.water is true for the first alone). */
+    private static boolean holdsWater(int s) { return StateInfo.water[s] || StateInfo.dewater[s] != s || StateInfo.fluid[s] && !StateInfo.lava[s]; }
+    boolean waitsForWater(int i) { return waitsForWater(g.xOf(i), g.yOf(i), g.zOf(i), g.tgt[i]); }
+
+    /** The put-off canes that waited and can stand now, lowest first; each is given once for every time it waited. */
+    int[] canesReady() {
+        if (caneWaited.isEmpty()) return new int[0];
+        it.unimi.dsi.fastutil.ints.IntArrayList l = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int i : caneWaited.toIntArray()) {
+            if (needs(i) && waitsForWater(i)) continue;
+            caneWaited.remove(i);
+            if (needs(i) && deferred.contains(i)) l.add(i);
+        }
+        int[] a = l.toIntArray();
+        java.util.Arrays.sort(a);   // (the index goes by height first)
+        return a;
+    }
+
+    /** (MCB_MULTIFACE) The table for the first face of a state of several: a click that gives any one of them counts as giving the state (which one: by what stands). */
+    private static char[] faceTable(char[] t, int state) {
+        char[] r = new char[t.length];
+        for (int k = 0; k < t.length; k++) if (t[k] != 0 && StateInfo.block[t[k]] == StateInfo.block[state] && (StateInfo.faces[t[k]] & ~StateInfo.faces[state]) == 0) r[k] = (char) state;
+        return r;
     }
 
     /** (gathered builds) grass in a dirt cell is done: the builder's grass cells are dirt cells then, and
@@ -770,7 +822,7 @@ abstract class BuildState extends Body {
     /** (idea-fluids) while set: cells where no temporary block may go (the wet cells of the pour phase) */
     java.util.function.IntPredicate tempBan;
     final boolean scaffoldOk(int x, int y, int z) {
-        if (!g.in(x, y, z) || !haveScaffold || noScaffoldNav) return false;
+        if (!g.in(x, y, z) || !haveScaffold || noScaffoldNav || noPutUp) return false;
         if (tempBan != null && tempBan.test(g.idx(x, y, z))) return false;
         if (stripClosed(x, z) || pistonFaces(x, y, z)) return false;
         if (g.tgt[g.idx(x, y, z)] == 0 || (brokenOut.contains(g.idx(x, y, z)) && g.cur[g.idx(x, y, z)] == 0)) return true;
@@ -912,6 +964,8 @@ abstract class BuildState extends Body {
     boolean haveScaffold = true;
     /** Set while looking for a route that must do without new scaffolding (the bot carries too little). */
     boolean noScaffoldNav;
+    /** Like noScaffoldNav, but not touched by the errands that set and clear that one for themselves (MCB_ENDMEND: "ban" in the last mend pass, "tidy" and "ban" in the turns). */
+    boolean noPutUp;
     /** The pass over put-off cells looks only at cells the bot broke out itself (the mending pass at the very end). */
     boolean mendOnly;
     /** Cells put back by the mending pass after the last clean-up turns. */
@@ -956,6 +1010,92 @@ abstract class BuildState extends Body {
     }
     public long looseSwitches;
 
+    /** MCB_LENDBLOCK: no container can be reached and the loose blocks do not get the bot there - it may bridge with plain
+     *  blocks the build uses as well (dirt, netherrack, cobblestone), borrowed out of its own bag. Survival (registered
+     *  containers) only. They are scaffolding like any other, so the clean-up takes them away again. */
+    static final boolean LEND_BLOCK = Sw.env("MCB_LENDBLOCK") != null;
+    /** MCB_LENDDOWN: blockDown from a strand may borrow in the same way when the loose blocks are used up. What it lays
+     *  it breaks again; what stays is a temporary block like any other. */
+    static final boolean LEND_DOWN = LEND_BLOCK && Sw.env("MCB_LENDDOWN") != null;
+    /** MCB_STRANDDOWN: a trip of the clean-up that ends stranded, lend() refusing, may end in blockDown as a strand
+     *  during the build does (strandHold), once per cell stood on. */
+    static final boolean STRAND_DOWN = Sw.env("MCB_STRANDDOWN") != null;
+    /** The last trip that ended stranded did so with lend() refusing. */
+    boolean lendRefused;
+    /** The borrowed state while lending (else 0), and the loose state to go back to. */
+    int lentState, lentBack;
+    public long lends, lentBlocks;
+
+    /** The state to borrow for a way that takes `moves` loose blocks, or 0: none while another loose kind is carried or
+     *  the loose blocks do; else a full block of the loose list that the build uses too (so it is not one of
+     *  looseStates), that the bot gets back with its tools, and of which alone the bag holds enough for the rest of the
+     *  way - the one carried most. */
+    static int lendState(int[] looseStates, int loose, java.util.function.IntUnaryOperator count, boolean pickaxe, int moves) {
+        int have = count.applyAsInt(loose);
+        if (looseStates.length == 0 || moves <= have) return 0;
+        for (int st : looseStates) if (StateInfo.item[st] != loose && count.applyAsInt(StateInfo.item[st]) > 0) return 0;
+        int best = 0, most = 0;
+        next:
+        for (String b : Site.LOOSE) {
+            int st = StateInfo.defaultState(b);
+            for (int l : looseStates) if (l == st) continue next;
+            int n = count.applyAsInt(StateInfo.item[st]);
+            if (!StateInfo.fullCube[st] || StateInfo.gravity[st] || (StateInfo.needsTool[st] && !pickaxe) || have + n < moves || n <= most) continue;
+            best = st; most = n;
+        }
+        return best;
+    }
+
+    /** The plain block lendState would look at: of the loose list, used by the build, full and got back with the tools,
+     *  the one carried most (however few), or 0. */
+    static int plainKind(int[] looseStates, java.util.function.IntUnaryOperator count, boolean pickaxe) {
+        int best = 0, most = 0;
+        next:
+        for (String b : Site.LOOSE) {
+            int st = StateInfo.defaultState(b);
+            for (int l : looseStates) if (l == st) continue next;
+            int n = count.applyAsInt(StateInfo.item[st]);
+            if (!StateInfo.fullCube[st] || StateInfo.gravity[st] || (StateInfo.needsTool[st] && !pickaxe) || n <= most) continue;
+            best = st; most = n;
+        }
+        return best;
+    }
+
+    /** Which condition of lendState says no, or "" if none does. For the trace only. */
+    static String lendWhy(int[] looseStates, int loose, java.util.function.IntUnaryOperator count, boolean pickaxe, int moves) {
+        int have = count.applyAsInt(loose);
+        if (looseStates.length == 0) return "no loose kind";
+        if (moves <= have) return "the loose blocks cover the bridges";
+        for (int st : looseStates) if (StateInfo.item[st] != loose && count.applyAsInt(StateInfo.item[st]) > 0) return "another loose kind is carried";
+        int best = plainKind(looseStates, count, pickaxe);
+        if (best == 0) return "no plain kind in the bag";
+        return have + count.applyAsInt(StateInfo.item[best]) < moves ? "no single plain kind is enough" : "";
+    }
+
+    /** MCB_LENDNO_DEEP (diagnosis, off by default): a lend() whose search found no way searches once more with five times
+     *  the node limit and writes what that found into the "lendno" event. Nothing is walked on it. */
+    static final boolean LENDNO_DEEP = Sw.env("MCB_LENDNO_DEEP") != null;
+    /** The stand cells and reasons a "lendno" has been written for: one event each. */
+    final java.util.Set<String> lendNoSeen = new java.util.HashSet<>();
+
+    /** The loose blocks are used up on a way counted with the borrowed ones: on with those. */
+    void lendNext() {
+        if (lentState == 0 || scaffoldState == lentState || count(scaffoldItem) > 0 || count(StateInfo.item[lentState]) == 0) return;
+        log("lending: " + StateInfo.name(scaffoldState) + " ran out, bridging with " + StateInfo.name(lentState));
+        scaffoldState = lentState;
+        scaffoldItem = StateInfo.item[lentState];
+    }
+
+    /** At a container (or the way failed after all): the bag's build blocks are build blocks again. */
+    void lendEnd() {
+        if (lentState == 0) return;
+        log("lending ends: " + StateInfo.name(lentState));
+        scaffoldState = lentBack;
+        scaffoldItem = StateInfo.item[lentBack];
+        lentState = 0;
+        unreachable.clear();
+    }
+
     void checkScaffold() {
         switchLoose();
         boolean have = count(scaffoldItem) > 0;
@@ -989,7 +1129,7 @@ abstract class BuildState extends Body {
     }
 
     final boolean towerOk(int x, int y, int z) {
-        if (!g.in(x, y, z) || !haveTower || noScaffoldNav || towersOff) return false;
+        if (!g.in(x, y, z) || !haveTower || noScaffoldNav || noPutUp || towersOff) return false;
         if (tempBan != null && tempBan.test(g.idx(x, y, z))) return false;
         if (stripClosed(x, z)) return false;   // (not among the supply chests: a column there gets in the way of opening them)
         if (pistonFaces(x, y, z)) return false;
@@ -998,7 +1138,8 @@ abstract class BuildState extends Body {
     }
 
     boolean shortOfScaffold() {
-        return (nav.scaffoldMoves > 0 && count(scaffoldItem) < nav.scaffoldMoves) || nav.towerMoves > count(towerItem);
+        int lent = lentState != 0 && scaffoldState != lentState ? count(StateInfo.item[lentState]) : 0;
+        return (nav.scaffoldMoves > 0 && count(scaffoldItem) + lent < nav.scaffoldMoves) || nav.towerMoves > count(towerItem);
     }
 
     boolean leaning;
@@ -1206,6 +1347,29 @@ abstract class BuildState extends Body {
     abstract boolean clearBelow(int x, int y, int z);
     abstract boolean looseBelow(int x, int y, int z);
     abstract boolean removeScaffold(int i);
+
+    /** MCB_SHORTCOL. While the clean-up tries for one piece: its height above the ground around it, else -1. */
+    int climbRise = -1;
+    /** How high above its ground the bot stood when the blocks ran out under that try (-1: they did not), and whether the try was
+     *  refused a way of more blocks than the note below. */
+    int ranRise = -1;
+    boolean climbRefused;
+    /** MCB_SHORTCOL, a try under the note below: only ways whose blocks the bot holds are walked. */
+    boolean heldOnly;
+    /** The last climb of the clean-up that ran out and broke nothing: the blocks it had (-1: none so far) and how high it came. */
+    int noteBlocks = -1, noteRise;
+
+    /** The first cell standing on the ground under (x, y, z): the bot's temporary blocks count as air. */
+    int surfaceUnder(int x, int y, int z) {
+        int yy = y - 1;
+        while (yy >= g.y0 && (g.get(x, yy, z) == 0 || g.in(x, yy, z) && scaffold.contains(g.idx(x, yy, z)))) yy--;
+        return yy + 1;
+    }
+
+    /** MCB_SHORTCOL: the blocks have just run out under a climb for a piece. */
+    void ranOut() {
+        if (climbRise >= 0 && !restocking) ranRise = Math.max(ranRise, cy() - surfaceUnder(cx(), cy(), cz()));
+    }
     abstract boolean removeScaffoldImpl(int i);
     abstract boolean removeTower(int i);
     abstract boolean breakTowerBlock(int x, int y, int z);

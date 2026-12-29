@@ -246,6 +246,44 @@ public class LeftOutTest {
         } finally { ItemInfo.WATER_BUCKET = was; }
     }
 
+    /** (MCB_DEEPOUT, ) Water deeper than one layer is no part of the build, its shallow rim neither; other water is. */
+    @Test void deepWaterIsLeftOut() {
+        boolean was = Target.DEEP_OUT;
+        try {
+            int[][] pool = {{STONE, WATER, WATER, STONE, WATER}, {STONE, WATER, STONE, STONE, STONE}};
+            Target.DEEP_OUT = true;
+            Target t = wall(pool);
+            assertEquals(3, t.deepWater);
+            assertEquals(1, t.waterSources);
+            assertEquals(List.of(0, 0, 0, 0, WATER, 0, 0, 0, 0, 0), ints(t.fluid));
+            assertEquals(1, Site.waterBuckets(t, i -> true));
+            assertEquals(3, t.without(new java.util.BitSet()).deepWater);
+            assertEquals(6, t.blocks);   // (every block is still built)
+            assertEquals(0, wall(new int[] {WATER, WATER}, new int[] {STONE, STONE}, new int[] {WATER, WATER}).deepWater);
+            // a stream that runs into it goes with its source; one that does not stays
+            int f = SimplePalette.WATER_FLOW;
+            Target in = wall(new int[] {STONE, WATER, STONE, STONE, STONE, STONE}, new int[] {STONE, WATER, f, WATER, STONE, WATER});
+            assertEquals(List.of(3, 1L), List.of(in.deepWater, in.waterSources));
+            assertEquals(1, wall(new int[] {STONE, WATER, STONE, STONE, STONE, STONE}, new int[] {STONE, WATER, STONE, f, WATER, STONE}).waterSources);
+            Target.DEEP_OUT = false;
+            assertEquals(4, wall(pool).waterSources);
+            assertEquals(0, wall(pool).deepWater);
+        } finally { Target.DEEP_OUT = was; }
+    }
+
+    /** One bucket for each source; 27 where there is very much of it. */
+    @Test void bucketsPerSource() {
+        assertEquals(3, Site.waterBuckets(wall(new int[] {WATER, STONE, WATER, WATER}), i -> true));
+        assertEquals(1, Site.waterBuckets(wall(new int[] {WATER, STONE, WATER, WATER}), i -> i == 3));
+        int[] row = new int[60], more = new int[Site.MANY_SOURCES + 1], stone = new int[60];
+        java.util.Arrays.fill(row, WATER); java.util.Arrays.fill(more, WATER); java.util.Arrays.fill(stone, STONE);
+        assertEquals(60, Site.waterBuckets(wall(row), i -> true));                       // one layer
+        assertEquals(120, Site.waterBuckets(wall(row, stone, row), i -> true));          // two pools of one layer
+        assertEquals(5, Site.waterBuckets(wall(row), i -> i < 5));                       // nearly done
+        assertEquals(27, Site.waterBuckets(wall(more), i -> true));
+        assertEquals(27, Site.waterBuckets(wall(more), i -> i >= 40));                   // (still so when part of it stands)
+    }
+
     // ---- what can't be had, left out as asked
 
     /** The highest go, so what stands under them stands; what leans on them goes too, and is off the bill. */

@@ -40,7 +40,7 @@ final class Pour {
     /** per body: the cells the poured fluid may be in (where the bot must not be) */
     private final java.util.List<IntOpenHashSet> bodyFlood = new java.util.ArrayList<>();
     private final Ray ray = new Ray();
-    public long pours, poursFailed, refills, refillsFailed, fetches, unsafeCells, unreachedCells, doneAtStart;
+    public long pours, poursFailed, refills, refillsFailed, fetches, unsafeCells, unreachedCells, unreachedLava, doneAtStart;   // (unreachedLava: how many of unreachedCells are lava)
     private final it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap fails = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
     private static boolean[] loggable;
     /** Fence gates: an open one has no collision box and can't be waterlogged, yet the game lets no fluid into it . Signs, which
@@ -82,6 +82,13 @@ final class Pour {
     private int wy(int i) { return g.oy + i / (t.sx * t.sz); }
     private int kindOf(int i) { return t.fluid[i] == lava ? Target.KIND_LAVA : Target.KIND_WATER; }
     private boolean isSourceCell(int i) { return t.fluid[i] == water || t.fluid[i] == lava; }
+
+    /** MCB_FLUIDS_WETSIDES: in the flood forecast a waterlogged block over an open cell runs to the sides too, as in the game. Such a
+     *  body is left dry (water that runs out at an edge is not poured). On by default. (Not final: for tests.) */
+    static boolean WET_SIDES = Sw.env("MCB_FLUIDS_WETSIDES") != null;
+    /** Poured, the cell sends its fluid to the sides also where the one below is open: a source, and (WET_SIDES) a waterlogged block, which is one
+     *  too. Not one that fills its cell (leaves, a grate): no water comes out of it (FlowingFluid.canPassThroughWall), it is judged as it was. */
+    private boolean runsLikeASource(int i) { return isSourceCell(i) || WET_SIDES && t.fluid[i] != 0 && !StateInfo.fullCube[t.fluid[i]]; }
 
     /** Can fluid run into a cell holding w? Air, a fluid, or a block without collision that flowing fluid washes away
      *  (not one that holds water itself, nor a ladder: those stop it). */
@@ -170,7 +177,7 @@ final class Pour {
             flood.add(gi);
             // what falls does not run sideways (FlowingFluid.spread: to the sides goes a source, or what cannot go down): the
             // forecast let a stream coming down spread in the air on every level, and a whole room counted as flooded
-            boolean falls = !(inBox(x, y, z) && isSourceCell(ti(x, y, z))) && y > g.oy && (enterable(g.get(x, y - 1, z)) || inBox(x, y - 1, z) && t.wet[ti(x, y - 1, z)] == kind && t.fluid[ti(x, y - 1, z)] == 0);
+            boolean falls = !(inBox(x, y, z) && runsLikeASource(ti(x, y, z))) && y > g.oy && (enterable(g.get(x, y - 1, z)) || inBox(x, y - 1, z) && t.wet[ti(x, y - 1, z)] == kind && t.fluid[ti(x, y - 1, z)] == 0);
             for (int d = 0; d < 6 && why == null; d++) {
                 if (d == 1 || falls && d > 1) continue;   // (fluid does not run up)
                 int nx = x + Body.DX[d], ny = y + Body.DY[d], nz = z + Body.DZ[d];
@@ -217,6 +224,71 @@ final class Pour {
     /** A block of the plan that is to hold water, and that the bucket may be used on as it is (a trapdoor would swing: not yet). */
     private static boolean ownUse(int s) { return lead(s); }
 
+    /** MCB_FLUIDS_HATCH: a trapdoor that opens by hand is filled too: opened, the bucket emptied against the block beside or under
+     *  it (the water goes into the trapdoor's cell), closed again. Before, it stayed dry, and the cane beside it never stood (d426c142).
+     *  (Not final: for tests.) */
+    static boolean HATCH = Sw.env("MCB_FLUIDS_HATCH") != null;
+    private static final int CLICK = 1, FILL = 2;
+    /** What {@link #findAim} looks for while a trapdoor is filled: the trapdoor itself (CLICK), or the face of a neighbour towards its cell (FILL); else 0. */
+    private int hatch;
+
+    /** Does cell i hold a trapdoor that is filled by opening it? Not where something stands on it that might lose its hold. */
+    private boolean isHatch(int i) {
+        if (!HATCH || isSourceCell(i) || kindOf(i) != Target.KIND_WATER || !StateInfo.handTrapdoor[t.ids[i]]) return false;
+        int up = g.get(wx(i), wy(i) + 1, wz(i));
+        return up == 0 || StateInfo.air[up] || StateInfo.fullCube[up];
+    }
+
+    /** Fills the trapdoor in cell i. True if it is wet and stands as the plan has it; whatever happens in between, it is closed again. */
+    private boolean pourHatch(int i) {
+        int x = wx(i), y = wy(i), z = wz(i);
+        int planned = g.get(x, y, z);
+        boolean shut = StateInfo.rung[planned] != 2;
+        if (shut && !swing(i)) return false;
+        try {
+            hatch = FILL;
+            if (!getInPlace(i, body[i]) || !b.hold(ItemInfo.WATER_BUCKET)) return false;
+            var e = b.c.eye();
+            if (!findAim(i, e.x, e.y, e.z) || !aimHolds(i)) return false;
+            b.c.look(yaw, pitch);
+            clickBucket(i, ItemInfo.WATER_BUCKET);
+        } finally {
+            hatch = 0;
+            if (shut && StateInfo.rung[g.get(x, y, z)] == 2 && !swing(i) && b.verbose) b.log("pour: trapdoor at " + b.rel(x, y, z) + " left open");
+        }
+        if (!done(i)) return false;
+        pours++;
+        if (b.verbose) b.log("pour water_bucket into " + b.rel(x, y, z) + " -> " + StateInfo.name(g.get(x, y, z)));
+        return true;
+    }
+
+    /** The client empties the bucket at once, but the water in a block that holds it (SimpleWaterloggedBlock.placeLiquid) comes from
+     *  the server only: one tick later the cell looked dry, and the next full bucket went into the same trapdoor (scene cane-beside-wet-trapdoors). */
+    private static final int LAND_TICKS = 20;
+
+    /** Empties the bucket in the hand into cell i, aimed at already, and waits for the water if the bucket did go out. */
+    private void clickBucket(int i, int item) {
+        int had = b.count(item);
+        b.c.clickUse();
+        b.tick();
+        if (isSourceCell(i)) return;   // (the client puts a source there itself)
+        for (int k = 0; k < LAND_TICKS && !done(i) && b.count(item) < had; k++) b.tick();
+    }
+
+    /** One click on the trapdoor in cell i; true if it swung. */
+    private boolean swing(int i) {
+        int x = wx(i), y = wy(i), z = wz(i), was = g.get(x, y, z);
+        hatch = CLICK;
+        try {
+            if (!getInPlace(i, body[i])) return false;
+            b.c.look(yaw, pitch);
+            b.c.clickUse();
+            b.tick();
+            if (g.get(x, y, z) == was) b.tick();
+            return g.get(x, y, z) != was;
+        } finally { hatch = 0; }
+    }
+
     /**
      * The bot built the pool from the inside and stands in it, its walls too high to jump: no temporary block may go where the water
      * goes, so no place on the rim was reached and the whole pool stayed dry. It climbs out first, with a block or two, and takes
@@ -256,7 +328,9 @@ final class Pour {
         } finally { b.keepRope = rope; b.noScaffoldNav = nav; }
         b.unreachable.clear();
         if (b.verbose) b.log("pour: climbed out of body " + id + ": " + out + ", temporary blocks left in it " + left);
-        if (out && left > 0) bodySafe.set(id, false);   // (poured round them the water would wash over what still has to go)
+        // (poured round them the water would wash over what still has to go: the body waits for the clean-up. Not in the last pour, which
+        // nothing follows: there one dry cell is better than a dry pool)
+        if (out && left > 0 && !last) bodySafe.set(id, false);
     }
 
     // ---- aiming
@@ -265,13 +339,15 @@ final class Pour {
     /** A look from the eye (ex,ey,ez) whose bucket use fills target cell i; sets yaw, pitch. */
     private boolean findAim(int i, double ex, double ey, double ez) {
         int x = wx(i), y = wy(i), z = wz(i);
-        boolean src = isSourceCell(i);
+        boolean src = isSourceCell(i) || hatch == FILL;
+        if (hatch != 0 && ey > y + 1 && Math.abs(ex - x - 0.5) < 0.8 && Math.abs(ez - z - 0.5) < 0.8) return false;   // (it stands on the trapdoor)
         for (int d = 0; d < (src ? 6 : 1); d++) {
             // src: the block N beside the cell, clicked on its face towards the cell; else the block itself
             int nx = src ? x + Body.DX[d] : x, ny = src ? y + Body.DY[d] : y, nz = src ? z + Body.DZ[d] : z;
             int ns = g.get(nx, ny, nz);
-            if (ns == 0 || StateInfo.air[ns] || !Ray.hasOutline(ns) || (StateInfo.interactive[ns] && !(src ? lead(ns) : ownUse(ns)))) continue;
-            if (src && (StateInfo.fluid[ns] || (kindOf(i) == Target.KIND_WATER && loggable[ns] && StateInfo.dewater[ns] == ns && !sneakAim))) continue;   // (water would go into a block that holds it)
+            if (ns == 0 || StateInfo.air[ns] || !Ray.hasOutline(ns) || (StateInfo.interactive[ns] && !(src ? lead(ns) : ownUse(ns) || hatch == CLICK))) continue;
+            // (water would go into a block that can hold it; one that is waterlogged already takes the bucket too, and nothing comes of it)
+            if (src && (StateInfo.fluid[ns] || (kindOf(i) == Target.KIND_WATER && loggable[ns] && !sneakAim))) continue;
             int face = src ? (d ^ 1) : -1;   // the face of N that looks at the cell (Hit numbering: pairs 0/1, 2/3, 4/5)
             float[] bx = Ray.outline(ns);
             for (int k = 0; k < bx.length; k += 6) {
@@ -306,8 +382,18 @@ final class Pour {
         Hit h = b.oracle.pick(b.c, yaw, pitch);
         if (h == null) return false;
         int x = wx(i), y = wy(i), z = wz(i);
-        if (!isSourceCell(i)) return h.x == x && h.y == y && h.z == z;
+        if (!isSourceCell(i) && hatch != FILL) return h.x == x && h.y == y && h.z == z;
         return h.x + Hit.DX[h.face] == x && h.y + Hit.DY[h.face] == y && h.z + Hit.DZ[h.face] == z;
+    }
+
+    /** The way led over a gap (a jump counts as one way only) and the bot saw no way back: once more by a way without a jump. With
+     *  MCB_WATERMOVE a channel is jumped that was walked round before, and no tower behind it was climbed any more. */
+    private boolean withoutAJump(BuildState.Stance st) {
+        boolean jump = false;
+        for (int k = 1; k < b.nav.length && !jump; k++) jump = b.nav.move[k] == Nav.GAP;
+        if (!jump || !b.nav.gapOn || !b.goToWhy.startsWith("trap")) return false;
+        b.nav.gapOn = false;
+        try { return b.goTo(st); } finally { b.nav.gapOn = true; }
     }
 
     /** Goes where a look fills cell i (if not there already); true if the bot stands there and is aimed. */
@@ -343,7 +429,7 @@ final class Pour {
             cd[k] = -1;
             if (!b.route(cx[k], cy[k], cz[k], 6000)) { if (b.verbose) b.log("pour: no way to " + b.rel(cx[k], cy[k], cz[k])); continue; }
             BuildState.Stance st = new BuildState.Stance(); st.x = cx[k]; st.y = cy[k]; st.z = cz[k];
-            if (!b.goTo(st)) { if (b.verbose) b.log("pour: did not get to " + b.rel(cx[k], cy[k], cz[k])); continue; }
+            if (!b.goTo(st) && !withoutAJump(st)) { if (b.verbose) b.log("pour: did not get to " + b.rel(cx[k], cy[k], cz[k])); continue; }
             if (!b.c.onGround()) b.settle();
             e = b.c.eye();
             if (b.cx() == cx[k] && b.cy() == cy[k] && b.cz() == cz[k] && findAim(i, e.x, e.y, e.z) && aimHolds(i)) return true;
@@ -416,6 +502,30 @@ final class Pour {
     /** The supply has no more water: with the empty buckets (the clean-up put them back into the chest) to a renewing source of the
      *  build's own, and up to n are filled there. A build with 16 buckets for 158 sources stopped after 22. True with a full one in the bag. */
     private boolean fillTo(int n) {
+        if (DRY_STOP && allDry()) return false;
+        boolean got = fillWalk(n);
+        if (got) forgetDry();
+        return got;
+    }
+    /** A source that gave no water in {@link #REFILL_WAIT} ticks, and a stand no way leads to, are not tried a second time; the next ones are, and with
+     *  none left no cell asks any more. All of it is forgotten with every pour, every bucket filled, a new round, and when the plan's pools have more or
+     *  fewer sources to take from. 2c92a1eb went to the same place for each of 562 dry cells and pool rows, some 240 ticks each: most of its build time.
+     *  MCB_DRYSTOP=off: every cell asks. */
+    static final boolean DRY_STOP = Sw.env("MCB_DRYSTOP") != null;
+    private final IntOpenHashSet dryAt = new IntOpenHashSet(), noWayTo = new IntOpenHashSet();
+    /** Nothing was left to try at the last walk for water. */
+    private boolean dry;
+    private long dryPours, dryRows;
+    private int drySources, noBuckets;
+    private void forgetDry() { dryAt.clear(); noWayTo.clear(); dry = false; noBuckets = 0; }
+    private boolean allDry() {
+        int n = 0;
+        for (int i = 0; i < t.wet.length; i++) if (t.wet[i] == Target.KIND_WATER && body[i] >= 0 && renewing(wx(i), wy(i), wz(i))) n++;
+        if (n != drySources || pours != dryPours || rowsPoured != dryRows) { forgetDry(); drySources = n; dryPours = pours; dryRows = rowsPoured; }
+        return dry;
+    }
+
+    private boolean fillWalk(int n) {
         boolean any = false;
         for (int i = 0; i < t.wet.length && !any; i++) any = t.wet[i] == Target.KIND_WATER && body[i] >= 0 && renewing(wx(i), wy(i), wz(i));
         if (!any) return false;
@@ -428,6 +538,8 @@ final class Pour {
             m.put(ItemInfo.BUCKET, n - full - more);
             m.put(b.scaffoldItem, 64);
             fetch(m);
+            // (three trips that brought not even an empty one: the next will not either)
+            if (b.count(ItemInfo.BUCKET) + b.count(ItemInfo.WATER_BUCKET) > 0) noBuckets = 0; else if (++noBuckets >= 3) dry = true;
         }
         for (int k = 0; k < 3 && b.count(ItemInfo.WATER_BUCKET) < n && refillWalk(n); k++) { }
         return b.count(ItemInfo.WATER_BUCKET) > 0;
@@ -445,6 +557,7 @@ final class Pour {
      *  until n full ones are in the bag; a source taken comes back within some ticks. */
     private boolean refillWalk(int n) {
         if (b.count(ItemInfo.BUCKET) == 0) return false;
+        if (DRY_STOP && b.count(ItemInfo.BUCKET) > 1 && b.freeSlots() == 0) return false;   // (no slot for a full one: the source is not to blame)
         java.util.List<int[]> at = new java.util.ArrayList<>();
         for (int i = 0; i < t.wet.length; i++) {
             if (t.wet[i] != Target.KIND_WATER || body[i] < 0 || !renewing(wx(i), wy(i), wz(i))) continue;
@@ -461,17 +574,21 @@ final class Pour {
         at.sort((p, q) -> Integer.compare(p[0], q[0]));
         int tries = 0;
         for (int[] a : at) {
+            int src = g.idx(a[4], a[5], a[6]), at0 = g.idx(a[1], a[2], a[3]);
+            if (DRY_STOP && (dryAt.contains(src) || noWayTo.contains(at0))) continue;
             if (seesSource(a[1] + 0.5, a[2] + a[7] / 16.0 + 1.62, a[3] + 0.5, a[4], a[5], a[6]) < 0) continue;
-            if (++tries > 4) break;
+            if (++tries > 4) return false;
             BuildState.Stance st = new BuildState.Stance(); st.x = a[1]; st.y = a[2]; st.z = a[3];
-            if (!b.route(st.x, st.y, st.z, 6000) || !b.goTo(st)) continue;
+            if (!b.route(st.x, st.y, st.z, 6000) || !b.goTo(st)) { noWayTo.add(at0); continue; }
             if (!b.c.onGround()) b.settle();
             boolean got = false;
             for (int w = 0; w < REFILL_WAIT && b.count(ItemInfo.WATER_BUCKET) < n && b.count(ItemInfo.BUCKET) > 0; ) {
                 if (refill()) { got = true; w = 0; } else { b.tick(); w++; }
             }
             if (got) return true;
+            dryAt.add(src);
         }
+        dry = true;
         return false;
     }
 
@@ -508,7 +625,14 @@ final class Pour {
      *  any way walked now may lead through the water. */
     boolean leftStream;
 
-    void run() {
+    void run() { run(true); }
+
+    /** No other pour follows this one. */
+    private boolean last;
+    /** last: at the end of the build; else before the clean-up, and what is left dry has another turn. */
+    void run(boolean last) {
+        this.last = last;
+        forgetDry();
         if (t.fluid == null) return;
         leftStream = false;
         findBodies();
@@ -521,6 +645,8 @@ final class Pour {
         }
         if (b.verbose) { int us = 0; for (int k = 0; k < bodySafe.size(); k++) if (!bodySafe.getBoolean(k)) us++; b.log("pour: " + cells.size() + " cells to fill, " + unsafeCells + " left (they could flood), bodies " + bodySafe.size() + " (" + us + " not safe)"); }
         if (cells.isEmpty()) return;
+        // what failed in the pour before the clean-up is tried again: the ways and looks are others without the temporary blocks
+        if (!fails.isEmpty()) { fails.clear(); b.unreachable.clear(); b.badStand.clear(); }
         climbOut(cells, -1);
         // water first (lava last: nothing walks near it after), bottom up, then nearest
         // temporary blocks to get to a stance are allowed (taken down after), never in a cell the fluid may be in
@@ -532,6 +658,7 @@ final class Pour {
         try {
             // a stream goes in from what the build leaves standing: a pillar put up for it has to be taken down
             // afterwards, and that way led through the stream
+            // (also with the stream in already: what can be had without a temporary block is, and none has to be taken down beside running water)
             boolean stream = false;
             for (int k = 0; k < bodyKind.size(); k++) if (bodyKind.getInt(k) == Target.KIND_WATER && runs(bodyCells.get(k))) stream = true;
             java.util.function.IntPredicate some = b.tempBan;
@@ -562,13 +689,34 @@ final class Pour {
             try { pourCells(cells, Target.KIND_WATER); } finally { b.keepRope = rope; }
             b.tempBan = some;
             pourRows(cells, true);   // (what the usual way left dry)
+            if (stream) { b.towersOff = towers; pourBesideStream(cells); }
             pourCells(cells, Target.KIND_LAVA);
             b.towersOff = towers;
             if (stream && pours > p0) settle();
             if (pours > p0 && b.scaffoldPlaced == s0 && b.scaffold.isEmpty()) for (int k = 0; k < bodyKind.size(); k++) if (bodyKind.getInt(k) == Target.KIND_WATER && runs(bodyCells.get(k))) leftStream = true;
         } finally { b.tempBan = was; }
-        for (int k = 0; k < cells.size(); k++) if (!done(cells.getInt(k))) unreachedCells++;
+        for (int k = 0; k < cells.size(); k++) {
+            int i = cells.getInt(k);
+            if (done(i)) continue;
+            unreachedCells++;
+            if (kindOf(i) == Target.KIND_LAVA) unreachedLava++;
+            if (b.verbose) b.log("pour: not filled: " + (kindOf(i) == Target.KIND_LAVA ? "lava" : "water") + " at " + b.rel(wx(i), wy(i), wz(i)));
+        }
         if (b.verbose) b.log("pour: done; pours=" + pours + " failed=" + poursFailed + " refills=" + refills + " fetches=" + fetches + " not filled=" + unreachedCells);
+    }
+
+    /** What belongs to no stream and stayed dry while no temporary block was allowed for the stream's sake: once more, with them (a
+     *  waterlogged fence four blocks up stayed dry for a cobblestone generator elsewhere in the plan). After the stream, not before it: a pool
+     *  filled first may lie across the way to the stream. */
+    private void pourBesideStream(IntArrayList cells) {
+        IntArrayList rest = new IntArrayList();
+        for (int k = 0; k < cells.size(); k++) { int i = cells.getInt(k); if (kindOf(i) == Target.KIND_WATER && !runs(bodyCells.get(body[i])) && !done(i)) rest.add(i); }
+        if (rest.isEmpty()) return;
+        settle();
+        for (int k = 0; k < rest.size(); k++) fails.remove(rest.getInt(k));
+        b.unreachable.clear();
+        if (b.verbose) b.log("pour: " + rest.size() + " cells beside the stream once more, with temporary blocks");
+        pourCells(rest, Target.KIND_WATER);
     }
 
     /** Rows of a pool over a hollow poured / given up. */
@@ -595,14 +743,14 @@ final class Pour {
         int[] order = left.toIntArray();
         java.util.Arrays.sort(order);
         for (int s : order) {
-            if (!left.contains(s) || b.timeShort()) continue;
+            if (!left.contains(s) || !bodySafe.getBoolean(body[s]) || b.timeShort()) continue;
             boolean ok = false;
             // the shorter way across first, from either end
             int[][] rows = {row(s, 1, 0), row(s, 0, 1)};
             int first = rows[0].length <= rows[1].length ? 0 : 1;
             for (int a = 0; a < 2 && !ok; a++) {
                 int[] r = rows[a == 0 ? first : 1 - first];
-                for (int e = 0; e < 2 && !ok; e++) {
+                for (int e = 0; e < 2 && !ok && bodySafe.getBoolean(body[s]); e++) {
                     if (e == 1) { int[] q = new int[r.length]; for (int k = 0; k < r.length; k++) q[k] = r[r.length - 1 - k]; r = q; }
                     // as far as the last dry cell of the row that can be got to over open cells: each is filled against the block
                     // stood on, the far rim is not needed
@@ -730,7 +878,7 @@ final class Pour {
             int pick = -1, py = Integer.MAX_VALUE, pd = Integer.MAX_VALUE, waiting = 0;
             for (int k = 0; k < cells.size(); k++) {
                 int i = cells.getInt(k);
-                if (kindOf(i) != kind || fails.get(i) >= MAX_FAILS || done(i)) continue;
+                if (kindOf(i) != kind || !bodySafe.getBoolean(body[i]) || fails.get(i) >= MAX_FAILS || done(i)) continue;   // (not safe: since climbOut)
                 int x = wx(i), y = wy(i), z = wz(i);
                 int w = g.get(x, y, z);
                 if (isSourceCell(i) ? !(enterable(w) && (w == 0 || StateInfo.air[w] || (kind == Target.KIND_WATER ? StateInfo.water[w] : StateInfo.lava[w]))) : !(StateInfo.canon[w] == StateInfo.canon[t.ids[i]])) continue;   // (something else stands there)
@@ -828,6 +976,7 @@ final class Pour {
             for (int i : cells) if (t.fluid[i] != 0 && !done(i)) todo.add(i);
             if (b.verbose) b.log("pour early: body " + id + ", " + todo.size() + " cells");
             if (kind == Target.KIND_WATER) climbOut(todo, id);
+            if (!bodySafe.getBoolean(id)) return;   // (a block of its own stayed in there; simulate refuses the body until it is gone)
             IntOpenHashSet ban = new IntOpenHashSet();
             for (int i : cells) ban.add(g.idx(wx(i), wy(i), wz(i)));
             ban.addAll(flood);
@@ -866,7 +1015,7 @@ final class Pour {
     private boolean walkToStream(IntArrayList cells) {
         for (int k = 0; k < cells.size(); k++) {
             int i = cells.getInt(k);
-            if (kindOf(i) == Target.KIND_WATER && body[i] >= 0 && runs(bodyCells.get(body[i])) && !done(i)) return getInPlace(i, body[i]);
+            if (kindOf(i) == Target.KIND_WATER && body[i] >= 0 && bodySafe.getBoolean(body[i]) && runs(bodyCells.get(body[i])) && !done(i)) return getInPlace(i, body[i]);
         }
         return true;
     }
@@ -917,7 +1066,7 @@ final class Pour {
         return n >= 2;
     }
 
-    /** {@link #findAim} may also use the face of a dry block that can hold water (the bot sneaks for the click). */
+    /** {@link #findAim} may also use the face of a block that can hold water (the bot sneaks for the click). */
     private boolean sneakAim;
     /** ... and the bot is there, the key down: each look is checked with the game's own ray. */
     private boolean sneakThere;
@@ -930,12 +1079,12 @@ final class Pour {
     static final double SNEAK_SINK = 0.675;
     public long sneakPours;
 
-    /** Is a dry block that can hold water beside the source cell i? */
+    /** Is a block that can hold water, dry or waterlogged already, beside the source cell i? */
     private boolean besideLoggable(int i) {
         int x = wx(i), y = wy(i), z = wz(i);
         for (int d = 0; d < 6; d++) {
             int w = g.get(x + Body.DX[d], y + Body.DY[d], z + Body.DZ[d]);
-            if (w != 0 && loggable[w] && StateInfo.dewater[w] == w) return true;
+            if (w != 0 && loggable[w]) return true;
         }
         return false;
     }
@@ -1014,22 +1163,34 @@ final class Pour {
     private boolean pourOne(int i, int kind) {
         int item = kind == Target.KIND_LAVA ? ItemInfo.LAVA_BUCKET : ItemInfo.WATER_BUCKET;
         if (!bucketFor(kind)) { fails.put(i, MAX_FAILS); if (b.verbose) b.log("pour: no " + ItemInfo.name(item)); return false; }
+        // the trip for buckets puts the temporary blocks back, and the climb to the cell then goes for some: that trip put the buckets
+        // back, and the bot opened the trapdoor with none (d426c142: seven rounds, three trapdoors dry). What it goes to pour stays with it.
+        var was = b.alsoFetch;
+        b.alsoFetch = Map.of(item, b.count(item));
+        try { return pourWith(i, kind, item); } finally { b.alsoFetch = was; }
+    }
+
+    /** {@link #pourOne} with the bucket in the bag. */
+    private boolean pourWith(int i, int kind, int item) {
+        if (isHatch(i)) return pourHatch(i);
         if (!getInPlace(i, body[i])) {
+            int full = b.count(item);
             if (kind == Target.KIND_WATER && sneakPour(i, body[i])) return true;
-            fails.put(i, MAX_FAILS); return false;
+            // (the last full bucket went astray sneaking: one failure, the caller counts it, and the next round fetches another)
+            if (full == 0 || b.count(item) > 0) fails.put(i, MAX_FAILS);
+            return false;
         }
         if (!b.hold(item)) return false;
         if (!b.c.onGround()) b.settle();
         var e = b.c.eye();
         if (!clearOf(body[i], b.cx(), b.cy(), b.cz()) || !findAim(i, e.x, e.y, e.z) || !aimHolds(i)) return false;
         b.c.look(yaw, pitch);
-        b.c.clickUse();
-        b.tick();
+        clickBucket(i, item);
         int x = wx(i), y = wy(i), z = wz(i);
         int w = g.get(x, y, z);
-        boolean ok = done(i) || (kind == Target.KIND_WATER ? StateInfo.water[w] : StateInfo.lava[w]);
+        boolean ok = done(i);   // (not by any fluid in the cell: what ran in there before is no source, and the same cell was picked again and again)
         // the walk to the next place led through the part of a lava trough that was still dry, and the lava came (507ec583)
-        if (ok && KEEP_OUT && kind == Target.KIND_LAVA) { b.nav.keepOutOf(bodyFlood.get(body[i])); b.unreachable.clear(); }
+        if ((ok || StateInfo.lava[w]) && KEEP_OUT && kind == Target.KIND_LAVA) { b.nav.keepOutOf(bodyFlood.get(body[i])); b.unreachable.clear(); }
         if (ok) { pours++; if (b.verbose) b.log("pour " + ItemInfo.name(item) + " into " + b.rel(x, y, z) + " -> " + StateInfo.name(w)); }
         return ok;
     }

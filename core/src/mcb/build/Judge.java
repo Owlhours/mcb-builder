@@ -21,6 +21,8 @@ public final class Judge {
         public long grassLater;
         /** Vines that grew from the vines of the build into cells it leaves empty: right, not left over. */
         public long vineGrown;
+        /** Natural growths that came into cells the build leaves empty while it was built: not left over . */
+        public long grewIn;
         /** The cells (indices into the target) the three rules above accept: the trace's judged cells follow them. */
         public final java.util.BitSet grassOk = new java.util.BitSet();
         public long strictMismatch;            // judged cells whose exact state (ignoring waterlogging) differs
@@ -133,6 +135,19 @@ public final class Judge {
         try { return judge(t, world, survival, above); } finally { WILL.remove(); }
     }
     private static final ThreadLocal<java.util.BitSet> WILL = new ThreadLocal<>();
+
+    /** As above; {@code grewIn}: the cells (Target layout) a natural growth came into during the build ({@link mcb.bot.Grid#grewInBox}).
+     *  Where the build wants nothing and such a growth stands, nothing is left over . Null: none known. */
+    public static Result judge(Target t, char[] world, Survival survival, char[] above, java.util.BitSet grassWill, java.util.BitSet grewIn) {
+        GREW.set(grewIn);
+        try { return judge(t, world, survival, above, grassWill); } finally { GREW.remove(); }
+    }
+    private static final ThreadLocal<java.util.BitSet> GREW = new ThreadLocal<>();
+    private static final java.util.Set<String> GROWS_IN = java.util.Set.of("vine", "cave_vines", "cave_vines_plant", "weeping_vines", "weeping_vines_plant",
+        "twisting_vines", "twisting_vines_plant", "pale_hanging_moss", "glow_lichen", "sculk_vein", "snow", "ice", "brown_mushroom", "red_mushroom",
+        "bamboo", "bamboo_sapling", "sugar_cane", "cactus", "cactus_flower", "kelp", "kelp_plant", "pointed_dripstone", "short_grass", "tall_grass", "fern");
+    /** What grows, spreads or snows into an empty cell on its own. Not among them: logs and leaves, soil, and blocks that fall. */
+    public static boolean growsIn(int s) { return s != 0 && GROWS_IN.contains(name(s)); }
 
     private static boolean grassLater(Target t, int i, int w) {
         java.util.BitSet will = WILL.get();
@@ -395,6 +410,7 @@ public final class Judge {
             private boolean inside(int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < t.sx && y < t.sy && z < t.sz; }
         };
         String[] imp = impossibleCells(t, survival);
+        java.util.BitSet grew = GREW.get();
         char[] fj = fluids ? t.fluid : null;
         int nx = (t.sx + 15) >> 4, ny = (t.sy + 15) >> 4, nz = (t.sz + 15) >> 4;
         for (int cy = 0; cy < ny; cy++) for (int cz = 0; cz < nz; cz++) for (int cx = 0; cx < nx; cx++) {
@@ -407,6 +423,7 @@ public final class Judge {
                     int a = t.ids[i], w = world[i];
                     if (StateInfo.air[w]) w = 0;
                     if (a == 0 && (fj == null || fj[i] == 0) && vine(w) && grownVine(cells, x, y, z)) { r.vineGrown++; r.grassOk.set(i); continue; }
+                    if (a == 0 && grew != null && (fj == null || fj[i] == 0) && grew.get(i) && growsIn(w)) { r.grewIn++; r.grassOk.set(i); continue; }
                     // the wider reading, counted alongside
                     if (a == 0) { if (w != 0 && !StateInfo.fluid[w] && !StateInfo.technical[w] && !StateInfo.secondary[w]) badW++; }
                     else if (!StateInfo.gameMaster(a)) {

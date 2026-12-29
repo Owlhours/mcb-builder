@@ -71,6 +71,19 @@ public final class StateInfo {
             firstState[i] = (char) (on ? w[6] : w[4]);
         }
     }
+    /** Plants that cover sides of their own cell, one item a side (vines, glow lichen, sculk veins, resin clumps): the sides the state covers, bit d = the
+     *  neighbour in direction d (face numbering); 0 for every other block. */
+    public static byte[] faces;
+    /** ... whose side faces may also hang from the same face of such a plant right above (vines). */
+    public static boolean[] facesHang;
+    /** (MCB_MULTIFACE) A state with several of those faces is placed with a click a face from now on and takes an item for each, or (false) has no click, as before. */
+    public static void multiFace(boolean on) { for (int i = 0; i < N; i++) if (faces[i] != 0) itemCount[i] = (byte) (on ? Integer.bitCount(faces[i]) : 1); }
+    /** (MCB_MULTIFACE) Is this a state of several faces, each with a click of its own? */
+    public static boolean manyFaces(int s) { return faces[s] != 0 && itemCount[s] > 1; }
+
+    /** A small mushroom: goes only where the light (sky or lamp, the hour does not matter) is under 13 on a solid block, or in any light on mycelium, podzol and nylium. */
+    public static boolean mushroom(int s) { return "brown_mushroom".equals(blockName[s]) || "red_mushroom".equals(blockName[s]); }
+
     /** Sweet berry bushes that have grown hurt who moves in them. The client mod pauses a build that hurts the player, so there they are a hazard
      *  elsewhere they stay what they were. */
     public static void berriesHurt(boolean on) {
@@ -179,6 +192,7 @@ public final class StateInfo {
         air = new boolean[n]; fluid = new boolean[n]; gravity = new boolean[n]; replaceable = new boolean[n]; fullCube = new boolean[n];
         noCollision = new boolean[n]; scaffolding = new boolean[n]; walkThrough = new boolean[n]; sturdyTop = new boolean[n];
         doorEdges = new byte[n]; handDoor = new boolean[n]; closedGate = new boolean[n]; hazard = new boolean[n]; hot = new boolean[n]; killsGrass = new boolean[n]; lava = new boolean[n]; water = new boolean[n]; tool = new byte[n]; workTool = new byte[n];
+        faces = new byte[n]; facesHang = new boolean[n];
         rung = new byte[n]; rungFacing = new byte[n]; leaves = new boolean[n]; climbable = new boolean[n]; interactive = new boolean[n];
         secondary = new boolean[n]; late = new boolean[n]; technical = new boolean[n];
         dewater = new char[n]; canon = new char[n]; loose = new char[n]; item = new int[n]; itemCount = new byte[n]; contentItem = new int[n];
@@ -195,6 +209,10 @@ public final class StateInfo {
         N = n;
     }
 
+    /** Water or lava itself, source or flowing (not a plant in water, not a waterlogged block). */
+    public static boolean plainFluid(int s) {
+        return fluid[s] && ("water".equals(blockName[s]) || "lava".equals(blockName[s]));
+    }
     /** The default state of a block by registry name ({@code "moss_block"}), or -1 if the game has no such block. */
     public static int defaultState(String blockName) { return defaults.getOrDefault(blockName, -1); }
 

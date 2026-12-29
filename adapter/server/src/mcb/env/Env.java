@@ -549,7 +549,31 @@ public final class Env {
         if (live == null) server.getPlayerList().setViewDistance(viewDistance);
         pinned = true;
         forceFull = Math.max(forceFull, 40); hoppersKnown = false;
+        if (WAIT_CHUNKS && live == null) awaitChunks(cx0, cz0, cx1, cz1);
         return true;
+    }
+
+    /**
+     * MCB_WAITCHUNKS=1 (headless, off by default): {@link #pinSite} returns only when every chunk of the pinned area has
+     * its entities loaded. Until then a chunk runs no scheduled block or fluid tick (scaffolding keeps a wrong distance,
+     * sand does not fall, water does not run), and without this the answers arrive over some hundred bot ticks: a short
+     * scene lives entirely in that time. Runs server ticks while it waits; fails after two minutes.
+     */
+    static final boolean WAIT_CHUNKS = "1".equals(System.getenv("MCB_WAITCHUNKS"));
+
+    private void awaitChunks(int cx0, int cz0, int cx1, int cz1) {
+        long deadline = System.nanoTime() + 120_000_000_000L;
+        int ticks = 0;
+        while (true) {
+            int left = 0;
+            for (int x = cx0; x <= cx1; x++) for (int z = cz0; z <= cz1; z++) if (!level.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.pack(x, z))) left++;
+            if (left == 0) break;
+            if (System.nanoTime() > deadline) throw new IllegalStateException("MCB_WAITCHUNKS: " + left + " of " + (cx1 - cx0 + 1) * (cz1 - cz0 + 1) + " pinned chunks without entities after " + ticks + " server ticks");
+            tickServer();
+            ticks++;
+            try { Thread.sleep(1); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+        }
+        System.out.println("MCB_WAITCHUNKS: " + (cx1 - cx0 + 1) * (cz1 - cz0 + 1) + " chunks loaded after " + ticks + " server ticks");
     }
 
     public void unpinSite() {

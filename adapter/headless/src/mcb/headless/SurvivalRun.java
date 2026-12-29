@@ -589,10 +589,16 @@ public final class SurvivalRun {
         out.skips = b.skipReasons.toString();
         if (tw != null) { tw.botDoneTicks(st.ticks, b); }
         for (int i = 0; i < 5; i++) { env.tickServer(); if (tw != null) tw.settleTick(); }
+        // (MCB_GREWIN: what came into a clear cell in the ticks since the bot stopped looking)
+        for (int y = oy; y < oy + target.sy; y++) for (int z = oz; z < oz + target.sz; z++) for (int x = ox; x < ox + target.sx; x++) {
+            if (grid.cur[grid.idx(x, y, z)] != 0 || grid.tgt[grid.idx(x, y, z)] != 0) continue;
+            int id = Block.getId(level.getBlockState(new BlockPos(x, y, z)));
+            if (Judge.growsIn(id)) grid.set(x, y, z, id);
+        }
         Site jsite = new Site(target, ox, oy, oz, new HashMap<>());
         char[] snap = jsite.snapshot(mcb.mc.Convert.view(level));
         mcb.mc.GameSurvival surv = new mcb.mc.GameSurvival(level);
-        out.judge = Judge.judge(target, snap, surv, jsite.aboveLayer(mcb.mc.Convert.view(level)), jsite.grassReach(snap, mcb.mc.Convert.view(level)));   // (grass under terrain above the box)
+        out.judge = Judge.judge(target, snap, surv, jsite.aboveLayer(mcb.mc.Convert.view(level)), jsite.grassReach(snap, mcb.mc.Convert.view(level)), grid.grewInBox());   // (: grass under terrain above the box)
         // terrain cleared: natural non-air cells in the grid that are no longer what they were
         long cleared = 0, outsideBroken = 0;
         for (int y = gy0; y <= gy1; y++) for (int z = gz0; z <= gz1; z++) for (int x = gx0; x <= gx1; x++) {
@@ -787,6 +793,7 @@ public final class SurvivalRun {
 
     static void readGrid(net.minecraft.server.level.ServerLevel level, Grid grid, int stone) {
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+        grid.grewIn.clear();
         for (int y = grid.y0; y < grid.y0 + grid.ny; y++) for (int z = grid.z0; z < grid.z0 + grid.nz; z++) for (int x = grid.x0; x < grid.x0 + grid.nx; x++) {
             int id = BotClient.loaded(level, x, z) ? Block.getId(level.getBlockState(q.set(x, y, z))) : stone;
             grid.cur[grid.idx(x, y, z)] = (char) (StateInfo.air[id] ? 0 : id);

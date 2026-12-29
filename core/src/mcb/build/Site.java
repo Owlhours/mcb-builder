@@ -179,35 +179,58 @@ public final class Site {
     }
 
     /** (idea-fluids, MCB_FLUIDS) the buckets for the source cells: one lava bucket per lava source (lava does not
-     *  renew); water buckets up to FLUID_WATER_CAP (the bot fills its empty ones again at a renewing source of its own) */
+     *  renew); water: see {@link #waterBuckets} */
     public void addFluidBuckets(Map<Integer, Integer> need) {
         if (Target.FLUIDS && target.fluid != null) {
-            long w = target.waterSources + target.waterlogged, l = target.lavaSources;
-            if (w > 0 && ItemInfo.WATER_BUCKET >= 0) need.merge(ItemInfo.WATER_BUCKET, (int) Math.min(w, FLUID_WATER_CAP), Integer::sum);
+            long l = target.lavaSources;
+            int w = waterBuckets(target, i -> true);
+            if (w > 0 && ItemInfo.WATER_BUCKET >= 0) need.merge(ItemInfo.WATER_BUCKET, w, Integer::sum);
             if (l > 0 && ItemInfo.LAVA_BUCKET >= 0) need.merge(ItemInfo.LAVA_BUCKET, (int) Math.min(l, FLUID_LAVA_CAP), Integer::sum);
         }
     }
 
     /**
      * (MCB_FLUIDS) Buckets of water (or lava) a player has to bring for what is still missing: one for each source (for water also each
-     * waterlogged) cell that is not so yet, the cap of {@link #requirements} at most. 0 without the switch.
+     * waterlogged) cell that is not so yet, counted as in {@link #requirements}. 0 without the switch.
      */
     public int bucketsNeeded(BlockView world, boolean lava) {
         if (!Target.FLUIDS || target.fluid == null) return 0;
         char[] now = snapshot(world);
         int n = 0;
+        java.util.BitSet dry = new java.util.BitSet();
         for (int i = 0; i < target.ids.length; i++) {
             int f = target.fluid[i];
             if (f == 0 || StateInfo.lava[f] != lava || now[i] == f) continue;
             // (as Pour.done: a wet block of the right kind will do, whatever a fence arm or a leaf's distance says)
             if (!StateInfo.fluid[f] && StateInfo.dewater[now[i]] != now[i] && StateInfo.canon[StateInfo.dewater[now[i]]] == StateInfo.canon[target.ids[i]]) continue;
             n++;
+            dry.set(i);
         }
-        return Math.min(n, lava ? FLUID_LAVA_CAP : FLUID_WATER_CAP);
+        return lava ? Math.min(n, FLUID_LAVA_CAP) : waterBuckets(target, dry::get);
     }
 
-    /** (MCB_FLUIDS) how many water buckets the owner's supply holds at most (MCB_FLUIDS_WCAP), lava buckets (MCB_FLUIDS_LCAP). */
-    public static final int FLUID_WATER_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_WCAP", "16"));
+    /**
+     *, 27 where there is very much) The water buckets to bring for the
+     * cells of {@code t} that {@code dry} names: one for each source and each waterlogged block; 27 at most for a build with more than
+     * MANY_SOURCES of them (the bot fills its empty ones again). MCB_FLUIDS_WCAP: never more than that. Water deeper than one layer
+     * is not in the target ({@link Target#deepWater}).
+     */
+    static int waterBuckets(Target t, java.util.function.IntPredicate dry) {
+        if (t.fluid == null) return 0;
+        int all = 0, n = 0;
+        for (int i = 0; i < t.fluid.length; i++) {
+            if (t.fluid[i] == 0 || StateInfo.lava[t.fluid[i]]) continue;
+            all++;
+            if (dry.test(i)) n++;
+        }
+        return Math.min(all > MANY_SOURCES ? Math.min(n, MANY_BUCKETS) : n, FLUID_WATER_CAP);
+    }
+    static final int MANY_SOURCES = 1000, MANY_BUCKETS = 27;
+    /** What a gather run gets at most when it has to make the buckets itself (3 iron each; the player's answer is about the supply list). */
+    public static final int GATHER_WATER_CAP = 16;
+
+    /** (MCB_FLUIDS) how many water buckets the player's supply holds at most (MCB_FLUIDS_WCAP; not set: no cap), lava buckets (MCB_FLUIDS_LCAP). */
+    public static final int FLUID_WATER_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_WCAP", "" + Integer.MAX_VALUE));
     public static final int FLUID_LAVA_CAP = Integer.parseInt(System.getenv().getOrDefault("MCB_FLUIDS_LCAP", "256"));
 
     /** (MCB_TOOLWORK) Iron hoes / shovels for the farmland / dirt-path cells: craftable survival tools, one per

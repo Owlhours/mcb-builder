@@ -27,6 +27,8 @@ public final class Ray {
     public static boolean fullOutline(int state) { return full[state]; }
     public static boolean hasOutline(int state) { return boxes[state].length > 0; }
     public static float[] outline(int state) { return boxes[state]; }
+    /** (tests) the outlines of another palette are wanted next */
+    static void forget() { boxes = null; }
 
     /** While set, scaffolding blocks count as whole cubes: that is their outline for a player holding scaffolding. */
     public boolean scaffoldSolid;

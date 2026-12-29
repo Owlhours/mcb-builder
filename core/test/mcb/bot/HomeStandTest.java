@@ -64,6 +64,15 @@ class HomeStandTest {
         assertTrue(b.plainWayOut(4, Y, 4)); assertEquals(2, b.exitLevel(4, Y, 4)); assertTrue(b.wayOut(4, Y, 4));
     }
 
+    @Test void theQuestionLeavesTowersOffAsItWas() {
+        Builder b = site();
+        for (boolean off : new boolean[] {true, false}) {
+            b.towersOff = off;
+            assertTrue(b.wayOut(4, Y, 4));
+            assertEquals(off, b.towersOff);
+        }
+    }
+
     @Test void lostFirstContainerIsNotTheGoal() {
         Builder b = site();
         blast(b, 0);

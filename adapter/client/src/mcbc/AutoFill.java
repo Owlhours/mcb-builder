@@ -45,14 +45,11 @@ final class AutoFill {
         return null;
     }
 
-    /** Tops the job's containers up. Returns the line to tell the player, or null when there is nothing to say. */
-    static String fill(Job job) {
-        Minecraft mc = job.mc;
-        if (!allowed(mc)) return null;
-        if (!job.setup.autoFill()) return null;
-        if (job.containers.isEmpty()) return "no supply containers, so nothing to fill: stand by a chest and /mcbc supply here";
+    /** What the containers and the player should hold together when the build starts. */
+    static Map<Item, Integer> want(Job job, mcb.build.BlockView world) {
         Map<Item, Integer> want = new LinkedHashMap<>();
-        for (var e : new Site(job.target, job.ox, job.oy, job.oz, null).stillNeeded(mcb.mc.Convert.view(mc.level)).entrySet()) {
+        Site site = new Site(job.target, job.ox, job.oy, job.oz, null);
+        for (var e : site.stillNeeded(world).entrySet()) {
             int n = e.getValue();
             want.merge(mcb.mc.BlockFacts.item(e.getKey()), n + Math.max(4, n / 10), Integer::sum);
         }
@@ -60,6 +57,20 @@ final class AutoFill {
         Item temp = temporary(job.target, want);
         if (temp != null) want.put(temp, TEMP);
         want.merge(Items.SCAFFOLDING, SCAFFOLDING, Integer::sum);
+        // (the buckets it pours from; lava last, as each bucket takes a slot: short of room, the blocks go in first)
+        int water = site.bucketsNeeded(world, false), lava = site.bucketsNeeded(world, true);
+        if (water > 0) want.merge(Items.WATER_BUCKET, water, Integer::sum);
+        if (lava > 0) want.merge(Items.LAVA_BUCKET, lava, Integer::sum);
+        return want;
+    }
+
+    /** Tops the job's containers up. Returns the line to tell the player, or null when there is nothing to say. */
+    static String fill(Job job) {
+        Minecraft mc = job.mc;
+        if (!allowed(mc)) return null;
+        if (!job.setup.autoFill()) return null;
+        if (job.containers.isEmpty()) return "no supply containers, so nothing to fill: stand by a chest and /mcbc supply here";
+        Map<Item, Integer> want = want(job, mcb.mc.Convert.view(mc.level));
         var server = mc.getSingleplayerServer();
         var uuid = mc.player.getUUID();
         List<BlockPos> spots = new ArrayList<>();

@@ -24,7 +24,11 @@ public final class Sw {
         // The repair first makes its way without taking a finished block out (a leaf before a door).
         Map.entry("MCB_REPAIRTWICE", "1"),
         // vines that grew from the vines of the build are left where they are
-        Map.entry("MCB_VINEGROWN", "1"),
+        Map.entry("MCB_VINEGROWN", "1"), Map.entry("MCB_GREWIN", "1"), Map.entry("MCB_SHORTCOL", "1"),
+        // a way of its own the bot climbed back to is not taken up where that cuts the way off its start
+        Map.entry("MCB_ROPEEXIT", "1"),
+        // ticks in which a Timer holds the end of a break back are not digging time
+        Map.entry("MCB_BREAKHELD", "1"),
         // bridging experiment 2026-12-04: build hanging cells outward from structure (owner question open)
         Map.entry("MCB_ATTACHFIRST", "1"), Map.entry("MCB_ATTACH_PEN", "1000"), Map.entry("MCB_ATTACH_MINH", "3"),
         // deaths experiment 2026-12-05 (int2 REPORT): a scaffolding block placed under a fall that would hurt (client
@@ -34,6 +38,12 @@ public final class Sw {
         Map.entry("MCB_WATERHOLD", "1"),
         // no way through the dry part of a lava pool that is being poured: the bot burned in its own lava (507ec583)
         Map.entry("MCB_FLUIDS_KEEPOUT", "1"),
+        // a column of loose blocks also from soul sand and mud: at the foot of a shaft with such a floor there was no way up. =off
+        Map.entry("MCB_LOWPILLAR", "1"),
+        // breaking out sideways from soul sand or a slab: the third cell up goes too, the head is in it. =off
+        Map.entry("MCB_MINEHEAD", "1"),
+        // from a low floor (shut trapdoors) up onto a loose block put on an open trapdoor beside it. =off
+        Map.entry("MCB_LOWSTEP", "1"),
         // a scaffolding column is not broken from a bridge over lava that it holds up
         Map.entry("MCB_LAVA_HANG", "1"),
         // default3's catch fix (owner 12-13: "have both on, this only seems like a good thing"): the side catch onto a
@@ -107,6 +117,7 @@ public final class Sw {
         // depot and client guards, and survival stocked buckets for fluid builds).
         // (the drowning is mended) On again in every
         // env. It acts only in builds with water or lava to pour. MCB_FLUIDS=off turns it off.
+        Map.entry("MCB_DEEPOUT", "1"),
         Map.entry("MCB_FLUIDS", "1"),
         // watermove: the bot walks and swims by its own water handler
         // (WaterSteer), in every env; swimming (Grid.SWIM) is on with it. MCB_WATERMOVE=off turns it off.
@@ -124,6 +135,13 @@ public final class Sw {
         // Needs the owner's own real-server setback check before 9b9t use (Q5); lab only. MCB_TIMER=off turns it off.
         // in builds with something to pour (with MCB_FLUIDS); 1: in every build; off: never
         Map.entry("MCB_TAKEBEHIND", "pour"),
+        // water at an edge with no wall: a waterlogged block over an open cell runs to the sides too.
+        // Real game: 9 blocks of ground flooded without; none of the 748 bodies poured in 90 plans is refused by it. MCB_FLUIDS_WETSIDES=off: as before.
+        Map.entry("MCB_FLUIDS_WETSIDES", "1"),
+        // trapdoors that hold water: opened, filled, closed again; before they stayed dry
+        Map.entry("MCB_FLUIDS_HATCH", "1"),
+        // sugar cane waits, without a click, until water stands beside its ground
+        Map.entry("MCB_CANEWAIT", "1"),
         Map.entry("MCB_TIMER", "customv2"), Map.entry("MCB_TIMER_WHEN", "travel"),
         // despawn's UNTRAP + variance's EGESCAPE (owner OK 2026-12-11, narrow path: the end-game clean-up's untrap and its
         // water step; targeted 26 -> 28 passes, 2/0, NOT SHOWN; no-harm small43 40 -> 40): survival only (tested there).
@@ -138,6 +156,9 @@ public final class Sw {
         // default3's PUTSPARE (owner 12-12: "Yes, on in survival"; with the food fix 8206ed1: 6 seeds vs the next3 null
         // 297 -> 297, bad cells 42/26 p 0.068, a2247ce0 deadlock scenario PASS). Survival only; MCB_PUTSPARE=off turns it off.
         Map.entry("MCB_PUTSPARE", "1"),
+        // Registered containers: cut off from the containers with too few loose blocks to get back, the bot borrows plain build blocks
+        // (dirt, netherrack, cobblestone) from its bag for the way; =off turns it off.
+        Map.entry("MCB_LENDBLOCK", "1"), Map.entry("MCB_LENDDOWN", "1"), Map.entry("MCB_STRANDDOWN", "1"),
         // survmid's TREEFELL (owner request 12-10, narrow =2) with despawn's LEVELGAP (fills the plant-bottom dip holes the
         // felling's changed paths ran into). Re-test on next3 (own A, FALLS=1): passes 48 -> 50, bad cells 11/8, targeted
         // vs placebo 18 -> 18; blocks broken -19 %, leftover cells 522 -> 52, leaves decay instead of being broken.
@@ -145,6 +166,8 @@ public final class Sw {
         Map.entry("MCB_TREEFELL", "2"), Map.entry("MCB_LEVELGAP", "1"),
         // every env; with pouring on, two builds of dev130 walked down into their own old lava (46968c5a, d1fd403a)
         Map.entry("MCB_LAVAWAY", "1"),
+        // afloat under a lid (iron bars, glass) with a bank beside: the lid is broken from the water, when the bot may break its way. =off
+        Map.entry("MCB_WETLID", "1"),
         // survmid's null-runaway fixes (owner Q13 2026-12-12: "Both on, survival only"): MCB_OOSMEMO (no repeated chest trip for
         // an item the stock picture shows none of; restock-loop-bcfe0ffa-s4: wasted trips 967 -> 11) and MCB_FIGHTSTALE
         // (back-to-back fights against one mob share their no-attack time, so the give-up is reached; offground-starve-
@@ -152,7 +175,12 @@ public final class Sw {
         Map.entry("MCB_OOSMEMO", "1"), Map.entry("MCB_FIGHTSTALE", "1"),
         // hunger is looked at from route searches too; one block
         // under bottom-layer sand and gravel over holes
-        Map.entry("MCB_EATROUTE", "1"), Map.entry("MCB_SANDFLOOR", "1"), Map.entry("MCB_BREATHE", "1"));
+        Map.entry("MCB_EATROUTE", "1"), Map.entry("MCB_SANDFLOOR", "1"),
+        // every env: pouring (MCB_FLUIDS) is on in all of them, and outside survival nothing watched the bot's breath in its own water
+        // (60a10dbb, d426c142 drowned)
+        Map.entry("MCB_BREATHE", "1"), Map.entry("MCB_DIGDRY", "1"),
+        // no more trips for water after three in a row that brought none; =off turns it off
+        Map.entry("MCB_DRYSTOP", "1"));
 
     /** (default3) survival3's recommended set: these defaults apply only in a survival world, declared by
      *  {@link #survivalWorld()} (the survival env's boot, before the planner's classes load). Elsewhere (depot, capped,
@@ -162,7 +190,7 @@ public final class Sw {
         "MCB_STRAYBOX", "MCB_LAVAGUARD", "MCB_SNOWGUARD", "MCB_SWIM", "MCB_CLEARSTOCK", "MCB_FLOODSEAL", "MCB_CELLCLEAR",
         "MCB_SNOWDIG", "MCB_FIGHT", "MCB_SURV_SLACK", "MCB_TILL", "MCB_EAT_HP", "MCB_HARVEST", "MCB_GRASSDIRT", "MCB_LEVEL",
         "MCB_LOGOFF", "MCB_LEFTCLEAR", "MCB_SUPPLYFIX", "MCB_SUPPLYWAITCAP", "MCB_PITESCAPE", "MCB_STRANDHOLD", "MCB_ATTACKREL", "MCB_CREEPER",
-        "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP", "MCB_OOSMEMO", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_LEFTPAIR", "MCB_PUTSPARE", "MCB_SANDFLOOR", "MCB_BREATHE");
+        "MCB_UNTRAP", "MCB_EGESCAPE", "MCB_TREEFELL", "MCB_LEVELGAP", "MCB_OOSMEMO", "MCB_FIGHTSTALE", "MCB_FIGHTWATER", "MCB_LEFTPAIR", "MCB_PUTSPARE", "MCB_SANDFLOOR");
     /** (owner Q5 12-11) The recovery switches also take their survival-only defaults in a client world (the client env
      *  and the client mod), declared by {@link #clientWorld()}; the depot stays as it was. */
     static final java.util.Set<String> CLIENT_TOO = java.util.Set.of(

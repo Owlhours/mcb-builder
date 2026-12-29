@@ -331,8 +331,22 @@ class WaterCellTest {
     static final class Rulebook extends Oracle {
         final World w;
         Rulebook(World w) { this.w = w; }
-        static int state(int item) { return item == SimplePalette.I_STONE ? SimplePalette.STONE : item == SimplePalette.I_MOSS ? SimplePalette.MOSS : 0; }
-        /** The view ray against the full cubes, as the crosshair: water does not stop it. */
+        static int state(int item) { return item == SimplePalette.I_STONE ? SimplePalette.STONE : item == SimplePalette.I_MOSS ? SimplePalette.MOSS
+            : item == SimplePalette.I_LANTERN && BuildState.isCane(SimplePalette.LANTERN) ? SimplePalette.LANTERN : 0; }   // (CaneWaitTest)
+        /** Where the ray from e enters the box b (within the cell), or null. */
+        private static Hit box(Vec3 e, double dx, double dy, double dz, int x, int y, int z, float[] b) {
+            double[] o = {e.x - x, e.y - y, e.z - z}, d = {dx, dy, dz};
+            double in = 0, out = 1e9; int face = -1;
+            int[] low = {Hit.WEST, Hit.DOWN, Hit.NORTH}, high = {Hit.EAST, Hit.UP, Hit.SOUTH};
+            for (int a = 0; a < 3; a++) {
+                if (Math.abs(d[a]) < 1e-9) { if (o[a] < b[a] || o[a] > b[a + 3]) return null; continue; }
+                double t0 = (b[a] - o[a]) / d[a], t1 = (b[a + 3] - o[a]) / d[a];
+                if (Math.min(t0, t1) > in) { in = Math.min(t0, t1); face = d[a] > 0 ? low[a] : high[a]; }
+                out = Math.min(out, Math.max(t0, t1));
+            }
+            return face < 0 || in > out ? null : new Hit(e.x + in * dx, e.y + in * dy, e.z + in * dz, face, x, y, z, false);
+        }
+        /** The view ray against the full cubes and trapdoors, as the crosshair: water does not stop it. */
         static Hit ray(World w, float yaw, float pitch) {
             Vec3 e = w.eye();
             double c = Math.cos(Math.toRadians(pitch)), dx = -Math.sin(Math.toRadians(yaw)) * c, dy = -Math.sin(Math.toRadians(pitch)), dz = Math.cos(Math.toRadians(yaw)) * c;
@@ -344,6 +358,7 @@ class WaterCellTest {
                 else if (ty <= tz) { t = ty; ty += Math.abs(1 / dy); y += dy > 0 ? 1 : -1; face = dy > 0 ? Hit.DOWN : Hit.UP; }
                 else { t = tz; tz += Math.abs(1 / dz); z += dz > 0 ? 1 : -1; face = dz > 0 ? Hit.NORTH : Hit.SOUTH; }
                 if (t > w.reach()) return null;
+                if (StateInfo.handTrapdoor[w.blockAt(x, y, z)]) { Hit h = box(e, dx, dy, dz, x, y, z, StateInfo.outline[w.blockAt(x, y, z)]); if (h != null) return h; }
                 if (StateInfo.fullCube[w.blockAt(x, y, z)]) return new Hit(e.x + t * dx, e.y + t * dy, e.z + t * dz, face, x, y, z, false);
             }
         }

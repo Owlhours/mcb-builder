@@ -252,6 +252,8 @@ public final class McbcMod implements ClientModInitializer {
                 if (k++ < 12) sb.append(e.getValue()).append(' ').append(Job.itemName(e.getKey())).append(" (carried ").append(have).append("), ");
             }
             if (k > 12) sb.append("... ").append(k - 12).append(" more kinds, ");
+            if (plan.waterBuckets > 0) sb.append(plan.waterBuckets).append(" water buckets, ");
+            if (plan.lavaBuckets > 0) sb.append(plan.lavaBuckets).append(" lava buckets, ");
             say(c, "Materials: " + sb + "plus temporary blocks (32+ moss/dirt/netherrack/cobblestone) and 16+ scaffolding.");
             if (SchemFile.line(schem) != null) say(c, SchemFile.line(schem));
             if (plan.leftOut != null) say(c, "Left out: " + plan.leftOut + "." + (!job.containers.isEmpty() && SupplyStock.stock().unknown() > 0 ? Preview.Plan.UNREAD : ""));

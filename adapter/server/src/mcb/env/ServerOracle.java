@@ -129,7 +129,7 @@ public final class ServerOracle extends mcb.game.Oracle {
         return floats[stateId] == 1;
     }
 
-    private static final Block[] BASES = {Blocks.STONE, Blocks.DIRT, Blocks.FARMLAND, Blocks.SAND, Blocks.SOUL_SAND, Blocks.END_STONE, Blocks.JUNGLE_LOG};
+    private static final Block[] BASES = mcb.mc.BlockFacts.tableBases();
 
     /** See class comment. Index with {@link #index}. Entries are state ids, 0 = that click places nothing. */
     @Override public char[] table(int itemId) {

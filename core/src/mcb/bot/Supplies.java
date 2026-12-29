@@ -1430,7 +1430,7 @@ abstract class Supplies extends Scaffolds {
         // most urgent first (the order in which the needs were collected)
         List<Integer> order = new ArrayList<>(need.keySet());
         todo.sort(java.util.Comparator.comparingInt(st -> order.indexOf(st.item)));
-        boolean tidied = false;
+        boolean tidied = false, lent = false;
         java.util.Set<Long> shut = new java.util.HashSet<>();   // (registered containers this trip found no way to)
         boolean opened = false;
         int k = 0, roundsK = 0, lastK = -1;
@@ -1456,7 +1456,13 @@ abstract class Supplies extends Scaffolds {
                     nav.effort = 20;
                     ok = search(ax, ay, az, 200000);
                     if ((ok && shortOfScaffold()) || (!ok && attempt == 1)) { noScaffoldNav = true; ok = search(ax, ay, az, 400000); noScaffoldNav = nsn; }
-                    if (!ok && attempt == 1) { pocket = enclosed(); desperate = true; ok = search(ax, ay, az, 400000); if (!ok && pocket) { reckless = true; try { ok = search(ax, ay, az, 400000); } finally { reckless = false; } if (ok) recklessWays++; } desperate = false; if (ok && pocket) pocketWays++; pocket = false; }
+                    if (!ok && attempt == 1) {
+                        pocket = enclosed(); desperate = true;
+                        ok = desperateSearch(ax, ay, az);
+                        // (MCB_STANDPAID) the last resort lays blocks too: not along a way the bag cannot pay for
+                        if (ok && STAND_PAID && !depot && shortOfScaffold()) { unpaidRefused++; noScaffoldNav = true; try { ok = desperateSearch(ax, ay, az); } finally { noScaffoldNav = nsn; } }
+                        desperate = false; if (ok && pocket) pocketWays++; pocket = false;
+                    }
                     nav.mine = null;
                     nav.effort = 1;
                     ok = ok && travel();
@@ -1474,7 +1480,10 @@ abstract class Supplies extends Scaffolds {
                     if (r == 0) { k++; continue; }
                     if (r == 1) ok = true;
                 }
+                // (MCB_LENDBLOCK) before the bot gives the containers up: a way it can pay for with build blocks it carries
+                if (!ok && LEND_BLOCK && !depot && !lent && lend(ax, ay, az)) { lent = true; ok = travel(); }   // (the way lend() found, as it found it)
                 if (!ok) {
+                    lendEnd();
                     if (verbose) {
                         StringBuilder sb2 = new StringBuilder("cannot reach chest; pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " ground=" + c.onGround() + " stand=" + g.stand16(cx(), cy(), cz()) + " expanded=" + nav.expanded + " around (y+2..y-1; rows z-1..z+1, cols x-1..x+1):");
                         for (int dy = 2; dy >= -1; dy--) { sb2.append(" | y").append(dy >= 0 ? "+" : "").append(dy).append(':'); for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) sb2.append(' ').append(StateInfo.name(g.get(cx() + dx, cy() + dy, cz() + dz))); }
@@ -1505,10 +1514,11 @@ abstract class Supplies extends Scaffolds {
                         if (more && shut.size() < SHUT_MAX) { log("restock: no way to the container at " + rel(first.chestX, first.chestY, first.chestZ) + ", going on with " + (todo.size() - k) + " stacks elsewhere"); lastK = -1; continue; }
                         if (!more && opened) break;
                     }
-                    stranded = true; strandedTick = ticks; return;
+                    stranded = true; strandedTick = ticks; lendRefused = LEND_BLOCK && !depot && !lent; return;
                 }
                 stranded = false;
             }
+            lendEnd();
             // (MCB_SUPPLYFIX) at the stand, and the container is not there any more: dropped, and looked for elsewhere
             if (SUPPLY_FIX && !depot && g.in(first.chestX, first.chestY, first.chestZ) && !isContainerHere(first.chestX, first.chestY, first.chestZ)) {
                 if (recoverAccess(first, true) == 2) return;
@@ -1759,6 +1769,83 @@ abstract class Supplies extends Scaffolds {
         return -1;
     }
 
+    /** MCB_LENDBLOCK: a plain way (nothing broken) to the stand at (x, y, z) whose bridge and pillar blocks the loose ones
+     *  and one kind of build block in the bag cover: the bot lends that kind until it is at a container. */
+    boolean lend(int x, int y, int z) {
+        boolean had = haveScaffold;
+        haveScaffold = true;
+        unreachable.clear();
+        int st = 0;
+        boolean found = search(x, y, z, 200000);
+        int bridges = found ? nav.scaffoldMoves : 0, towers = found ? nav.towerMoves : 0;
+        boolean noTowers = false;
+        // (towers there is no scaffolding for: a way without any, or the shorter one through them hides it)
+        if (found && nav.towerMoves > count(towerItem)) {
+            noTowers = true;
+            towersOff = true; try { found = search(x, y, z, 200000); } finally { towersOff = false; }
+            if (found) { bridges = nav.scaffoldMoves; towers = nav.towerMoves; }
+        }
+        if (found)
+            st = lendState(looseStates, scaffoldItem, this::count, pickaxe() != ItemInfo.NONE, nav.scaffoldMoves);
+        if (st == 0) {
+            if (Trace.sink != null || verbose) lendNo(x, y, z, found, bridges, towers, noTowers);
+            haveScaffold = had; unreachable.clear(); return false;
+        }
+        lends++;
+        log("lending: no way to the container with " + count(scaffoldItem) + " loose; " + nav.scaffoldMoves + " needed, " + count(StateInfo.item[st]) + " " + StateInfo.name(st) + " carried");
+        if (Trace.sink != null) Trace.sink.event(ticks, "lend", cx(), cy(), cz(), "bridging home with " + StateInfo.name(st));
+        lentState = st;
+        lentBack = scaffoldState;
+        lendNext();
+        return true;
+    }
+
+    /** A refused lend(), for the trace ("lendno") and the verbose log. It only reads, so no move changes
+     *  (MCB_LENDNO_DEEP searches once more, and nothing walks what it finds). */
+    private void lendNo(int x, int y, int z, boolean found, int bridges, int towers, boolean noTowers) {
+        boolean pick = pickaxe() != ItemInfo.NONE;
+        boolean limit = !found && !nav.exhausted;
+        String why = found ? lendWhy(looseStates, scaffoldItem, this::count, pick, bridges)
+                : noTowers && towers > 0 ? "no way found without towers it has no scaffolding for"
+                : limit ? "search ended at its node limit" : "there is no way";
+        if (!lendNoSeen.add(cx() + "," + cy() + "," + cz() + " " + why)) return;
+        int plain = plainKind(looseStates, this::count, pick);
+        String d = "found=" + (found ? "yes" : "no") + " limit=" + (limit ? "yes" : "no") + " expanded=" + nav.expanded + " budget=" + nav.lastBudget
+                + " bridge=" + bridges + " towers=" + towers + " loose=" + count(scaffoldItem) + " scaffolding=" + count(towerItem)
+                + " plain=" + (plain == 0 ? "none" : StateInfo.name(plain) + ":" + count(StateInfo.item[plain]))
+                + " goal=" + rel(x, y, z) + " why=" + why;
+        if (!found && LENDNO_DEEP) d += " | " + lendDeep(x, y, z, noTowers);
+        log("lendno: " + d);
+        if (Trace.sink != null) Trace.sink.event(ticks, "lendno", cx(), cy(), cz(), d);
+    }
+
+    /** MCB_LENDNO_DEEP: lend()'s last search with five times its node limit. The navigator only: no tick, no move. */
+    private String lendDeep(int x, int y, int z, boolean noTowers) {
+        int limit = 5 * nav.lastBudget, extra = nav.extraEffort;
+        boolean thrifty = cleaning && forceMine, on = nav.towersOn, ok;
+        String towered = "";
+        nav.extraEffort = limit;
+        if (noTowers) nav.towersOn = false;
+        if (thrifty) { nav.mine = this::mineTicks; nav.towerPenalty = 120; nav.scaffoldPenalty = 170; nav.effort = 4; }
+        if (noTowers) towersOff = true;
+        try {
+            ok = nav.search(cx(), cy(), cz(), x, y, z, limit, this::scaffoldOk);
+            // as in lend(): towers there is no scaffolding for hide a way without them
+            if (ok && !noTowers && nav.towerMoves > count(towerItem)) {
+                towered = " (with towers it lacks: bridge=" + nav.scaffoldMoves + " towers=" + nav.towerMoves + ")";
+                towersOff = true; nav.towersOn = false;
+                ok = nav.search(cx(), cy(), cz(), x, y, z, limit, this::scaffoldOk);
+            }
+        } finally {
+            if (thrifty) { nav.mine = null; nav.towerPenalty = 3; nav.scaffoldPenalty = 40; nav.effort = 1; }
+            towersOff = false;
+            nav.towersOn = on;
+            nav.extraEffort = extra;
+        }
+        return "deep: found=" + (ok ? "yes bridge=" + nav.scaffoldMoves + " towers=" + nav.towerMoves : "no limit=" + (nav.exhausted ? "no" : "yes"))
+                + " expanded=" + nav.expanded + " budget=" + limit + towered;
+    }
+
     /** Containers in the grid within 16 of (x, y, z), outside the build box, that the bot does not know yet (moved or
      *  new supply chests): registered with a stand in reach (one block of a double chest only) and read by a survey.
      *  Returns how many were added. */
@@ -1814,6 +1901,7 @@ abstract class Supplies extends Scaffolds {
 
     /** A reachable stand from which the container block is in reach; the bot is there when it returns non-null. */
     int[] newStand(Site.Stock first) {
+        int[] unpaid = null;   // (the first stand whose way was refused for want of blocks)
         int x = first.chestX, y = first.chestY, z = first.chestZ;
         java.util.List<int[]> cand = new java.util.ArrayList<>();
         for (int dy = -3; dy <= 2; dy++) for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
@@ -1834,11 +1922,49 @@ abstract class Supplies extends Scaffolds {
         for (int[] cd : cand) {
             if (tries++ >= SUPPLY_TRIES) break;
             if (cx() == cd[0] && cy() == cd[1] && cz() == cd[2]) return cd;
-            boolean ok = search(cd[0], cd[1], cd[2], 200000);
-            if (!ok) { nav.mine = this::mineTicks; nav.effort = 20; try { ok = search(cd[0], cd[1], cd[2], 200000); } finally { nav.mine = null; nav.effort = 1; } }
+            long before = unpaidRefused;
+            boolean ok = searchPaid(cd);
+            if (!ok) { nav.mine = this::mineTicks; nav.effort = 20; try { ok = searchPaid(cd); } finally { nav.mine = null; nav.effort = 1; } }
+            if (!ok && unpaid == null && unpaidRefused > before) unpaid = cd;
             if (ok && travel() && cx() == cd[0] && cy() == cd[1] && cz() == cd[2]) return cd;
         }
+        if (unpaid != null) walkFree(unpaid);
         return null;
+    }
+
+    /** MCB_STANDPAID: a way to a container is walked only if the temporary blocks in the bag (with what is lent) cover
+     *  it. Another stand by a container (and the shut-in bot's last resort) walked whatever the search found, until the
+     *  blocks ran out, and left the bot at the end of its own bridge. */
+    static final boolean STAND_PAID = Sw.env("MCB_STANDPAID") != null;
+    public long unpaidRefused;
+
+    /** A route to the cell; with MCB_STANDPAID one that needs more blocks than are carried is searched again without any. */
+    private boolean searchPaid(int[] to) {
+        if (!search(to[0], to[1], to[2], 200000)) return false;
+        if (!STAND_PAID || !shortOfScaffold()) return true;
+        // (towers there is no scaffolding for hide a way over bridges the bag does pay for)
+        if (nav.towerMoves > count(towerItem)) { towersOff = true; try { if (search(to[0], to[1], to[2], 200000) && !shortOfScaffold()) return true; } finally { towersOff = false; } }
+        unpaidRefused++;
+        boolean nsn = noScaffoldNav;
+        noScaffoldNav = true;
+        try { return search(to[0], to[1], to[2], 200000); } finally { noScaffoldNav = nsn; }
+    }
+
+    /** Refused for want of blocks: the part of that way up to the first block it would lay is walked all the same, so the
+     *  bot still comes nearer and the next search starts from there. */
+    private void walkFree(int[] to) {
+        if (!search(to[0], to[1], to[2], 200000)) return;
+        int k = 1;
+        while (k < nav.length && nav.move[k] != Nav.BRIDGE && nav.move[k] != Nav.PILLAR && nav.move[k] != Nav.STILT && nav.move[k] != Nav.WING && nav.move[k] != Nav.TOWER) k++;
+        if (k < 2) return;
+        nav.length = k;
+        travel();
+    }
+
+    private boolean desperateSearch(int x, int y, int z) {
+        boolean ok = search(x, y, z, 400000);
+        if (!ok && pocket) { reckless = true; try { ok = search(x, y, z, 400000); } finally { reckless = false; } if (ok) recklessWays++; }
+        return ok;
     }
 
     /** (survmid) MCB_CHESTAIM: a container is clicked with a look (or ANYFACE's forced hit) on the container block

@@ -266,6 +266,7 @@ public final class BotClient implements mcb.game.Client {
     private net.minecraft.world.entity.Entity crosshairEntity0;
     /** (MCB_FIGHT) attack clicks dropped because the crosshair was not on the entity. */
     public long attackMisses;
+    @Override public long attackMisses() { return attackMisses; }
     @Override public void allowItemUse(boolean on) { itemUse = on; }
     /** (survival) A use click that hits no block uses the held item (Minecraft.startUseItem's item branch). */
     boolean itemUse;
@@ -345,6 +346,7 @@ public final class BotClient implements mcb.game.Client {
     /** The block face under the crosshair as of the last tick's pick (null if none within reach). */
     @Override public mcb.game.Hit lastHit() { return hit instanceof BlockHitResult b && b.getType() == HitResult.Type.BLOCK ? mcb.mc.Convert.hit(b) : null; }
     @Override public boolean isBreaking() { return isDestroying; }
+    @Override public long breakHolds() { return breakHolds; }
 
     static mcb.game.Stack stack(ItemStack s) { return mcb.mc.Convert.stack(s); }
 

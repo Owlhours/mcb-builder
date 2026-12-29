@@ -466,7 +466,9 @@ public final class Nav {
      */
     public boolean search(int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         boolean r = NavDiag.ON ? searchDiag(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk) : searchQ(sx, sy, sz, gx, gy, gz, maxExpand, scaffoldOk);
-        if (r || !streamCutOff() || kept != null) return r;
+        // (a question that went on looking at every place once took them by their distance to the goal alone: without the water's
+        // price it would look at much the same places again, for the same answer)
+        if (r || wentOnce || !streamCutOff() || kept != null) return r;
         // (looking for a dry way first used up the budget: once more with running water as any other floor)
         int was = streamCost;
         streamCost = 0;
@@ -1082,7 +1084,12 @@ public final class Nav {
             int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = z + (d == 2 ? 1 : d == 3 ? -1 : 0);
             if (!g.passable(nx, y, nz)) continue;   // (a wall that side)
             boolean foot = false;
-            for (int yy = y; yy >= y - maxDrop - 1 && !foot; yy--) { if (g.stand16(nx, yy, nz) >= 0) foot = true; else if (!g.passable(nx, yy - 1, nz) && yy < y) foot = true; }
+            for (int yy = y; yy >= y - maxDrop - 1 && !foot; yy--) {
+                if (StateInfo.lava[g.get(nx, yy, nz)]) return true;
+                if (g.stand16(nx, yy, nz) >= 0) foot = true;   // (also on a slab or the like that covers the lava below it)
+                else if (StateInfo.lava[g.get(nx, yy - 1, nz)]) return true;
+                else if (!g.passable(nx, yy - 1, nz) && yy < y) foot = true;
+            }
             if (!foot) return true;
         }
         return false;
@@ -1718,7 +1725,8 @@ public final class Nav {
         // (where the bot sinks to by digging or mining, it stands on whatever is below: on a post or wall that
         // is half a block up, and the head room is wanted for that - a drop planned from the top of a fence
         // under a ceiling as if from the floor left the bot there for good)
-        int h = virtualStand ? 0 : dug ? Math.max(0, StateInfo.colTop[gAt(true, i, x, y, z, -1)] - 16) : s16(x, y, z);
+        int h = virtualStand ? 0 : dug && LOW_PILLAR && lowPillar && lowTop(gAt(true, i, x, y, z, 0)) && !scafHas(i) ? 14   // (sunk onto soul sand)
+            : dug ? Math.max(0, StateInfo.colTop[gAt(true, i, x, y, z, -1)] - 16) : s16(x, y, z);
         if (DRY && dryRec && !dryProbe) dryExpanded(i, how[i], i == start && h < 0 && startH >= 0);
         if (i == start && h < 0 && startH >= 0) h = startH;
         // (throughGates) in a fence gate opened on the way: the grid still shows it shut, a cell nobody stands in, and the route ended there
@@ -1798,10 +1806,10 @@ public final class Nav {
             int door = PFM ? doorwayM(x, y, z, d, nx, nz, mOwn, mN) : doorway(x, y, z, d, nx, nz);
             if (PFM_CHECK) pfmCheckDoor(x, y, z, d, nx, nz, door);
             if (door != 0) {
-                if (door > 0 && h == 0 && !virtualStand) {
+                if (door > 0 && h <= DOOR_RISE && !virtualStand) {
                     int nb = gAt(sideIn, ni, nx, y, nz, 0);
                     int floor = gAt(sideIn, ni, nx, y, nz, -1);
-                    boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] : s16(nx, y, nz) == 0;
+                    boolean stand = StateInfo.closedGate[nb] ? Grid.colTopS(floor) == 16 && Grid.anyTopS(floor) == 16 && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] : lowFloor(s16(nx, y, nz));
                     if (stand) relax(i, nx, y, nz, c + C_WALK + C_GATE, GATE);
                 }
                 continue;
@@ -1816,7 +1824,7 @@ public final class Nav {
             if (hl >= 0) {
                 int rise = hl - h;
                 // stepping up needs the head room on this side too
-                if (rise <= 9) { if (rise <= 0 ? headClear(nx, y, nz, h) : (hl + 29 <= 32 || headUp)) relax(i, nx, y, nz, c + C_WALK, WALK); }
+                if (rise <= 9) { if (rise <= 0 ? headClear(nx, y, nz, h) : (hl + 29 <= 32 || headUp)) relax(i, nx, y, nz, c + C_WALK, WALK); else if (MINE_HEAD && mine != null && rise <= 0) mineThrough(i, nx, y, nz, c, h); }
                 else if (rise <= 19 && headUp && !noJump) relax(i, nx, y, nz, c + C_JUMP, JUMP);
             } else if (hu >= 0) {
                 int rise = 16 + hu - h;
@@ -1826,14 +1834,14 @@ public final class Nav {
                 // MINE_FENCE: what stands there can be stood on but is too high to get onto - a fence, a wall: a
                 // search that may break through may break through it. Before, such a block was never offered for
                 // breaking, and a bot fenced in stayed fenced in.
-                else if (mine != null) mineThrough(i, nx, y, nz, c);
+                else if (mine != null) mineThrough(i, nx, y, nz, c, h);
             } else if (h == 0 && clearable(nx, y, nz)) {
                 // own scaffolding in the way on level ground: take it down and walk on
                 int n = (isScaffold(nx, y, nz) ? 1 : 0) + (isScaffold(nx, y + 1, nz) ? 1 : 0);
                 relax(i, nx, y, nz, c + C_WALK + n * C_CLEAR, CLEAR);
             } else if (snowOn && h == 0 && snowMoves(i, x, y, z, nx, nz, c, floorTower, scaffoldOk)) {
                 // (relaxed inside)
-            } else if (mine != null && (mineThrough(i, nx, y, nz, c) | (extra != null && h == 0 && extra.side(this, i, x, y, z, nx, nz, c, false)))) {
+            } else if (mine != null && (mineThrough(i, nx, y, nz, c, h) | (extra != null && h == 0 && extra.side(this, i, x, y, z, nx, nz, c, false)))) {
                 // (relaxed inside)
             } else if (StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 0)] && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] && headClear(nx, y, nz, h)) {
                 edgeMoves(i, x, y, z, c, h, dug, onTower, floorTower, leave, sideIn, ni, nx, nz, wingOn, stiltOn, scaffoldOk);
@@ -1879,6 +1887,14 @@ public final class Nav {
             // (FLOOD_SEAL: over water too - the loose block goes into the water cell)
             relax(i, nx, y, nz, c + C_BRIDGE + scaffoldPenalty, BRIDGE);
         }
+        // (LOW_STEP) from a low floor (a shut trapdoor, a carpet) no bridge holds; where something stands under the cell beside (an open
+        // trapdoor), a loose block goes on top of that, level with the feet, and the bot steps up onto it
+        if (LOW_STEP && lowPillar && scaffoldOk != null && h > 0 && h <= 8 && !virtualStand && !dug && !stepDown && StateInfo.walkThrough[gAt(true, i, x, y, z, 2)]
+            && gAt(sideIn, ni, nx, y, nz, 0) == 0 && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 1)] && StateInfo.walkThrough[gAt(sideIn, ni, nx, y, nz, 2)]
+            && Ray.hasOutline(gAt(sideIn, ni, nx, y, nz, -1)) && !StateInfo.fluid[gAt(sideIn, ni, nx, y, nz, -1)] && StateInfo.anyTop[gAt(sideIn, ni, nx, y, nz, -1)] == 16
+            && !scafHasSafe(nx, y - 1, nz) && scaffoldOk.ok(nx, y, nz)) {
+            relax(i, nx, y + 1, nz, c + C_BRIDGE + C_JUMP + scaffoldPenalty, BRIDGE);
+        }
         // WALK_WAY: from the top of a scaffolding column, a piece put out sideways beside the one underfoot (the
         // cell beside it and the one above that empty, a column may stand there), at most WING_LEN pieces from a
         // column that stands on something
@@ -1921,6 +1937,50 @@ public final class Nav {
             && StateInfo.colTop[gAt(true, i, x, y, z, -1)] == 16 + h && !StateInfo.interactive[gAt(true, i, x, y, z, -1)]) {
             relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
         }
+        // (LOW_PILLAR) on soul sand or mud in the own cell: the jump from there carries the feet over y+2, so the block goes on top of it, into
+        // y+1, and the bot stands two up. The path holds the cell stood in after it, as always: the block is right under that.
+        if (LOW_PILLAR && lowPillar && scaffoldOk != null && h == 14 && !virtualStand && headUp && lowTop(gAt(true, i, x, y, z, 0)) && !scafHas(i)
+            && (dug || gAt(true, i, x, y, z, 1) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 3)] && scaffoldOk.ok(x, y + 1, z)) {
+            relax(i, x, y + 2, z, c + C_PILLAR + C_JUMP + scaffoldPenalty, PILLAR);
+        }
+    }
+
+    /** MCB_LOWPILLAR: a column of loose blocks also from soul sand and mud (14/16 high). Before, a bot at the foot of a shaft with such a
+     *  floor had no way up at all (8303b52f). */
+    static final boolean LOW_PILLAR = Sw.env("MCB_LOWPILLAR") != null;
+    /** MCB_LOWSTEP: a loose block beside a low floor, on top of what stands there, to step up onto (09be98d2: on shut trapdoors between a wall
+     *  and open trapdoors, no way out). The path has it as a BRIDGE that ends one higher. */
+    static final boolean LOW_STEP = Sw.env("MCB_LOWSTEP") != null;
+    private boolean scafHasSafe(int x, int y, int z) { return g.in(x, y, z) && scafHas(g.idx(x, y, z)); }
+    /** (LOW_PILLAR, LOW_STEP) The walker of this search can do it: the builder's (the client's own walker puts a block only into the cell it stands in). */
+    public boolean lowPillar;
+    /** (LOW_PILLAR) Soul sand, mud: 14/16 high all over for the feet, a whole block for a click on its top. */
+    public static boolean lowTop(int state) {
+        if (StateInfo.colTop[state] != 14 || StateInfo.anyTop[state] != 14 || StateInfo.interactive[state] || StateInfo.hazard[state]) return false;
+        float[] b = Ray.outline(state);
+        return b.length == 6 && b[0] == 0f && b[2] == 0f && b[3] == 1f && b[4] >= 0.875f && b[5] == 1f;
+    }
+
+    /** MCB_DIGDRY: not down through the floor where water comes after, as long as there is any other way: a one-wide hole with water in it is no place to build oneself out of.
+     *  9bdef81b dug the ice from under itself in a water cell and drowned below, 60a10dbb dug down beside one. */
+    static final boolean DIG_DRY = Sw.env("MCB_DIGDRY") != null;
+    /** What such a way down costs on top: ten blocks broken through dry are better. Not forbidden: 54de4e52 broke into a niche, water ran in after it,
+     *  and down was the only way out (stuck for 3,400,000 ticks). */
+    public static final int C_WET_DIG = 4000;
+    private static boolean holdsWater(int s) { return StateInfo.water[s] || StateInfo.dewater[s] != s; }
+    /** Dry room for the body, feet and head. */
+    private boolean openAt(int x, int y, int z) {
+        int a = g.get(x, y, z), b = g.get(x, y + 1, z);
+        return StateInfo.walkThrough[a] && StateInfo.walkThrough[b] && !StateInfo.water[a] && !StateInfo.water[b];
+    }
+    /** Would the body be shut in at (x, to, z) with its head under water, once the block under (x, y, z) is gone: water in the own cell, or beside the block and a fall of two or more? */
+    private boolean waterFollows(int x, int y, int z, int to) {
+        int own = g.get(x, y, z);
+        // (a block that holds water leaves a source when it is broken: c5215ade broke a wet rail at its feet, then the floor, and was shut in below for 700,000 ticks)
+        if (holdsWater(own) && !running(own)) return true;
+        if (openAt(x + 1, to, z) || openAt(x - 1, to, z) || openAt(x, to, z + 1) || openAt(x, to, z - 1)) return false;   // (not shut in below: it walks off)
+        if (StateInfo.water[own]) return true;
+        return to < y - 1 && (holdsWater(g.get(x + 1, y - 1, z)) || holdsWater(g.get(x - 1, y - 1, z)) || holdsWater(g.get(x, y - 1, z + 1)) || holdsWater(g.get(x, y - 1, z - 1)));
     }
 
     /** expand, with a mine rule (expand calls it only when mine != null, the first test of each of these): break what
@@ -1932,7 +1992,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16 && !lavaDown(x, y - 2, ty + 1, z)) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16 && !lavaDown(x, y - 2, ty + 1, z)) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost + (DIG_DRY && waterFollows(x, y, z, ty + 1) ? C_WET_DIG : 0), MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -1943,7 +2003,7 @@ public final class Nav {
             if (t > 0) {
                 for (int ty = y - 2; ty >= g.y0 - 1; ty--) {
                     int below = g.get(x, ty, z);
-                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16 && !lavaDown(x, y - 2, ty + 1, z)) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost, MINE); break; }
+                    if (Grid.colTopS(below) >= 16) { if ((y - ty - 1) * 16 + h <= maxFall16 && !lavaDown(x, y - 2, ty + 1, z)) relax(i, x, ty + 1, z, c + C_DROP + t + mineCost + (DIG_DRY && waterFollows(x, y, z, ty + 1) ? C_WET_DIG : 0), MINE); break; }
                     if (Grid.colTopS(below) != 0) break;
                 }
             }
@@ -1972,6 +2032,8 @@ public final class Nav {
                 // the cell we sink into: standable once the block is gone if there is support below it
                 int below = g.get(x, ty - 1, z);
                 if (Grid.colTopS(below) >= 16) { if (!lavaDown(x, y - 2, ty, z)) relax(i, x, ty, z, c + C_DIG + (y - 1 - ty) / 2, DIG); break; }
+                // (LOW_PILLAR) down onto the soul sand such a column stands on: into its own cell
+                if (LOW_PILLAR && lowPillar && lowTop(below) && g.in(x, ty - 1, z) && !scafHas(g.idx(x, ty - 1, z))) { if (!lavaDown(x, y - 2, ty, z)) relax(i, x, ty - 1, z, c + C_DIG + (y - ty) / 2, DIG); break; }
                 if (Grid.colTopS(below) != 0) break;
             }
         }
@@ -1990,6 +2052,26 @@ public final class Nav {
         }
     }
 
+    /** (WET_LID) With the block at (x,y,z) broken something would come down on whoever is under it: water or lava over it or beside it (a waterlogged
+     *  block too), or a block over it that falls. (The mine rule only asks what would come off, and a fluid does not.) */
+    boolean comesDown(int x, int y, int z) {
+        int up = g.get(x, y + 1, z);
+        if (Grid.wet(up) || StateInfo.gravity[up]) return true;
+        for (int d = 0; d < 4; d++) if (Grid.wet(g.get(x + DX[d], y, z + DZ[d]))) return true;
+        return false;
+    }
+    /** MCB_WETLID: afloat under a lid (iron bars, glass) two over the water, beside a bank one up: the lid holds the head down, so the body does
+     *  not come out. With a mine rule the lid over the own cell is broken from the water, then out. 8303b52f start 3 floated in a channel under
+     *  bars from tick 38,450 to the end. */
+    static final boolean WET_LID = Sw.env("MCB_WETLID") != null;
+    private boolean wetLid(int i, int x, int y, int z, int nx, int nz, int c) {
+        if (g.passable(x, y + 2, z) || !g.in(x, y + 2, z) || !WaterSteer.swimsOut(gAt(true, i, x, y, z, 0)) || s16(nx, y + 1, nz) != 0) return false;
+        if (comesDown(x, y + 2, z)) return false;
+        int t = mineAt(x, y + 2, z);
+        if (t < 0) return false;
+        relax(i, nx, y + 1, nz, c + C_SWIM + C_JUMP + t * WET_BREAK + mineCost, MINE);
+        return true;
+    }
     /** SWIM: from a swim cell: on through the water at the surface, or out onto a bank level with it or one up. */
     private void swimMoves(int i, int x, int y, int z, int c) {
         for (int d = 0; d < 4; d++) {
@@ -2000,6 +2082,7 @@ public final class Nav {
             // (out onto a bank one block up only with MCB_SWIMUP or swimUp: a live check saw the jump end 0.1-0.27 short of its top, but
             // 26.2's own player movement makes it from 2-4 deep water with a surface level of 0-3; thin flowing water, 6-7, does not)
             if ((SWIM_UP || swimUp || Grid.WATERMOVE && WaterSteer.swimsOut(gAt(true, i, x, y, z, 0))) && g.passable(x, y + 2, z) && s16(nx, y + 1, nz) == 0) relax(i, nx, y + 1, nz, c + C_SWIM + C_JUMP, SWIM);
+            else if (WET_LID && mine != null && wetLid(i, x, y, z, nx, nz, c)) { }
             else if (swimUp && extra != null && mine != null) extra.side(this, i, x, y, z, nx, nz, c, true);
         }
     }
@@ -2079,6 +2162,14 @@ public final class Nav {
             && !StateInfo.hazard[s] && StateInfo.doorEdges[s] == 0 && !StateInfo.closedGate[s] && StateInfo.rung[s] == 0 && !(g.in(x, y, z) && isScaffold(x, y, z));
     }
 
+    /** GAP: a fall down the column (x,z) from level `from` to where landing() ended ({@code land}) goes into lava, or ends on
+     *  something that hurts (landing() tells neither: with MCB_LAVAGUARD lava is something solid to it, without it a floor to wade on). */
+    private boolean burns(int x, int from, int z, int land) {
+        int fy = land >> 2;
+        for (int yy = from; yy >= fy; yy--) if (StateInfo.lava[g.get(x, yy, z)]) return true;
+        return StateInfo.hazard[g.get(x, fy, z)];
+    }
+
     /** GAP: the jumps from (x,y,z) (standing on a full floor, head room for a jump). For each direction, the columns
      *  beyond are open from the level of the landing (or the take-off, if higher) to three above the take-off; the first
      *  floor in the landing column at most one up and at most MAX_DOWN (and the fall limit) down. */
@@ -2100,7 +2191,7 @@ public final class Nav {
                 // with fall damage on: a missed jump into this column must not hurt (its floor within a harmless fall)
                 if (maxFall16 < NO_FALL_LIMIT) {
                     int land = landing(jx, b - 1, jz), fy = land >> 2;
-                    if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16) break;
+                    if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16 || burns(jx, b - 1, jz, land)) break;
                 }
                 lowest = Math.max(lowest, b);
                 // the landing column, L away
@@ -2120,7 +2211,7 @@ public final class Nav {
                 if (maxFall16 < NO_FALL_LIMIT) {
                     int ox = lx + DX[d], oz = lz + DZ[d];
                     int land = landing(ox, ty + 1, oz), fy = land >> 2;
-                    if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16) continue;
+                    if ((land & 3) == L_NONE || (y - fy) * 16 + 20 > maxFall16 || burns(ox, ty + 1, oz, land)) continue;
                 }
                 int lf = g.get(lx, ty - 1, lz);
                 if (StateInfo.ice[lf] || StateInfo.machine[lf] || StateInfo.hazard[lf] || !(flatTop(lf) || StateInfo.scaffolding[lf])) continue;
@@ -2152,6 +2243,11 @@ public final class Nav {
             if (!g.passable(x, ty, z)) break;
         }
     }
+
+    /** CARPET_DOOR (MCB_CARPETDOOR, on): a door is walked through from and onto a floor up to 3/16 high too (carpet, a thin layer of snow), as high as a
+     *  body still fits under the lintel. With a level floor only, a carpeted room with a closed door had no way out (ea71f9f5: 33,000 missing). */
+    static final int DOOR_RISE = "off".equals(System.getenv("MCB_CARPETDOOR")) ? 0 : 3;
+    static boolean lowFloor(int h) { return h >= 0 && h <= DOOR_RISE; }
 
     /**
      * What stands between cell (x,y,z) and its neighbour in direction d for someone walking across on the level:
@@ -2207,7 +2303,13 @@ public final class Nav {
     }
 
     /** Break the one or two blocks in the way at feet and head height and walk on, if there is a floor to stand on. */
-    private boolean mineThrough(int from, int x, int y, int z, int c) {
+    /** Breaking while afloat takes 5 times as long. */
+    static final int WET_BREAK = 5;
+
+    /** MCB_MINEHEAD: stepping from a floor inside the cell (soul sand, a slab: h/16 up) the head reaches into the third cell beside: that
+     *  one is broken too, also when it is the only one in the way. Before, the bot broke the two, stood before the third and had no way. */
+    static final boolean MINE_HEAD = Sw.env("MCB_MINEHEAD") != null;
+    private boolean mineThrough(int from, int x, int y, int z, int c, int h) {
         if (!g.in(x, y, z)) return false;
         int below = g.get(x, y - 1, z);
         if (StateInfo.colTop[below] != 16 || StateInfo.anyTop[below] != 16) return false;
@@ -2215,6 +2317,11 @@ public final class Nav {
         for (int yy = y; yy <= y + 1; yy++) {
             if (g.passable(x, yy, z)) continue;
             int t = mineAt(x, yy, z);
+            if (t < 0) return false;
+            cost += t + mineCost;
+        }
+        if (MINE_HEAD && !headClear(x, y, z, h)) {
+            int t = g.in(x, y + 2, z) ? mineAt(x, y + 2, z) : -1;
             if (t < 0) return false;
             cost += t + mineCost;
         }

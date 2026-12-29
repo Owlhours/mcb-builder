@@ -179,7 +179,36 @@ public final class Grid {
 
     public int target(int x, int y, int z) { return in(x, y, z) ? tgt[idx(x, y, z)] : 0; }
 
-    public void set(int x, int y, int z, int state) { if (in(x, y, z)) cur[idx(x, y, z)] = (char) (StateInfo.air[state] ? 0 : state); }
+    public void set(int x, int y, int z, int state) {
+        if (!in(x, y, z)) return;
+        int i = idx(x, y, z), s = StateInfo.air[state] ? 0 : state;
+        if (GREW_IN && tgt[i] == 0 && s != cur[i] && inBox(x, y, z)) grewIn(i, s);
+        cur[i] = (char) s;
+    }
+
+    /** (MCB_GREWIN, cells of the box the build
+     *  leaves empty that were clear in this run and then took a natural growth ({@link mcb.build.Judge#growsIn}): neither left over nor a stray.
+     *  What stood there from the start and was never cleared is not among them. */
+    public final java.util.BitSet grewIn = new java.util.BitSet();
+    static final boolean GREW_IN = Sw.env("MCB_GREWIN") != null;
+    /** A cell just emptied that is full again within this many ticks did not grow: the server refused the break and put the block back. */
+    static final int GREW_AFTER = 100;
+    /** The bot's tick (Body), and when a cell the build leaves empty was last emptied. */
+    public long now;
+    private final it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap emptied = new it.unimi.dsi.fastutil.ints.Int2LongOpenHashMap();
+    /** Is this state one the bot may have just put there itself (the item is in its hand)? Set by Body. */
+    public java.util.function.IntPredicate ownPlaced;
+    private void grewIn(int i, int s) {
+        if (s == 0) { grewIn.clear(i); emptied.put(i, now); return; }
+        if (!mcb.build.Judge.growsIn(s)) grewIn.clear(i);
+        else if (cur[i] == 0 && !(emptied.containsKey(i) && now - emptied.get(i) < GREW_AFTER) && !(ownPlaced != null && ownPlaced.test(s))) grewIn.set(i);   // (one growth turning into another keeps what it was)
+    }
+    /** {@link #grewIn} in the layout of the target box, for the judge. */
+    public java.util.BitSet grewInBox() {
+        java.util.BitSet r = new java.util.BitSet();
+        for (int i = grewIn.nextSetBit(0); i >= 0; i = grewIn.nextSetBit(i + 1)) r.set(((yOf(i) - oy) * sz + zOf(i) - oz) * sx + xOf(i) - ox);
+        return r;
+    }
 
     public boolean inBox(int x, int y, int z) { return x >= ox && x < ox + sx && y >= oy && y < oy + sy && z >= oz && z < oz + sz; }
 
@@ -193,7 +222,7 @@ public final class Grid {
      *  inside the hopper's own cell: it does when it stops in the middle of the block) counts as standing in the cell
      *  above, on the rim - else it stands in a cell that is "solid" and has no move again. See Body.cy. */
     static final boolean HOPPER_BOWL = "2".equals(Sw.env("MCB_HOPPERFLOOR"));
-    private static byte[] standCol, standAny;
+    static byte[] standCol, standAny;
     private static void standTops() {
         byte[] c = StateInfo.colTop.clone(), a = StateInfo.anyTop.clone();
         if (HOPPER_FLOOR) for (int i = 0; i < c.length; i++) if (StateInfo.hopper[i]) { c[i] = 16; a[i] = 16; }
@@ -347,7 +376,7 @@ public final class Grid {
         return y < oy - 1 || x < ox - dryFar || x >= ox + sx + dryFar || z < oz - dryFar || z >= oz + sz + dryFar;
     }
     /** A fluid, or a waterlogged block: the feet on a slab in water are in the water too (the game's isInWater). */
-    private static boolean wet(int s) { return StateInfo.fluid[s] || StateInfo.dewater[s] != s; }
+    static boolean wet(int s) { return StateInfo.fluid[s] || StateInfo.dewater[s] != s; }
     // ------------------------------------------------------------------ MCBX_PFCELL
     /** MCBX_PFCELL: the route search reads cells of a column it knows to be inside the grid by index (idx = idx(x, y, z)
      *  of that column at level y; colIn: the column is inside), not through get()'s bounds tests and index arithmetic;
@@ -471,6 +500,12 @@ public final class Grid {
         int b = get(x, y + 1, z);
         if (StateInfo.water[b] || !StateInfo.walkThrough[b] || StateInfo.lava[b]) return false;
         return stand16(x, y, z) < 0 && !(LAVA_MARGIN && lavaNear(x, y, z));
+    }
+
+    /** (MCB_WATERMOVE) Water to stand in with the head in air, whatever the rules of the moment say about standing in it ({@link #stand16}). */
+    boolean wadeCell(int x, int y, int z) {
+        int a = get(x, y, z), b = get(x, y + 1, z), u = get(x, y - 1, z);
+        return wadable(a, b) && StateInfo.walkThrough[b] && !StateInfo.hazard[a] && !StateInfo.hazard[b] && !StateInfo.hazard[u] && footH(a, u) >= 0;
     }
 
     public boolean passable(int x, int y, int z) { return StateInfo.walkThrough[get(x, y, z)]; }

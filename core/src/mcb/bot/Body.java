@@ -75,6 +75,8 @@ public class Body {
 
     /** Ticks the eyes have been in a water cell without a break (the air lasts 300). */
     protected int headUnder;
+    /** (MCB_BREATHE) Air is short: whatever takes long stops. */
+    boolean mustBreathe() { return false; }
 
     // ---- (descent experiment) how the bot gets down: falls (airborne drops), slow descent, ticks going down
     /** Falls of >= 2 blocks (peak to landing), their total and the longest; falls of 1-2 blocks; health lost. */
@@ -433,6 +435,7 @@ public class Body {
         boolean hurt = c.health() < catchHp;
         if (catchSwap == 1 || catchSwap == 2) { c.closeScreen(); inventoryOpenByMe = false; }
         if (catchSideOn && !hurt) catchSideSaved++;
+        boolean steered = catchSideOn;
         catchSideOn = false;
         if (catchBooked) { if (hurt) catchHurt++; else { catchSaved++; catchByH.get(catchBucket(catchFd))[1]++; } }
         else if (catchWhy.equals("sneak")) { if (hurt) catchHurt++; else { catchSneak++; catchByH.get(catchBucket(catchFd))[1]++; } }
@@ -445,7 +448,8 @@ public class Body {
             case "reach" -> catchMissed++;
             default -> { }
         }
-        c.sneak(false);
+        if (steered) c.releaseKeys();   // (the side catch holds forward: a wait that sets no keys, settle(), would walk on)
+        else c.sneak(false);
         catchOn = false; catchBooked = false; catchSlot = -1;
     }
     private boolean catchBooked;
@@ -483,6 +487,9 @@ public class Body {
         if (!hold(item)) { bdWhy = "no block"; return false; }
         double ax = bx + 0.5, ay = by + 0.5, az = bz + 0.5;
         switch (face) { case mcb.game.Hit.DOWN -> ay = by; case mcb.game.Hit.EAST -> ax = bx + 1; case mcb.game.Hit.WEST -> ax = bx; case mcb.game.Hit.SOUTH -> az = bz + 1; case mcb.game.Hit.NORTH -> az = bz; default -> { } }
+        // (a bed, trapdoor, chest: the click uses it unless the game knows already that the bot sneaks, which it does a tick after the key.
+        // d426c142 start 3 stood on a lamp of beds: 12 ways down, 12 clicks on a bed, no block)
+        for (int k = 0; k < 5 && StateInfo.interactive[c.blockAt(bx, by, bz)] && !c.sneaking(); k++) { c.sneak(true); tick(); }
         lookAt(ax, ay, az);
         c.forceHit(new mcb.game.Hit(ax, ay, az, face, bx, by, bz, false));
         c.clickUse();
@@ -670,7 +677,11 @@ public class Body {
         c.clearChanges();
     }
 
-    protected void onBlockChange(int x, int y, int z, int state) { g.set(x, y, z, state); }
+    protected void onBlockChange(int x, int y, int z, int state) {
+        g.now = ticks;
+        if (g.ownPlaced == null) g.ownPlaced = s -> StateInfo.item[s] != ItemInfo.NONE && StateInfo.item[s] == heldItem();   // (MCB_GREWIN)
+        g.set(x, y, z, state);
+    }
 
     public void idle(int n) { c.releaseKeys(); for (int i = 0; i < n; i++) tick(); }
 
@@ -981,10 +992,15 @@ public class Body {
     /** (SWIM) Hold jump until the body floats in a surface cell (Grid.swimCell) or stands; at most 80 ticks. */
     void surface() {
         long t0 = ticks;
+        int stood = 0;
         for (int i = 0; i < 80 && !c.dead(); i++) {
             if (c.onGround() && hspeed() < 0.003) break;
             if (g.swimCell(cx(), cy(), cz()) && c.velocity().y > -0.05 && c.velocity().y < 0.08 && i > 3) break;
-            c.keys(false, false, false, false, true, false, false);
+            // water to stand in: with jump held the body never came down, so neither test above was ever met, and every way asked for
+            // cost 80 ticks and left it afloat (54de4e52 start 4: 400,000 ticks). It lands; in a current it may never be still: 10 ticks do
+            boolean wade = g.wadeCell(cx(), cy(), cz());
+            if (wade && c.onGround() && ++stood > 10) break;
+            c.keys(false, false, false, false, !wade, false, false);
             tick();
         }
         c.releaseKeys();
@@ -1327,12 +1343,20 @@ public class Body {
     public long attackReleases;
     /** Why the last breakBlock refused without trying (null: it tried), for log lines. */
     String breakRefusal;
+    /** breakBlock: held-back ticks left out of its limit, at most this many times the limit (a Timer up to about 16x). */
+    static final int BREAK_HELD_MAX = 16;
+    /** (MCB_BREAKHELD, on by default) Off: no tick counts as held, the limit is every tick. */
+    static final boolean BREAK_HELD = Sw.env("MCB_BREAKHELD") != null;
+
     public boolean breakBlock(int x, int y, int z, double ax, double ay, double az, int maxTicks) {
         c.note("break " + x + "," + y + "," + z);
         int before = g.get(x, y, z);
         if (before == 0) return true;
         // (Rules.ownBlocksOnly) only cells of the build box and the bot's own temporary blocks are ever broken
         breakRefusal = null;
+        // (water and lava never break: a bot standing in water took it for something thin on the block it wanted to dig, and hit at it for 3,620 ticks
+        // each time, 23d2277e start 3; 54de4e52 start 4: 1.6 million ticks in one trench)
+        if (StateInfo.plainFluid(before)) { breakRefusal = "fluid"; return false; }
         if (!mayBreak(x, y, z)) { refusedBreaks++; breakRefusal = "rules"; return false; }
         // (Rules.fallDamage) not when it would drop the bot further than is safe
         if (dangerousBreak(x, y, z)) { fallBreaksRefused++; breakRefusal = "fall"; return false; }
@@ -1349,11 +1373,15 @@ public class Body {
         if (ATTACK_REL && screenSeen) { if (c.screenOpen()) c.closeScreen(); c.holdAttack(false); tick(); screenSeen = false; attackReleases++; }
         c.clickAttack();
         c.holdAttack(true);
-        for (int t = 0; t < maxTicks; t++) {
+        // maxTicks is digging time. A tick the client held back (Timer: a break may not end sooner than at 20 ticks a
+        // second) is not one: the limit cut every long dig off at a Timer above 1.2. A block that does not give way
+        // still ends it: held ticks beyond BREAK_HELD_MAX times the limit count again.
+        long held0 = c.breakHolds();
+        for (int t = 0; t - (BREAK_HELD ? Math.min(c.breakHolds() - held0, (long) BREAK_HELD_MAX * maxTicks) : 0) < maxTicks; t++) {
             lookAt(ax, ay, az);
             if (fh != null && t > 0) c.forceHit(fh);
             tick();
-            if (g.get(x, y, z) == 0) { c.holdAttack(false); broken++; if (BREAK_LOG != null && g.in(x, y, z)) { int ti = g.tgt[g.idx(x, y, z)]; BREAK_LOG.merge((ti == 0 ? "air:" : mcb.build.StateInfo.block[ti] == mcb.build.StateInfo.block[before] ? "target:" : "other:") + mcb.build.StateInfo.name(before).replaceAll("\\[.*", ""), 1, Integer::sum); } return true; }
+            if (brokenNow(before, g.get(x, y, z))) { c.holdAttack(false); broken++; if (BREAK_LOG != null && g.in(x, y, z)) { int ti = g.tgt[g.idx(x, y, z)]; BREAK_LOG.merge((ti == 0 ? "air:" : mcb.build.StateInfo.block[ti] == mcb.build.StateInfo.block[before] ? "target:" : "other:") + mcb.build.StateInfo.name(before).replaceAll("\\[.*", ""), 1, Integer::sum); } return true; }
             // (the crosshair has moved off the block: given up. Not for an ANYFACE break: its forced hit is what the
             // attack goes at, every tick, and the crosshair rests on whatever hides that face - the check gave up every
             // hidden break after 3 ticks, so grass, dirt and leaves the box clear could only reach from behind another
@@ -1364,10 +1392,17 @@ public class Body {
             var hit = c.lastHit();
             if (t > 2 && (fh == null || !c.ownServer()) && (hit == null || hit.x != x || hit.y != y || hit.z != z)) break;
             if (t > 2 && fh != null && c.screenOpen()) break;
+            if (t > 2 && mustBreathe()) break;   // (up for air first: the next route search does it)
         }
         c.holdAttack(false);
         tick();
-        return g.get(x, y, z) == 0;
+        return brokenNow(before, g.get(x, y, z));
+    }
+
+    /** Is a cell that held {@code before} broken, now that it holds {@code now}: nothing there, or only the water that was in it with the
+     *  block (seagrass, kelp, a waterlogged block). Water that ran into a dry block's cell does not count: that way is not free. */
+    static boolean brokenNow(int before, int now) {
+        return now == 0 || StateInfo.plainFluid(now) && !StateInfo.plainFluid(before) && (StateInfo.fluid[before] || StateInfo.dewater[before] != before);
     }
 
     /** (survival) MCB_TOOLS: break with the kit tool that fits the block (StateInfo.tool), when it is carried. */
@@ -1407,10 +1442,10 @@ public class Body {
         if (k <= 0 || k > tools.length) { if (spareTools && !mcb.build.StateInfo.cobweb[state]) bareHand(state); return; }   // (a web is cut with the sword)
         if (TOOLSCAN) { holdScanned(k, mcb.build.StateInfo.silk[state]); return; }
         int item = tools[k - 1];
-        if (spareTools && heldItem() != item && count(item) == 0) {
+        if (heldItem() != item && count(item) == 0) {
             // (the kit names one item a class: when that one is worn out, another of the class takes its place, the stone ones after an iron one)
             KitPicker.Slot next = KitPicker.best(KitPicker.scan(c), k, false);
-            if (next == null) { bareHand(state); return; }
+            if (next == null) { if (spareTools) bareHand(state); return; }
             item = tools[k - 1] = next.item();
         }
         if (heldItem() == item || count(item) == 0) return;

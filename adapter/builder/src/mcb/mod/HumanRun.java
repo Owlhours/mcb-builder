@@ -103,7 +103,6 @@ public final class HumanRun {
 
     Judge.Result judge() { return Judge.judge(layout.target, site.snapshot(mcb.mc.Convert.view(level)), new mcb.mc.GameSurvival(level)); }
 
-    /** After every server tick (the mixin): ends the run once the build is perfect. */
     private static final java.util.Set<java.util.UUID> greeted = new java.util.HashSet<>();
     private static long autotestAt = -1;
 
@@ -125,10 +124,27 @@ public final class HumanRun {
         }
     }
 
+    /**
+     * The builds and the human run of a world that was left (singleplayer: each world has a server of its own) are over. No command may ask about
+     * them: judging reads blocks, and a level hands that to its own server's thread, which has ended, and waits for it for good - the new world
+     * stood still then. (No command comes before the new server's first tick: nobody has joined yet.)
+     */
+    static void leaveOtherWorlds(MinecraftServer server) {
+        if (Job.current != null && Job.current.server != server) Job.current = null;
+        if (Job.queued != null && Job.queued.server != server) Job.queued = null;
+        if (Job.last != null && Job.last.server != server) Job.last = null;
+        HumanRun h = current;
+        if (h == null || h.server == server) return;
+        current = null;
+        h.row("GAVEUP", h.ticks(), null, "");
+    }
+
+    /** After every server tick (the mixin): ends the run once the build is perfect. */
     public static void afterTick(MinecraftServer server) {
+        leaveOtherWorlds(server);
         greet(server);
         HumanRun h = current;
-        if (h == null || h.server != server) return;
+        if (h == null) return;
         long t = h.ticks();
         if (t <= 0 || t % CHECK_EVERY != 0) return;
         Judge.Result r = h.judge();
@@ -148,13 +164,7 @@ public final class HumanRun {
         String date = h.started.format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm"));
         String replay = h.recName != null ? "human-" + stem + "__" + verdict + "__" + date + ".mcpr" : "";
         Path game = h.server.getServerDirectory();
-        try {
-            Path tsv = game.resolve("mcb-human-results.tsv");
-            if (!Files.exists(tsv)) Files.writeString(tsv, "date\tschematic\tplayer\tverdict\tticks\tminutes\tblocks\tmissing\twrong\tleft_behind\treplay\n");
-            Files.writeString(tsv, String.join("\t", h.started.toString(), h.layout.name, h.player, verdict, Long.toString(t),
-                String.format("%.1f", t / 1200.0), Long.toString(h.layout.target.blocks), Long.toString(r.missing), Long.toString(r.wrong),
-                Long.toString(r.leftover), replay) + "\n", StandardOpenOption.APPEND);
-        } catch (IOException e) { McbMod.LOG.error("[mcb] results file", e); }
+        h.row(verdict, t, r, replay);
         if (h.recName != null) {
             long stopMs = System.currentTimeMillis();
             run(h.server, "replay stop chunks named \"" + h.recName + "\"");
@@ -165,6 +175,17 @@ public final class HumanRun {
             mover.start();
             h.server.getPlayerList().broadcastSystemMessage(Component.literal("[mcb] replay: replay_recordings/" + replay + " (saving; open it from Replay Viewer)"), false);
         }
+    }
+
+    /** The run's line in the results file ({@code r} null: not judged, the cells stay empty). */
+    private void row(String verdict, long t, Judge.Result r, String replay) {
+        try {
+            Path tsv = server.getServerDirectory().resolve("mcb-human-results.tsv");
+            if (!Files.exists(tsv)) Files.writeString(tsv, "date\tschematic\tplayer\tverdict\tticks\tminutes\tblocks\tmissing\twrong\tleft_behind\treplay\n");
+            Files.writeString(tsv, String.join("\t", started.toString(), layout.name, player, verdict, Long.toString(t),
+                String.format("%.1f", t / 1200.0), Long.toString(layout.target.blocks), r == null ? "" : Long.toString(r.missing), r == null ? "" : Long.toString(r.wrong),
+                r == null ? "" : Long.toString(r.leftover), replay) + "\n", StandardOpenOption.APPEND);
+        } catch (IOException e) { McbMod.LOG.error("[mcb] results file", e); }
     }
 
     /** Waits (up to 10 min) for ServerReplay to write the recording, then moves it into replay_recordings. */

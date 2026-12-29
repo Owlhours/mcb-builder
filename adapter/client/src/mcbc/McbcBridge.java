@@ -83,6 +83,9 @@ public final class McbcBridge {
                 if (extra != ItemInfo.NONE) need.merge(BlockFacts.item(extra), perState[id], Integer::sum);
             }
             if (schem.filling != null) new mcb.build.Fill(schem, new mcb.build.Target(schem)).need().forEach((it, n) -> need.merge(BlockFacts.item(it), n, Integer::sum));
+            Map<Integer, Integer> buckets = new LinkedHashMap<>();
+            new mcb.build.Site(new mcb.build.Target(schem), 0, 0, 0, null).addFluidBuckets(buckets);
+            buckets.forEach((it, n) -> need.merge(BlockFacts.item(it), n, Integer::sum));
             return new Info(name, schem.sx, schem.sy, schem.sz, schem.nonAir(), schem.offX, schem.offY, schem.offZ, need, null);
         } catch (Exception | LinkageError e) {
             return failed(name, e.getClass().getSimpleName() + ": " + e.getMessage());

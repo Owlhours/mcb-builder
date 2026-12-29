@@ -40,6 +40,7 @@ public class TestLevel extends ClientLevel {
         TestClient.set(p, "inventory", new Inventory(p, worn));
         TestClient.set(p, "input", new ClientInput());
         TestClient.set(p, "level", lv);
+        TestClient.set(p, "type", net.minecraft.world.entity.EntityTypes.PLAYER);   // (asked whether it burns)
         TestClient.set(mc, "player", p);
         stand(p, 0.5, 64, 0.5);
         return lv;
@@ -63,6 +64,16 @@ public class TestLevel extends ClientLevel {
         cells.put(new BlockPos(x, y, z), b.defaultBlockState());
         return this;
     }
+
+    public TestLevel put(BlockState s, int x, int y, int z) {
+        cells.put(new BlockPos(x, y, z), s);
+        return this;
+    }
+
+    /** The light everywhere (15: the open sky). */
+    public void light(int l) { dark = 15 - l; }
+    private int dark;
+    @Override public int getRawBrightness(BlockPos p, int darkening) { return 15 - dark - darkening; }
 
     @Override public BlockState getBlockState(BlockPos p) { return cells.getOrDefault(p.immutable(), Blocks.AIR.defaultBlockState()); }
     @Override public FluidState getFluidState(BlockPos p) { return getBlockState(p).getFluidState(); }

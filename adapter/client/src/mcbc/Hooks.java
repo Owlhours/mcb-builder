@@ -50,6 +50,9 @@ public final class Hooks {
     /** Whether something besides a build is moving the player just now ({@link WaterHold} then leaves the player alone). */
     public static final List<BooleanSupplier> MOVING = new CopyOnWriteArrayList<>();
 
+    /** Which entities the bot counts as hostile: by default every enemy. */
+    public static volatile Predicate<net.minecraft.world.entity.Entity> foe = e -> e instanceof net.minecraft.world.entity.monster.Enemy;
+
     /** Something that holds the player as a build does. Game thread only. */
     public interface Holder {
         /** What it is doing, when no build may start now ("... is running" for the player), else null. */

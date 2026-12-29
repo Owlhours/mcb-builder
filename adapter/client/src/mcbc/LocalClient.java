@@ -158,7 +158,7 @@ public final class LocalClient implements mcb.game.Client {
     public int prey = -1;
     @Override public double[] hostiles(double r) {
         java.util.List<net.minecraft.world.entity.Entity> es = new java.util.ArrayList<>();
-        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if ((e instanceof net.minecraft.world.entity.monster.Enemy || e.getId() == prey) && e.isAlive() && e.distanceTo(player) <= r) es.add(e);
+        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if ((Hooks.foe.test(e) || e.getId() == prey) && e.isAlive() && e.distanceTo(player) <= r) es.add(e);
         double[] out = new double[es.size() * 8];
         int k = 0;
         for (var e : es) {
@@ -172,6 +172,7 @@ public final class LocalClient implements mcb.game.Client {
     @Override public boolean attackEntity(int id) { pendingAttack = id; return true; }
     /** (MCB_FIGHT) attack clicks Driver dropped because the crosshair was not on the entity. */
     public long attackMisses;
+    @Override public long attackMisses() { return attackMisses; }
     @Override public int crosshairEntity() {
         return mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult eh ? eh.getEntity().getId() : -1;
     }
@@ -214,7 +215,7 @@ public final class LocalClient implements mcb.game.Client {
     @Override public boolean usingItem() { return player.isUsingItem(); }
     @Override public int hostilesNear(double r) {
         int n = 0;
-        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if (e instanceof net.minecraft.world.entity.monster.Enemy && e.isAlive() && e.distanceTo(player) <= r) n++;
+        for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) if (Hooks.foe.test(e) && e.isAlive() && e.distanceTo(player) <= r) n++;
         return n;
     }
     @Override public int blockLight(int x, int y, int z) { return mc.level.getBrightness(net.minecraft.world.level.LightLayer.BLOCK, new BlockPos(x, y, z)); }
@@ -312,6 +313,7 @@ public final class LocalClient implements mcb.game.Client {
         return hit.getType() == HitResult.Type.BLOCK ? hit : null;
     }
     @Override public boolean isBreaking() { return mc.gameMode != null && mc.gameMode.isDestroying(); }
+    @Override public long breakHolds() { return breakHolds; }
 
     // ------------------------------------------------------------------ inputs
     @Override public void look(float yaw, float pitch) {

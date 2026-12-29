@@ -23,7 +23,11 @@ public final class Preview {
         public int[] toolCells = new int[5];
         /** (MCB_FLUIDS) Buckets for the water and lava still to be poured ({@link mcb.build.Site#bucketsNeeded}). */
         public int waterBuckets, lavaBuckets;
-        /** What the build leaves out, for the player; null when nothing. */
+        /** What is still needed of an item, the buckets of water and lava too. */
+        public int stillNeeded(int item) {
+            return need.getOrDefault(item, 0) + (item == mcb.build.ItemInfo.WATER_BUCKET ? waterBuckets : item == mcb.build.ItemInfo.LAVA_BUCKET ? lavaBuckets : 0);
+        }
+        /** (E01333) What the build leaves out, for the player; null when nothing. */
         public String leftOut;
         /** Said after it when a supply container has not been looked into. */
         static final String UNREAD = " A supply container has not been looked into yet: if it holds any of these, the build needs all of that kind. Open it first to be sure.";

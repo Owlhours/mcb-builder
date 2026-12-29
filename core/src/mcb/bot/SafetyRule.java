@@ -76,6 +76,9 @@ public final class SafetyRule {
         return p;
     }
 
+    /** The hazard radius of a build that rested beside lava or fire: they do not go away, so it goes on with the smaller one ({@code near} < 0: none set). */
+    public static int nearer(int radius, int near) { return near < 0 ? radius : Math.min(radius, near); }
+
     /** MCB_SAFETY_STAGE: "A" = stage A; null = today's profile (the default). Other values are not stages (yet): null. */
     public static String stage() { return stage(Sw.env("MCB_SAFETY_STAGE")); }
     static String stage(String v) { return v != null && v.trim().equalsIgnoreCase("A") ? "A" : null; }

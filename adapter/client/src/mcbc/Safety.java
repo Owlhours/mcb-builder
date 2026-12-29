@@ -39,13 +39,14 @@ public final class Safety {
     /** The profile in force: the config's thresholds; with MCB_SAFETY_STAGE=A in a survival
      *  launch (Config.survival), stage A of the survival profile (mcb.bot.SafetyRule.stageA: no stop on damage with
      *  FIGHT, health floor 6; no water pause with SWIM). */
-    static mcb.bot.SafetyRule.Profile profile(boolean gathered, boolean weakOk) {
+    static mcb.bot.SafetyRule.Profile profile(boolean gathered, boolean weakOk, int hazardNear) {
         mcb.bot.SafetyRule.Profile p = Config.safetyProfile();
         p.fallPause = FALL_PAUSE;
         // a gathered build in a survival launch: it fights and eats itself, and the gathering run goes on after a rest
         if (Config.survivalLaunch && gathered) {
             p = mcb.bot.SafetyRule.gathered(p, FIGHT, SWIM, LAVAGUARD);
             if (weakOk) { p.minHealth = 0; p.minFood = -1; }
+            p.hazardRadius = mcb.bot.SafetyRule.nearer(p.hazardRadius, hazardNear);
             return p;
         }
         return mcb.bot.SafetyRule.inForce(p, Config.survivalLaunch, STAGE_A ? "A" : null, FIGHT, SWIM);
@@ -62,7 +63,7 @@ public final class Safety {
         if (p == null || level == null) return "left the world";
         float was = j.lastHealth;
         if (!p.isDeadOrDying()) j.lastHealth = p.getHealth();   // (as before: a dead player's health is not kept)
-        String why = mcb.bot.SafetyRule.check(profile(j.setup.unwatched(), j.weakOk), new ClientView(level, p, was, j));
+        String why = mcb.bot.SafetyRule.check(profile(j.setup.unwatched(), j.weakOk, j.hazardNear), new ClientView(level, p, was, j));
         if (why != null) return why;
         // the owner
         // a sign the bot just placed opens the sign editor, as for a player: it closes it (blank, as Escape does)
@@ -160,7 +161,8 @@ public final class Safety {
             for (int dy = -r; dy <= r; dy++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
                 BlockState s = level.getBlockState(q.set(c.getX() + dx, c.getY() + dy, c.getZ() + dz));
                 if (s.getFluidState().is(FluidTags.LAVA) && !(j != null && j.ownLava(q))) return "lava at " + q.toShortString();
-                if (s.getBlock() instanceof BaseFireBlock) return "fire at " + q.toShortString();
+                // (a build that rested beside it goes on next to a fire: it hurts only who stands in it, and that stops the build as before)
+                if (s.getBlock() instanceof BaseFireBlock && !(j != null && j.setup.unwatched() && j.hazardNear >= 0)) return "fire at " + q.toShortString();
             }
             return null;
         }

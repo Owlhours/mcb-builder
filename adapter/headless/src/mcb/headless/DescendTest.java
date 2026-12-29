@@ -19,14 +19,17 @@ import net.minecraft.world.level.block.state.BlockState;
  * over a floor (stone, or a 5x4 field of an odd block as in CatchTest: fence, carpet, stairs, lantern, chain, slab) with
  * 64 moss blocks, and goes down with Body.blockDown toward the drop (east). One line per trial:
  * floor H ok hpLost ticks placed broken netBlocks feetY why.   Run with MCB_HARNESS_FALLS=1.
- *   java ... mcb.headless.DescendTest [heights] [floors]
+ *   java ... mcb.headless.DescendTest [heights] [floors] [ledge]
+ * ledge = what it stands on up there: stone (default), bed, trapdoor (closed, on stone), lamp (a closed trapdoor on a bed: d426c142
+ * start 3; a click on either uses it unless the bot sneaks already).
  */
 public final class DescendTest {
-    static Env env; static int gy;
+    static Env env; static int gy; static String ledge;
     static void set(int x, int y, int z, BlockState s) { env.level.setBlock(new BlockPos(x, y, z), s, 3); }
     public static void main(String[] a) throws Exception {
         String hs = a.length > 0 ? a[0] : "4,5,6,8,10,12,16,24";
         String fs = a.length > 1 ? a[1] : "stone,fence,carpet,stairs,lantern,chain,slab";
+        ledge = a.length > 2 ? a[2] : "stone";
         env = Env.boot(Paths.get(System.getenv().getOrDefault("MCB_WORK", "/work/w") + "/tmp/descendtest-" + ProcessHandle.current().pid()));
         env.setFallDamage(true); env.setBlockDrops(true);
         gy = env.level.getMinY();
@@ -48,6 +51,16 @@ public final class DescendTest {
         for (int dx = 0; dx <= 4; dx++) for (int dz = -2; dz <= 2; dz++) { set(x0 + dx, fy - 1, z0 + dz, Blocks.STONE.defaultBlockState()); if (odd != null && dx > 0) set(x0 + dx, fy, z0 + dz, odd); }
         int top = fy + H - 1 + (odd != null ? 1 : 0);   // (H to the top of the odd block's cell, as CatchTest)
         for (int y = fy; y <= top; y++) set(x0, y, z0, Blocks.STONE.defaultBlockState());
+        if (!ledge.equals("stone")) {
+            boolean trap = !ledge.equals("bed"), bed = !ledge.equals("trapdoor");
+            if (trap) set(x0, top, z0, Blocks.DARK_OAK_TRAPDOOR.defaultBlockState());   // (closed, at the bottom of its cell)
+            if (bed) {
+                int by = trap ? top - 1 : top;
+                BlockState foot = BuiltInRegistries.BLOCK.stream().filter(k -> BuiltInRegistries.BLOCK.getKey(k).getPath().equals("white_bed")).findFirst().get().defaultBlockState().setValue(net.minecraft.world.level.block.BedBlock.FACING, net.minecraft.core.Direction.WEST);
+                env.level.setBlock(new BlockPos(x0 - 1, by, z0), foot.setValue(net.minecraft.world.level.block.BedBlock.PART, net.minecraft.world.level.block.state.properties.BedPart.HEAD), 18);
+                env.level.setBlock(new BlockPos(x0, by, z0), foot, 18);
+            }
+        }
         BotClient c = env.join("Bot" + (x0 / 64) + "_" + (z0 / 64), x0 + 0.5, top + 1, z0 + 0.5);
         c.player.setHealth(20f);
         c.player.getInventory().setItem(3, new ItemStack(Items.MOSS_BLOCK, 64));

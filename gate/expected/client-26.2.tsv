@@ -15,7 +15,7 @@ irondoor	PASS	done	29	316	27	0	0	0	0	0	0	0	3	0	0	0	false	407deb09a8d469c0
 keep	PASS	done	1981	6526	2009	10	0	0	0	0	29	0	2	0	0	0	false	2cdcad3c64574d2d
 logs	PASS	done	49	626	63	12	0	0	0	0	14	0	1	0	0	0	false	1049e1b54142182
 longwall	PASS	done	66	247	66	0	0	0	0	0	0	0	1	0	0	0	false	5264a7b73e89927a
-magma	PASS	done	112	262	112	0	0	0	0	0	0	0	1	0	0	0	false	8a388934c6b90a99
+magma	PASS	done	112	420	112	0	0	0	0	0	0	0	1	0	0	0	false	7e6872ef3bb3453b
 mushroom	PASS	done	90	1033	124	25	0	0	0	0	34	0	1	0	0	0	false	d660d9431f76cedc
 pen	PASS	done	52	229	52	0	0	0	0	0	0	0	1	0	0	0	false	d3fba02be9b9e43e
 pillars	PASS	done	39	2389	79	24	0	0	0	0	36	0	1	0	4	0	false	e6bcdde7495e81f7

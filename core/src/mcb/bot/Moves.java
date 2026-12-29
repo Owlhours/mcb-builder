@@ -105,7 +105,7 @@ abstract class Moves extends BuildState {
         // (This used to be "room for a hundred steps means not shut in", which a hall or a shaft with a column in it
         // passes too; then a search to the chests with a fixed budget, which far from the chests ran out and was
         // taken for "no way": 78,000 times in 02dc970d.)
-        boolean relaxWas = relaxNext;
+        boolean relaxWas = relaxNext, offWas = towersOff;
         relaxNext = true;
         towersOff = true;
         boolean join = exitValid && witnessUsable && !exitNodes.isEmpty();
@@ -167,6 +167,7 @@ abstract class Moves extends BuildState {
         if (!ok && !certainNo) { exitUnknown++; ok = true; }
         nav.mine = keep;
         relaxNext = relaxWas;
+        towersOff = offWas;   // (undoRope walks back to its pieces without new columns, also after this question)
         System.arraycopy(path, 0, nav.path, 0, path.length);
         System.arraycopy(move, 0, nav.move, 0, move.length);
         nav.length = len; nav.goalCost = cost; nav.scaffoldMoves = sm; nav.towerMoves = tm;
@@ -439,10 +440,14 @@ abstract class Moves extends BuildState {
     static final boolean CLIMB_H_SCOPE = Sw.env("MCB_CLIMBH_SCOPE") != null;
     int climbHNow() { return CLIMB_H_SCOPE && (rules.fallDamage || !finiteSupply()) ? 0 : Nav.CLIMB_H; }
 
+    /** The tick at which a search last brought the body to rest. */
+    private long afloatAt = -1;
     boolean search(int x, int y, int z, int maxExpand) {
         careHook();
         if (Nav.SNOW_DIG) snowEscape();
-        if (!c.onGround()) settle();   // (in the air, or sliding down a ladder: wait until standing)
+        // (in the air, or sliding down a ladder: wait until standing. Afloat it never stands: once is enough until a tick has passed; for
+        // cell after cell tried from there it came to some ticks a search, 100,000 in all: 54de4e52 start 4, over a hole in a stream's bed)
+        if (!c.onGround() && !(Grid.WATERMOVE && ticks == afloatAt && inWaterCell())) { settle(); afloatAt = ticks; }
         nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
         nav.towersOn = haveTower && !towersOff && !noScaffoldNav;
         nav.climbH = cleaning ? 0 : climbHNow();
@@ -715,6 +720,9 @@ abstract class Moves extends BuildState {
         if (StateInfo.gravity[g.get(x, y + 1, z)]) return -1;
         // (broken ice leaves water behind, and water runs)
         if (StateInfo.ice[w]) return -1;
+        // (water and lava are no blocks to dig: with its hardness of 100 water came out at 3,620 ticks, which the last-resort searches allow. 23d2277e
+        // start 3 dug at the water under its feet 16 times and never got out)
+        if (StateInfo.water[w] || StateInfo.lava[w]) return -1;
         // what is broken is gone (nothing drops): only as many as the chests can make good
         if (!desperate && spare(StateInfo.item[w]) <= 0) return -1;
         if (keepPanes && StateInfo.silk[w] && g.tgt[g.idx(x, y, z)] != 0 && spare(StateInfo.item[w]) <= 0) { paneInWay = true; return -1; }
@@ -1096,6 +1104,12 @@ abstract class Moves extends BuildState {
     }
 
     boolean travel() {
+        // MCB_SHORTCOL: a walk, or a short bridge to a piece beside a roof, goes as before. Given up is only a piece whose way wants
+        // more than the climb that failed had (not one refused while the blocks still stand in a column under the bot).
+        if (heldOnly && (nav.scaffoldMoves > count(scaffoldItem) || nav.towerMoves > count(towerItem))) {
+            if (nav.scaffoldMoves + nav.towerMoves > noteBlocks) climbRefused = true;
+            return false;
+        }
         String old = enter("travel");
         int tx0 = cx(), ty0 = cy(), tz0 = cz(), tsteps = nav.length;   // (huge: Trace2)
         boolean tok = false;
@@ -1233,13 +1247,15 @@ abstract class Moves extends BuildState {
                 // again, so that the next way is planned without that kind. The clean-up kept planning a scaffolding
                 // column to its last piece with none left, failing at once each time, until the time was up (bc49ece0).
                 if (!pOk && !depot && count(scaffoldItem) == 0) checkScaffold();
+                if (!pOk && count(scaffoldItem) == 0) ranOut();
                 if (!pOk) return fail("pillar at " + rel(x, y, z) + " have=" + count(scaffoldItem) + " cell=" + StateInfo.name(g.get(x, y, z)) + " below=" + StateInfo.name(g.get(x, y - 1, z)));
                 i++;
             } else if (m == Nav.BRIDGE) {
                 // (SNOWDIG) a bridge over powder snow: the powder snow in the floor cell (and at feet and head height) goes first
                 if (Nav.SNOW_DIG && !snowDig(path[i * 3], path[(i - 1) * 3 + 1] - 1, path[(i - 1) * 3 + 1] + 1, path[i * 3 + 2]))
                     return fail("snow before bridge at " + rel(path[i * 3], path[(i - 1) * 3 + 1] - 1, path[i * 3 + 2]));
-                boolean bOk = bridge(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 2]);
+                boolean bOk = path[i * 3 + 1] > path[(i - 1) * 3 + 1] ? lowStep(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 2])
+                    : bridge(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 2]);
                 if (bOk) rope.add(new int[] {Nav.BRIDGE, path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2], path[i * 3], path[i * 3 + 1], path[i * 3 + 2], g.idx(path[i * 3], path[i * 3 + 1] - 1, path[i * 3 + 2])});
                 if (!bOk) return fail("bridge from " + rel(path[(i - 1) * 3], path[(i - 1) * 3 + 1], path[(i - 1) * 3 + 2]) + " to " + rel(path[i * 3], path[i * 3 + 1], path[i * 3 + 2]) + " on=" + StateInfo.name(g.get(path[(i - 1) * 3], path[(i - 1) * 3 + 1] - 1, path[(i - 1) * 3 + 2])));
                 i++;
@@ -1264,8 +1280,9 @@ abstract class Moves extends BuildState {
                 // block below, air, is "mined" and the bot stays put: livelock seen on a35bd500 for 160k ticks)
                 int w = g.get(x, y - 1, z);
                 if (!centre(x, y - (g.stand16(x, y - 1, z) > 0 ? 1 : 0), z)) return fail("centre before mining down at " + rel(x, y, z));
+                // (water in the own cell is nothing to break: the bot hacked at it for 2,000 ticks, its head under, and drowned; 60a10dbb)
                 int onTop = g.get(x, y, z);
-                if (onTop != 0 && StateInfo.noCollision[onTop]) breakBlock(x, y, z, x + 0.5, y + 0.03, z + 0.5, Math.max(40, breakTicks(onTop)));
+                if (onTop != 0 && StateInfo.noCollision[onTop] && !StateInfo.fluid[onTop]) breakBlock(x, y, z, x + 0.5, y + 0.03, z + 0.5, Math.max(40, breakTicks(onTop)));
                 if (!breakBlock(x, y - 1, z, x + 0.5, y - 1 + Math.max(1, StateInfo.anyTop[w]) / 16.0, z + 0.5, Math.max(80, breakTicks(w) + 20))) return fail("mine down at " + rel(x, y - 1, z));
                 mined++;
                 spent(w);
@@ -1279,7 +1296,17 @@ abstract class Moves extends BuildState {
             } else if (m == Nav.MINE) {
                 int x = path[i * 3], y = path[i * 3 + 1], z = path[i * 3 + 2];
                 boolean mOk = true;
-                for (int yy = y + 1; yy >= y && mOk; yy--) {
+                // (WET_LID) out of the water one up: the lid over the own cell, then the swim out
+                int lx = path[(i - 1) * 3], ly = path[(i - 1) * 3 + 1], lz = path[(i - 1) * 3 + 2];
+                if (Nav.WET_LID && y == ly + 1 && (lx != x || lz != z) && g.swimCell(lx, ly, lz)) {
+                    if (!breakLid(lx, ly + 2, lz)) return fail("lid over the water at " + rel(lx, ly + 2, lz));
+                    if (!swim(path, i, i + 1)) return fail("out from under the lid " + rel(x, y, z) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
+                    i++;
+                    continue;
+                }
+                // (MINE_HEAD) from soul sand, a slab ... the head goes through the third cell
+                boolean third = Nav.MINE_HEAD && path[(i - 1) * 3 + 1] == y && c.onGround() && c.y() + 1.8 > y + 2 + StateInfo.anyBottom[g.get(x, y + 2, z)] / 16.0 + 1e-3;
+                for (int yy = third ? y + 2 : y + 1; yy >= y && mOk; yy--) {
                     int w = g.get(x, yy, z);
                     if (w == 0 || StateInfo.noCollision[w]) continue;
                     settle();
@@ -1317,6 +1344,7 @@ abstract class Moves extends BuildState {
                 boolean tOk = tower(x, path[(i - 1) * 3 + 1], z, toY);
                 if (nTowerBlocks > had) roped += ropeIn(x, z, toY);
                 if (!tOk && !depot && count(towerItem) == 0) checkScaffold();
+                if (!tOk && count(towerItem) == 0) ranOut();
                 if (!tOk) return fail("tower at " + rel(x, toY, z) + " from y=" + (path[(i - 1) * 3 + 1] - g.oy) + " have=" + count(towerItem) + " pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz));
                 i = j;
             } else if (m == Nav.WING || m == Nav.STILT) {
@@ -1417,6 +1445,23 @@ abstract class Moves extends BuildState {
 
     long laddersUsed;
     public long swimSteps, swimTicks;
+
+    /** (WET_LID) blocks over the water broken from the water */
+    public long wetLids;
+    /** Afloat, five times as slow as standing; what goes is put back at the end. */
+    boolean breakLid(int x, int y, int z) {
+        int w = g.get(x, y, z);
+        if (w == 0 || StateInfo.walkThrough[w]) return true;
+        if (nav.comesDown(x, y, z)) return false;   // (it may have come since the search)
+        var e = c.eye();
+        if (!findBreak(x, y, z, e.x, e.y, e.z, click) || !breakBlock(x, y, z, click.ax, click.ay, click.az, breakTicks(w) * Nav.WET_BREAK + 60)) return false;
+        mined++; wetLids++;
+        spent(w);
+        log("broke the lid over the water, " + StateInfo.name(w) + " at " + rel(x, y, z));
+        int ci = g.idx(x, y, z);
+        if (g.tgt[ci] != 0 && !scaffold.contains(ci)) { deferred.add(ci); brokenOut.add(ci); }
+        return true;
+    }
 
     /** (SWIM) Through route cells from..to-1 that the planner reached by swimming: forward with jump held (it keeps the
      *  head at the surface and lifts the player out over a bank one block up), no sprint; a water cell counts as reached
@@ -1902,9 +1947,14 @@ abstract class Moves extends BuildState {
         try { return pillarImpl(x, y, z); } finally { activity = old; }
     }
 
+    /** (LOW_PILLAR) loose blocks put on soul sand or mud from standing on it */
+    public long lowPillars;
     boolean pillarImpl(int x, int y, int z) {
+        lendNext();
         if (count(scaffoldItem) == 0) return false;
-        if (!hold(scaffoldItem) || !centre(x, y, z)) return false;
+        // (LOW_PILLAR) from soul sand the block goes on top of it: the bot stands in the cell below the block's
+        boolean low = Nav.LOW_PILLAR && cy() == y - 1 && Nav.lowTop(g.get(x, y - 1, z));
+        if (!hold(scaffoldItem) || !centre(x, low ? y - 1 : y, z)) return false;
         settle();
         double y0 = c.y();
         c.look(c.yaw(), 90);
@@ -1921,7 +1971,7 @@ abstract class Moves extends BuildState {
             if (c.onGround() && n > 2) break;
         }
         c.releaseKeys();
-        if (ok) { placed++; addScaffold(x, y, z); nPillarMoves++; }
+        if (ok) { placed++; addScaffold(x, y, z); nPillarMoves++; if (low) lowPillars++; }
         else fail("pillar: no block appeared; y0=" + String.format("%.2f", y0 - g.oy) + " now=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " hit=" + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z) + "/" + c.lastHit().faceName()) + " above=" + StateInfo.name(g.get(x, y + 2, z)) + "," + StateInfo.name(g.get(x, y + 3, z)));
         settle();
         return ok;
@@ -1972,7 +2022,42 @@ abstract class Moves extends BuildState {
         try { return bridgeImpl(px, py, pz, x, z); } finally { activity = old; }
     }
 
+    /** (LOW_STEP) loose blocks put beside a low floor to step up onto */
+    public long lowSteps;
+    /** (LOW_STEP) Standing low in cell (px,py,pz): a loose block into (x,py,z), on top of what is under that cell, and up onto it. Sneaking, so
+     *  that the click does not work a trapdoor. */
+    boolean lowStep(int px, int py, int pz, int x, int z) {
+        String old = enter("bridge");
+        try {
+            lendNext();
+            if (count(scaffoldItem) == 0 || !hold(scaffoldItem) || !centre(px, py, pz)) return false;
+            settle();
+            c.keys(false, false, false, false, false, true, false);
+            for (int n = 0; n < 3; n++) tick();
+            var e = c.eye();
+            boolean ok = false;
+            if (findClick(x, py, z, scaffoldState, null, e.x, e.y, e.z, true, 1, click)) {   // (1: the neighbour below)
+                c.look(click.yaw, click.pitch);
+                // (ANYFACE's point is the one nearest the eye, seen or not: over the edge of the own floor the look alone meets that floor)
+                if (click.forced) c.forceHit(new mcb.game.Hit(click.ax, click.ay, click.az, click.face, click.nx, click.ny, click.nz, false));
+                c.clickUse();
+                tick();
+                ok = g.get(x, py, z) != 0;
+                if (!ok && verbose) log("low step: nothing placed at " + rel(x, py, z) + ", hit " + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z) + " face " + c.lastHit().face) + " look " + click.yaw + "/" + click.pitch + " aim " + String.format("%.2f,%.2f,%.2f", click.ax - g.ox, click.ay - g.oy, click.az - g.oz) + " eye " + String.format("%.2f,%.2f,%.2f", e.x - g.ox, e.y - g.oy, e.z - g.oz) + " sneaking " + c.sneaking());
+            } else if (verbose) log("low step: no click at " + rel(x, py - 1, z) + " " + StateInfo.name(g.get(x, py - 1, z)) + " from eye " + String.format("%.2f,%.2f,%.2f", e.x - g.ox, e.y - g.oy, e.z - g.oz));
+            c.releaseKeys();
+            tick();
+            if (!ok) return false;
+            placed++; nBridgeMoves++; lowSteps++;
+            if (scaffoldState == lentState) lentBlocks++;
+            addScaffold(x, py, z);
+            one[0] = x; one[1] = py + 1; one[2] = z;
+            return follow(one, 0, 1);
+        } finally { activity = old; }
+    }
+
     boolean bridgeImpl(int px, int py, int pz, int x, int z) {
+        lendNext();
         if (count(scaffoldItem) == 0) return false;
         int dir = x > px ? 0 : x < px ? 1 : z > pz ? 2 : 3;
         if (!hold(scaffoldItem) || !lean(px, py, pz, dir)) { fail("bridge: lean failed pos=" + String.format("%.2f,%.2f,%.2f", c.x() - g.ox, c.y() - g.oy, c.z() - g.oz) + " ground=" + c.onGround() + " sneak=" + c.sneaking()); endLean(); return false; }
@@ -1998,6 +2083,7 @@ abstract class Moves extends BuildState {
         c.releaseKeys();
         placed++;
         nBridgeMoves++;
+        if (scaffoldState == lentState) lentBlocks++;
         addScaffold(x, py - 1, z);
         one[0] = x; one[1] = py; one[2] = z;
         return follow(one, 0, 1);
@@ -2019,7 +2105,7 @@ abstract class Moves extends BuildState {
             if (!scaffold.contains(g.idx(x, yy, z))) break;
             // something thin lying on top of the block (it would not survive the block's removal anyway)
             int onTop = g.get(x, yy + 1, z);
-            if (onTop != 0 && StateInfo.noCollision[onTop]) breakBlock(x, yy + 1, z, x + 0.5, yy + 1.03, z + 0.5, Math.max(40, breakTicks(onTop)));
+            if (onTop != 0 && StateInfo.noCollision[onTop] && !StateInfo.fluid[onTop]) breakBlock(x, yy + 1, z, x + 0.5, yy + 1.03, z + 0.5, Math.max(40, breakTicks(onTop)));
             if (!breakBlock(x, yy, z, x + 0.5, yy + 1, z + 0.5, Math.max(80, breakTicks(g.get(x, yy, z))))) return false;
         }
         for (int n = 0; n < 200 && !(c.onGround() && cy() <= targetY); n++) tick();
@@ -2185,18 +2271,23 @@ abstract class Moves extends BuildState {
     public long breaths, breathFails, breathTicks;
     private long breatheAgain;
 
-    boolean mustBreathe() { return BREATHE && headUnder > BREATHE_AFTER && ticks >= breatheAgain && !c.dead(); }
+    /** While it goes up for air: its own digging then does not stop for want of air. */
+    private boolean breathing;
+    @Override boolean mustBreathe() { return BREATHE && !breathing && headUnder > BREATHE_AFTER && ticks >= breatheAgain && !c.dead(); }
 
     /** To the nearest air, through water (and natural ground, when there is no open way), then afloat until the lungs are full. */
     void breathe() {
         long t0 = ticks;
         int x0 = cx(), y0 = cy(), z0 = cz();
         boolean out = false;
-        for (int tries = 0; tries < 4 && !out && !c.dead(); tries++) {
-            int[] way = airWay();
-            if (way == null) break;
-            out = swimUpBy(way);
-        }
+        breathing = true;
+        try {
+            for (int tries = 0; tries < 4 && !out && !c.dead(); tries++) {
+                int[] way = airWay();
+                if (way == null) break;
+                out = swimUpBy(way);
+            }
+        } finally { breathing = false; }
         if (out) {
             // (the surface is left again by its bank, also one block up: from here on the search may, and the jump in water carries the body over it)
             nav.swimUp = true;
@@ -2255,7 +2346,8 @@ abstract class Moves extends BuildState {
     private boolean swimUpBy(int[] way) {
         for (int i = 0; i < way.length; i += 3) {
             int x = way[i], y = way[i + 1], z = way[i + 2];
-            for (int k = 0; k < 2; k++) if (!StateInfo.walkThrough[g.get(x, y + k, z)]) {
+            // (not the cell it is in: c5215ade stood in the bowl of a hopper with open water above, dug at that hopper and drowned)
+            for (int k = 0; i > 0 && k < 2; k++) if (!StateInfo.walkThrough[g.get(x, y + k, z)]) {
                 var e = c.eye();
                 if (!findBreak(x, y + k, z, e.x, e.y, e.z, click)) return false;
                 pitAllow = new int[] {x, y + k, z}; pitIce = true;

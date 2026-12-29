@@ -799,7 +799,7 @@ final class TacticalHud {
                 }
                 rows++;
                 int needN = e.getValue();
-                if (plan != null) needN = plan.need.getOrDefault(McbcBridge.itemId(e.getKey()), 0);
+                if (plan != null) needN = plan.stillNeeded(McbcBridge.itemId(e.getKey()));
                 int have = McbcBridge.carried(e.getKey()) + stock.count(e.getKey());
                 boolean shortOf = have < needN;
                 anyShort |= shortOf;

@@ -227,4 +227,41 @@ class JudgeTest {
             assertEquals(1, Judge.judge(t, new char[] {v, v, 0, 0, p, v, p, p}).wrong);
         } finally { StateInfo.blockName[SimplePalette.TORCH] = was; }
     }
+
+    /**  a wild vine that came in during the build is not left over; one that stood there from the start, or stone, is. */
+    @Test void whatGrewInFromOutsideIsNotLeftOver() {
+        String was = StateInfo.blockName[SimplePalette.TORCH];
+        StateInfo.blockName[SimplePalette.TORCH] = "vine";
+        try {
+            char v = (char) SimplePalette.TORCH, p = (char) SimplePalette.PLANKS;
+            char[] target = {0, 0, 0, 0, p, p, p, p};
+            Target t = new Target(new Schem(4, 2, 1, target));
+            mcb.bot.Grid g = new mcb.bot.Grid(10, 64, 20, 4, 2, 1, target, 2, 2, 2, 3, SimplePalette.PLANKS);
+            g.cur[g.idx(12, 64, 20)] = v;      // from the start
+            g.set(12, 64, 20, v);
+            g.set(10, 64, 20, v);              // came in
+            g.set(11, 64, 20, p);              // a block, not a growth
+            java.util.BitSet in = g.grewInBox();
+            assertEquals("{0}", in.toString());
+            Judge.Result r = Judge.judge(t, new char[] {v, p, v, 0, p, p, p, p}, Judge.defaultSurvival, null, null, in);
+            assertEquals(1, r.grewIn);
+            assertEquals(2, r.leftover);
+            assertEquals(3, Judge.judge(t, new char[] {v, p, v, 0, p, p, p, p}).leftover);
+            assertTrue(Judge.judge(t, new char[] {v, 0, 0, 0, p, p, p, p}, Judge.defaultSurvival, null, null, in).pass);
+            // cleared, then grown in again: the wild one there no longer counts
+            g.set(12, 64, 20, 0); g.now += 100; g.set(12, 64, 20, v);
+            assertEquals("{0, 2}", g.grewInBox().toString());
+            // a block where it stood ends it
+            g.set(10, 64, 20, p); g.set(10, 64, 20, v);
+            assertEquals("{2}", g.grewInBox().toString());
+            // a refused break: the client shows air, the server puts the block back: it did not grow
+            g.now += 1000; g.set(12, 64, 20, 0); g.now += 20; g.set(12, 64, 20, v);
+            assertEquals("{}", g.grewInBox().toString());
+            // what the bot has in its hand it may have put there itself
+            g.set(12, 64, 20, 0); g.now += 1000; g.ownPlaced = s -> s == v; g.set(12, 64, 20, v);
+            assertEquals("{}", g.grewInBox().toString());
+            g.ownPlaced = null; g.set(12, 64, 20, 0); g.now += 1000; g.set(12, 64, 20, v);
+            assertEquals("{2}", g.grewInBox().toString());
+        } finally { StateInfo.blockName[SimplePalette.TORCH] = was; }
+    }
 }

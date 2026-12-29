@@ -113,10 +113,12 @@ public final class ClientOracle extends mcb.game.Oracle {
     private BlockPos scratch;
 
     /** A 5 x 5 x 5 spot of air near the top of the world, in a loaded chunk next to the player. */
-    private BlockPos scratch() {
+    BlockPos scratch() {
         ClientLevel level = client.level();
         int top = level.getMaxY() - 3;
-        if (scratch != null && allAir(level, scratch)) return scratch;
+        // (loaded still: a chunk the bot has gone far from reads as air, and what is put there does not read back - a torch or rail met first out
+        // there then stood on nothing, and all of its kind stayed out of the build)
+        if (scratch != null && LocalClient.loaded(level, scratch.getX(), scratch.getZ()) && allAir(level, scratch)) return scratch;
         int px = (int) Math.floor(client.x()), pz = (int) Math.floor(client.z());
         for (int dy = 0; dy < 40; dy += 5) for (int d = 0; d < 32; d += 5) {
             BlockPos p = new BlockPos(px + d, top - dy, pz);
@@ -151,7 +153,7 @@ public final class ClientOracle extends mcb.game.Oracle {
         return floats[stateId] == 1;
     }
 
-    private static final Block[] BASES = {Blocks.STONE, Blocks.DIRT, Blocks.FARMLAND, Blocks.SAND, Blocks.SOUL_SAND, Blocks.END_STONE, Blocks.JUNGLE_LOG};
+    private static final Block[] BASES = mcb.mc.BlockFacts.tableBases();
 
     @Override public char[] table(int itemId) {
         Item item = mcb.mc.BlockFacts.item(itemId);

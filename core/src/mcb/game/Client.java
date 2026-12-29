@@ -90,6 +90,8 @@ public interface Client {
     Hit lastHit();
     /** Whether a block is being broken (the attack button held on it). */
     boolean isBreaking();
+    /** Ticks so far whose break was held back so that it does not finish sooner than at 20 ticks a second (a Timer). */
+    default long breakHolds() { return 0; }
 
     // ---------------------------------------------------------------- input for the next tick
     void look(float yaw, float pitch);
@@ -157,6 +159,8 @@ public interface Client {
     /** (MCB_FIGHT) The id of the entity under the real crosshair as of the last tick (the vanilla client's pick: view ray,
      *  entity interaction range, blocks in front stop it); -1 none or unknown. */
     default int crosshairEntity() { return -1; }
+    /** (MCB_FIGHT) How many attacks were dropped so far because the crosshair was not on the entity. */
+    default long attackMisses() { return 0; }
     /** (MCB_FIGHT) Keep {@link #crosshairEntity} up to date (on while fighting). */
     default void trackCrosshair(boolean on) { }
     /** (survival3, MCB_FIGHT) The attack strength (cooldown) 0..1 as the vanilla client shows it (1 = fully charged). */

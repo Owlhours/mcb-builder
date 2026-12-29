@@ -80,6 +80,13 @@ class SafetyRuleTest {
         assertEquals("in lava or on fire", SafetyRule.check(SafetyRule.gathered(CLIENT, true, true, true), v));
     }
 
+    /** Rested beside lava: the smaller radius counts from then on, never a larger one than the settings'. */
+    @Test void restedBesideLavaItStopsOnlyNextToIt() {
+        assertEquals(4, SafetyRule.nearer(4, -1));
+        assertEquals(1, SafetyRule.nearer(4, 1));
+        assertEquals(0, SafetyRule.nearer(0, 1));
+    }
+
     /** Rested, nothing heals it any more, and it goes on: only death, lava, a fall or a player stop it then (mcbc.Safety, weakOk). */
     @Test void goingOnWeakIsNotStoppedByWeakness() {
         SafetyRule.Profile p = SafetyRule.gathered(CLIENT, true, true);

@@ -155,21 +155,50 @@ public final class Job {
     boolean resumeAsked;
     /** Set by whoever fetches for the build when it has rested the player and nothing heals it any more ({@link Safety#profile}). */
     boolean weakOk;
+    /** A gathered build that already rested beside lava or fire: it stops for lava only this near (blocks) and for fire only when burning; -1: as the settings say. */
+    int hazardNear = -1;
     /** What {@link #plan} or the build's start decided about its grass cells ({@link BuildSetup#grassDirt}; null: nothing). */
     String grassText;
     /** What whoever started it asks of it. */
     final BuildSetup setup;
+    /** Part of it stands already, whatever broke it off (a death, a restart): what the last builder of it left standing is this one's own too. Apart from
+     *  {@link #goesOn}: this one starts with the full number of temporary blocks. */
+    boolean begunBefore;
+    /** It starts without temporary blocks of its own: the build uses every kind of them itself. */
+    boolean noTemp;
 
     /** The temporary blocks a round of a build left standing: cell to what stands there. */
     record LeftTemp(String name, int x, int y, int z, Map<Long, Integer> cells) { }
     private static volatile LeftTemp leftTemp;
+    /** What the round before left, until this one has taken it over. */
+    LeftTemp before;
+    private boolean tempNoted;
 
-    /** How many temporary blocks of its own the last round left standing. */
-    public static int leftStanding() { LeftTemp l = leftTemp; return l == null ? 0 : l.cells.size(); }
+    LeftTemp leftBefore() { return setup.goesOn() || begunBefore ? leftTemp : null; }
+
+    private int takeBefore() {
+        int n = takeOver(builder, before, name, ox, oy, oz);
+        before = null;
+        return n;
+    }
+
+    /** What stands of its temporary blocks, for the next builder of this build. {@code broken}: it did not come to its end. */
+    private void noteTemp(boolean broken) {
+        takeBefore();   // (the round ended early: they are still there for the next one)
+        leftTemp = leave(builder, name, ox, oy, oz);
+        brokenOff = broken;
+        tempNoted = true;
+    }
+    private static volatile boolean brokenOff;
+
+    /** How many temporary blocks of its own the last round that came to its end left standing. */
+    public static int leftStanding() { LeftTemp l = leftTemp; return l == null || brokenOff ? 0 : l.cells.size(); }
 
     static LeftTemp leave(Builder b, String name, int x, int y, int z) {
         Map<Long, Integer> cells = new java.util.HashMap<>();
-        for (int i : b.tempCells()) cells.put(BlockPos.asLong(b.g.xOf(i), b.g.yOf(i), b.g.zOf(i)), (int) b.g.cur[i]);
+        // (stopped while it took a block of the build out to get at a cell behind it: that one is no temporary block)
+        for (int i : b.tempCells()) if (b.g.tgt[i] == 0 || StateInfo.canon[b.g.cur[i]] != StateInfo.canon[b.g.tgt[i]])
+            cells.put(BlockPos.asLong(b.g.xOf(i), b.g.yOf(i), b.g.zOf(i)), (int) b.g.cur[i]);
         return new LeftTemp(name, x, y, z, cells);
     }
 
@@ -183,6 +212,15 @@ public final class Job {
             if (b.g.in(cx, cy, cz) && b.g.cur[b.g.idx(cx, cy, cz)] == e.getValue()) b.adoptStray(b.g.idx(cx, cy, cz));
         }
         return (int) (b.adopted - before);
+    }
+
+    /** The buckets a build that pours {@code water} and {@code lava} has too few of (null: none). One of water does: it is filled again. */
+    static String bucketsShort(int water, int lava, Map<Integer, Integer> have) {
+        List<String> out = new ArrayList<>();
+        if (water > 0 && have.getOrDefault(mcb.build.ItemInfo.WATER_BUCKET, 0) == 0) out.add(water + " " + itemName(mcb.build.ItemInfo.WATER_BUCKET));
+        int l = lava - have.getOrDefault(mcb.build.ItemInfo.LAVA_BUCKET, 0);
+        if (l > 0) out.add(l + " " + itemName(mcb.build.ItemInfo.LAVA_BUCKET));
+        return out.isEmpty() ? null : String.join(", ", out);
     }
 
     /** Temporary blocks too few to start with {@code loose} of them. */
@@ -366,7 +404,14 @@ public final class Job {
         return setup.autoFill() && AutoFill.allowed(mc) || SupplyStock.stock(supplies).count(mcb.mc.BlockFacts.item(item)) > 0;
     }
 
-    /** What the build leaves out, the box as it is now: {@code had} says which items the player has any of. */
+    /** (E01333) What the build leaves out, the box as it is now: {@code had} says which items the player has any of. */
+    /** What is left out, with the water deeper than one layer (MCB_DEEPOUT). */
+    private String withDeepWater(String text) {
+        if (wanted.deepWater == 0) return text;
+        String w = wanted.deepWater + " water blocks (water deeper than one layer)";
+        return text == null ? w : text + "; " + w;
+    }
+
     private LeftOut leftOut(net.minecraft.world.level.Level level, java.util.function.IntPredicate had) {
         Map<Integer, Integer> lack = new java.util.HashMap<>(gaps);
         if (setup.grassDirt()) lack.remove(grassItem());   // (dirt goes there instead: no cell is left out for it)
@@ -378,7 +423,7 @@ public final class Job {
         char[] now = site.snapshot(mcb.mc.Convert.view(level));
         char[] above = level.isOutsideBuildHeight(site.oy + target.sy) ? null : site.aboveLayer(mcb.mc.Convert.view(level));
         Judge.Result r = Judge.judge(target, now, new mcb.mc.GameSurvival(level), above,
-            setup.grassDirt() ? mcb.build.GrassSpread.reachBuilt(target, now, around(level)) : null);
+            setup.grassDirt() ? mcb.build.GrassSpread.reachBuilt(target, now, around(level)) : null, grid == null ? null : grid.grewInBox());
         // (MCB_FLUIDS) The bot pours: a source or waterlogged cell it did not fill fails the build. (The judge's own
         // count leaves fluid cells out, and its 3 % a section would pass one missing source anyway.)
         if (Target.FLUIDS && target.fluid != null) {
@@ -457,7 +502,7 @@ public final class Job {
         }
         mcb.build.GapList not = new mcb.build.GapList().addAll(notBuilt);
         if (fill != null) not.addAll(fill.withoutFiller()).addAll(mcb.build.Fill.lacking(fillLack, Job::itemName, gapWhy::get));
-        p.leftOut = out.text(Job::itemName, gapWhy::get, not);
+        p.leftOut = withDeepWater(out.text(Job::itemName, gapWhy::get, not));
         for (var e : need.entrySet()) {
             int have = carried.getOrDefault(e.getKey(), 0);
             p.need.put(e.getKey(), e.getValue());
@@ -792,6 +837,8 @@ public final class Job {
         if (next.layoutProblem != null) { if (next.unreachable != null) Blocked.show(mc, next.unreachable.pos, next.unreachable.other); notAgainYet("cannot start again: " + next.layoutProblem, asked); return; }
         if (next.plan().unloadedChunks > 0) { notAgainYet("cannot start again yet: parts of the site are not loaded; come closer, then /mcbc resume", asked); return; }
         next.deaths = deaths;
+        next.begunBefore = true;
+        next.noTemp = noTemp;
         next.gaps.putAll(gaps);
         next.gapWhy.putAll(gapWhy);
         next.fill = fill;   // (it knows what is in already)
@@ -830,6 +877,8 @@ public final class Job {
             endText = "the bot crashed: " + t + " (details in the log)";
             McbcMod.LOG.error("[mcbc] the bot crashed", t);
         } finally {
+            // (stopped by a death or crashed: without it the build gone on with took its own pillars for ground in the way)
+            if (builder != null && !tempNoted) try { noteTemp(true); } catch (Throwable e) { McbcMod.LOG.warn("[mcbc] its temporary blocks could not be noted", e); }
             finished = true;
             client.finish();
         }
@@ -934,7 +983,7 @@ public final class Job {
                     shortList.add("1 " + suffix.substring(1) + " (for " + work[kind] + (kind == 4 ? " farmland)" : " dirt path)"));
             }
             int loose = have.getOrDefault(site.scaffoldItem, 0), tower = have.getOrDefault(mcb.build.ItemInfo.SCAFFOLDING, 0);
-            int fewer = tempShort(loose, setup.tempLeast(), setup.goesOn());
+            int fewer = tempShort(loose, noTemp ? 0 : setup.tempLeast(), setup.goesOn());
             if (fewer > 0) shortList.add(fewer + " " + itemName(site.scaffoldItem) + " (temporary blocks: any of moss, dirt, netherrack, cobblestone ... the build does not use)");
             if (tower < 16 && setup.scaffolding()) shortList.add((16 - tower) + " scaffolding");
             // short, and some of what was dropped still lies there (up on the build, out of walking reach): climb to it
@@ -959,12 +1008,15 @@ public final class Job {
             phase = "short of materials";
             return;
         }
-        leftOutText = out.text(Job::itemName, gapWhy::get, notBuilt);
+        leftOutText = withDeepWater(out.text(Job::itemName, gapWhy::get, notBuilt));
         if (leftOutText != null) Driver.say("left out of the build: " + leftOutText);
+        String dry = bucketsShort(site.bucketsNeeded(mcb.mc.Convert.view(level), false), site.bucketsNeeded(mcb.mc.Convert.view(level), true), have);
+        if (dry != null) Driver.say("short of " + dry + ": the build goes on, but what is not poured counts as missing at its end");
 
         if (fill != null) startFill(level, have);
 
         builder = new Builder(client, grid, site, oracle, Rules.client(Config.maxFall16));
+        before = leftBefore();
         builder.maxTicks = Long.MAX_VALUE;
         addFoods(builder.foods);   // (MCB_EAT, on by default) what the bot may eat from its inventory
         // a survival launch: the kit (best tool of each class, the sword) from the inventory, as
@@ -985,12 +1037,8 @@ public final class Job {
 
         // (once its own work is through, not before: taken over at the start they cost the temporary blocks the build itself was short of, 78 and 46 cells
         // missing where 2 and none had been)
-        LeftTemp before = setup.goesOn() ? leftTemp : null;
-        boolean[] asked = {false};
-        if (before != null) builder.helpClean = () -> {
-            if (asked[0]) return false;
-            asked[0] = true;
-            int n = takeOver(builder, before, name, ox, oy, oz);
+                if (before != null) builder.helpClean = () -> {
+            int n = takeBefore();
             if (n > 0) McbcMod.event(n + " temporary blocks of the round before are taken over");
             return n > 0;
         };
@@ -1026,8 +1074,7 @@ public final class Job {
         builder.run();
         String contents = fill == null ? "" : fillUp(level);
         phase = "finished: " + builder.status;
-        if (!asked[0]) takeOver(builder, before, name, ox, oy, oz);   // (the round ended early: they are still there for the next one)
-        leftTemp = leave(builder, name, ox, oy, oz);
+        noteTemp(false);
         result = judge(level);
         // (BuildSetup.strict) every cell right, not 3 % per section; the section count stays the judge's, for reference
         if (setup.strict()) result.pass = result.passStrict;

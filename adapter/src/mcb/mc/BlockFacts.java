@@ -44,6 +44,15 @@ public final class BlockFacts {
     public static final boolean LAVA_GUARD = mcb.bot.Sw.env("MCB_LAVAGUARD") != null;
     /** (survival3) MCB_TILL: see Builder.TILL. */
     public static final boolean TILL = mcb.bot.Sw.env("MCB_TILL") != null;
+    /** MCB_MULTIFACE: see StateInfo.multiFace. */
+    static final boolean MULTI_FACE = mcb.bot.Sw.env("MCB_MULTIFACE") != null;
+    /** MCB_MUSHROOM (see Builder.MUSHROOM): the oracles try items on mycelium too, once nothing else takes them (in daylight a mushroom goes nowhere else). */
+    public static final boolean MUSHROOM = mcb.bot.Sw.env("MCB_MUSHROOM") != null;
+    /** The blocks the oracles' tables ({@link mcb.game.Oracle#table}) try an item on, one after the other until one takes it. */
+    public static Block[] tableBases() {
+        Block[] b = {Blocks.STONE, Blocks.DIRT, Blocks.FARMLAND, Blocks.SAND, Blocks.SOUL_SAND, Blocks.END_STONE, Blocks.JUNGLE_LOG, Blocks.MYCELIUM};
+        return MUSHROOM ? b : java.util.Arrays.copyOf(b, b.length - 1);
+    }
     /** (survival) MCB_SNOWGUARD: powder snow is an obstacle (not walked into, not stood in). */
     public static final boolean SNOW_GUARD = mcb.bot.Sw.env("MCB_SNOWGUARD") != null;
     private BlockFacts() { }
@@ -241,6 +250,12 @@ public final class BlockFacts {
                 if (s.hasProperty(BlockStateProperties.SEGMENT_AMOUNT)) first = s.setValue(BlockStateProperties.SEGMENT_AMOUNT, 1);
             }
             StateInfo.firstState[i] = (char) Block.getId(first);
+            if (b instanceof MultifaceBlock || b instanceof VineBlock) {
+                int m = 0;
+                for (Direction d : Direction.values()) if (s.getValueOrElse(net.minecraft.world.level.block.PipeBlock.PROPERTY_BY_DIRECTION.get(d), false)) m |= 1 << d.get3DDataValue();
+                StateInfo.faces[i] = (byte) m;
+                StateInfo.facesHang[i] = b instanceof VineBlock;
+            }
             // (MCB_TOOLWORK) farmland and dirt paths: no item places them in survival (their items are creative-only); a
             // player places dirt and uses a hoe / shovel on its top (HoeItem.TILLABLES, ShovelItem.FLATTENABLES)
             if (b == Blocks.FARMLAND || b == Blocks.DIRT_PATH) StateInfo.canBeWorked(i, b == Blocks.FARMLAND ? 4 : 3, itemId(Items.DIRT), Block.getId(Blocks.DIRT.defaultBlockState()));
@@ -322,6 +337,7 @@ public final class BlockFacts {
         // (MCB_TOOLWORK set in the environment: every build, as in the headless runs; the client's own default is for builds that ask for it and
         // is read in Job: the client's defaults may not be asked for yet here)
         if (mcb.bot.Sw.given("MCB_TOOLWORK") && !"off".equals(System.getenv("MCB_TOOLWORK"))) StateInfo.toolWork(true);
+        if (MULTI_FACE) StateInfo.multiFace(true);
     }
 
     /** Whether the outline sits where the block's offset puts it: it differs between two cells with different offsets. */

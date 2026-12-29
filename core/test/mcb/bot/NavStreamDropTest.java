@@ -1,5 +1,7 @@
 package mcb.bot;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -65,5 +67,47 @@ class NavStreamDropTest {
         nav.streamCost = Nav.C_STREAM;
         assertTrue(nav.search(29, 1, 32, 36, 1, 32, 20000, (x, y, z) -> false), "a way through");
         assertTrue(nav.streamCost == Nav.C_STREAM && nav.goalCost >= Nav.C_STREAM, "the way counts as one through a stream");
+    }
+
+    /** A plain of 100 x 100 with a brook along its edge (z 0) and a cell walled in on it at (50,1,50): no way in, and more plain than the budget. */
+    private static Nav walledIn() {
+        int n = 100, sy = 8;
+        Grid g = new Grid(0, 0, 0, n, sy, n, new char[n * sy * n], 1, 1, 1, 1, SimplePalette.AIR);
+        for (int x = 0; x < n; x++) for (int z = 0; z < n; z++) g.set(x, 0, z, SimplePalette.STONE);
+        for (int x = 0; x < n; x++) g.set(x, 1, 0, SimplePalette.WATER_FLOW);
+        for (int y = 1; y <= 3; y++) for (int x = 49; x <= 51; x++) for (int z = 49; z <= 51; z++) if (x != 50 || z != 50 || y == 3) g.set(x, y, z, SimplePalette.STONE);
+        Nav nav = new Nav(g, new IntOpenHashSet());
+        nav.streamCost = Nav.C_STREAM;
+        return nav;
+    }
+
+    /** A yes/no question out of budget has looked at the places by their distance alone: not asked again because of a brook far off. */
+    @Test void aQuestionOutOfBudgetIsNotAskedAgainForABrook() {
+        Nav nav = walledIn();
+        assertFalse(nav.ask(30, 1, 50, 50, 1, 50, 20000, null));
+        assertTrue(!nav.exhausted && nav.wentOnce, "out of budget, every place once");
+        assertEquals(1, nav.searches);
+    }
+
+    /** The search for a route still is: there the price says which places are looked at. */
+    @Test void aRouteOutOfBudgetIsLookedForAgainWithoutThePrice() {
+        Nav nav = walledIn();
+        assertFalse(nav.search(30, 1, 50, 50, 1, 50, 20000, null));
+        assertEquals(2, nav.searches);
+    }
+
+    /** ... and a question whose only way leads through a river finds it the first time. */
+    @Test void aQuestionFindsTheWayThroughTheRiver() {
+        int n = 64, sy = 16;
+        Grid g = new Grid(0, 0, 0, n, sy, n, new char[n * sy * n], 1, 1, 1, 1, SimplePalette.AIR);
+        for (int x = 0; x < n; x++) for (int z = 0; z < n; z++) {
+            g.set(x, 0, z, SimplePalette.STONE);
+            if (x == 32 || x == 33) g.set(x, 1, z, SimplePalette.WATER_FLOW);
+        }
+        Nav nav = new Nav(g, new IntOpenHashSet());
+        nav.streamCost = Nav.C_STREAM;
+        assertTrue(nav.ask(20, 1, 32, 45, 1, 32, 20000, null), "a way through");
+        assertTrue(nav.wentOnce, "found while looking at every place once");
+        assertEquals(1, nav.searches);
     }
 }

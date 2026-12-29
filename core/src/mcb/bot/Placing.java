@@ -211,7 +211,7 @@ abstract class Placing extends Moves {
         if (EXACT_SELF && mainDone && bodyIn(x, y, z)) { exactSelf++; return true; }
         Hit hit = new Hit(ax, ay, az, face, nx, ny, nz, false);
         int pred = oracle.predict(it, hit, yaw, pitch, sneak);
-        return pred != 0 && StateInfo.loose[pred] == StateInfo.loose[want] && gateOk(pred, want, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
+        return pred != 0 && (StateInfo.loose[pred] == StateInfo.loose[want] || addsFace(pred, want, x, y, z)) && gateOk(pred, want, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
     }
 
     /** SEAL_GROUND (reach experiment, MCB_SEALGROUND): placeFromHere asks sealsIn only once the bot stands. b2fd8aad: the
@@ -261,7 +261,7 @@ abstract class Placing extends Moves {
                 continue;
             }
             int pred = oracle.predict(sp.item, hit, click.yaw, click.pitch, sneak);
-            if (pred == 0 || (StateInfo.loose[pred] != StateInfo.loose[sp.first] && !shootFor(pred, sp.first)) || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) {
+            if (pred == 0 || (StateInfo.loose[pred] != StateInfo.loose[sp.first] && !shootFor(pred, sp.first) && !addsFace(pred, sp.first, x, y, z)) || !gateOk(pred, sp.first, x, y, z) || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) {
                 if (verbose && (tryLogs++ < 40 || watched(x, y, z))) log("tryPlace " + rel(x, y, z) + ": click on " + rel(click.nx, click.ny, click.nz) + " face " + click.face + " would give " + StateInfo.name(pred) + " at " + rel(oracle.placedX, oracle.placedY, oracle.placedZ) + ", wanted " + StateInfo.name(sp.first) + " yaw=" + click.yaw + " pitch=" + click.pitch + " sneak=" + sneak);
                 continue;
             }
@@ -586,12 +586,88 @@ abstract class Placing extends Moves {
         if (placeFromHere(x, y + 1, z, ta, sa)) workCropsAfter++;
     }
 
-    /** Further clicks on a block already there until it has the wanted count (second slab half, more snow layers ...). */
+    // ---- MCB_MULTIFACE: vines, glow lichen and the like with several faces in one cell, a click each
+
+    /** Is state st, in cell (x,y,z), the plant there with one more of the faces of `want` (and none it does not have)? Not a face that only a temporary
+     *  block holds: it goes when that block does. */
+    boolean addsFace(int st, int want, int x, int y, int z) {
+        if (st == 0 || !StateInfo.manyFaces(want) || StateInfo.block[st] != StateInfo.block[want]) return false;
+        int had = facesAt(x, y, z, want), f = StateInfo.faces[st], add = f & ~had;
+        if ((f & ~StateInfo.faces[want]) != 0 || (had & ~f) != 0 || add == 0) return false;
+        for (int d = 0; d < 6; d++) {
+            int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+            if ((add >> d & 1) != 0 && g.in(nx, ny, nz) && scaffold.contains(g.idx(nx, ny, nz)) && !(d > 1 && StateInfo.facesHang[want] && (facesAt(x, y + 1, z, want) >> d & 1) != 0)) return false;
+        }
+        return true;
+    }
+
+    /** The faces of the plant in (x,y,z), 0 if it is another block than `plant`. */
+    int facesAt(int x, int y, int z, int plant) { int s = g.get(x, y, z); return s != 0 && StateInfo.block[s] == StateInfo.block[plant] ? StateInfo.faces[s] : 0; }
+
+    private static final float[] FACE_YAW = {0, 0, 180, 0, 90, -90}, FACE_PITCH = {90, -90, 0, 0, 0, 0};
+    /** The faces the plant in (x,y,z) still lacks and the game would add as things stand (asked with a click on the plant itself, looking straight at that side). */
+    int openFaces(int x, int y, int z, int t, Spec sp) {
+        int lacks = StateInfo.faces[t] & ~facesAt(x, y, z, t), open = 0;
+        for (int d = 0; d < 6; d++) {
+            if ((lacks >> d & 1) == 0) continue;
+            int pred = oracle.predict(sp.item, new Hit(x + 0.5, y + 0.5, z + 0.5, OPP[d], x, y, z, false), FACE_YAW[d], FACE_PITCH[d], false);
+            if (addsFace(pred, t, x, y, z) && (StateInfo.faces[pred] >> d & 1) != 0 && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z) open |= 1 << d;
+        }
+        return open;
+    }
+
+    /** Is there a face the plant in (x,y,z) lacks whose hold is still to come: a block of the build beside it, or the plant above it hangs from? */
+    boolean faceToCome(int x, int y, int z, int t) {
+        int lacks = StateInfo.faces[t] & ~facesAt(x, y, z, t);
+        for (int d = 0; d < 6; d++) {
+            if ((lacks >> d & 1) == 0) continue;
+            if (toCome(x + DX[d], y + DY[d], z + DZ[d])) return true;
+            if (d > 1 && StateInfo.facesHang[t] && toCome(x, y + 1, z)) {
+                int a = g.tgt[g.idx(x, y + 1, z)];
+                if (StateInfo.block[a] == StateInfo.block[t] && (StateInfo.faces[a] >> d & 1) != 0) return true;
+            }
+        }
+        return false;
+    }
+    /** (a partner's cells too: not needs()) */
+    private boolean toCome(int x, int y, int z) {
+        if (!g.inBox(x, y, z)) return false;
+        int i = g.idx(x, y, z);
+        return g.tgt[i] != 0 && !skipped.get(i) && !matches(g.cur[i], g.tgt[i]);
+    }
+
+    private static final double[][] ON_FACE = {{0, 0}, {0.35, 0.35}, {-0.35, 0.35}, {0.35, -0.35}, {-0.35, -0.35}};
+    /** A click from the given eye position that adds a face to the plant in (x,y,z), into `click`: on the block that face goes on, or on the plant itself where
+     *  it is in sight, looking so that the game takes that side (a face that hangs from the plant above, a wall that reacts to clicks). */
+    boolean findFaceClick(int x, int y, int z, int t, Spec sp, double ex, double ey, double ez, boolean sneak) {
+        int open = openFaces(x, y, z, t, sp);
+        for (int d = 0; d < 6 && open != 0; d++) {
+            if ((open >> d & 1) == 0 || !findClick(x, y, z, t, null, ex, ey, ez, sneak, 1 << d, click)) continue;
+            if (addsHere(x, y, z, t, sp, sneak)) return true;
+        }
+        int now = g.get(x, y, z), has = facesAt(x, y, z, t);
+        for (int d = 0; d < 6 && open != 0; d++) if ((has >> d & 1) != 0) for (double[] o : ON_FACE) {
+            double ax = x + 0.5 + (DX[d] != 0 ? 0.46 * DX[d] : o[0]), ay = y + 0.5 + (DY[d] != 0 ? 0.46 * DY[d] : o[1]), az = z + 0.5 + (DZ[d] != 0 ? 0.46 * DZ[d] : DX[d] != 0 ? o[0] : o[1]);
+            if (!ray.cast(g, ex, ey, ez, ax, ay, az, reach - 0.1) || ray.hx != x || ray.hy != y || ray.hz != z || g.get(x, y, z) != now) continue;
+            double dx = ax - ex, dy = ay - ey, dz = az - ez, hd = Math.sqrt(dx * dx + dz * dz);
+            click.nx = x; click.ny = y; click.nz = z; click.face = ray.face; click.ax = ray.px; click.ay = ray.py; click.az = ray.pz;
+            click.yaw = hd < 1e-6 ? 0f : yawTo(dx, dz); click.pitch = (float) -Math.toDegrees(Math.atan2(dy, hd));
+            if (addsHere(x, y, z, t, sp, sneak)) return true;
+        }
+        return false;
+    }
+    private boolean addsHere(int x, int y, int z, int t, Spec sp, boolean sneak) {
+        int pred = oracle.predict(sp.item, new Hit(click.ax, click.ay, click.az, click.face, click.nx, click.ny, click.nz, false), click.yaw, click.pitch, sneak);
+        return addsFace(pred, t, x, y, z) && oracle.placedX == x && oracle.placedY == y && oracle.placedZ == z;
+    }
+
+    /** Further clicks on a block already there until it has the wanted count (second slab half, more snow layers, a vine's other faces ...). */
     boolean topUp(int x, int y, int z, int t, Spec sp) {
         for (int n = 0; n < 8; n++) {
             int now = g.get(x, y, z);
             if (matches(now, t)) return true;
             if (now == 0 || count(sp.item) == 0 || !hold(sp.item)) return false;
+            if (StateInfo.manyFaces(t) && openFaces(x, y, z, t, sp) == 0) return false;   // (nothing to hold another face as yet: no search for a stand)
             if (topUpClick(x, y, z, t, sp, now)) continue;
             // not from here: look for a place from which the top of the block can be seen
             planTopUp = t;
@@ -607,6 +683,7 @@ abstract class Placing extends Moves {
     boolean topUpVisible(int x, int y, int z, int t, Spec sp, double ex, double ey, double ez) {
         int now = g.get(x, y, z);
         if (now == 0) return false;
+        if (StateInfo.manyFaces(t)) return findFaceClick(x, y, z, t, sp, ex, ey, ez, false);
         // 1. on the block itself, from above
         double ay = y + (StateInfo.anyTop[now] == 0 ? 0.1 : StateInfo.anyTop[now] / 16.0);
         if (ey > ay + 0.05 || ANYFACE) {
@@ -634,6 +711,9 @@ abstract class Placing extends Moves {
     boolean topUpClick(int x, int y, int z, int t, Spec sp, int now) {
         if (!c.onGround() || hspeed() > 0.003) settle();
         var e = c.eye();
+        if (StateInfo.manyFaces(t))
+            return findFaceClick(x, y, z, t, sp, e.x, e.y, e.z, c.sneaking())
+                && topUpTry(x, y, z, t, sp, now, click.yaw, click.pitch, ANYFACE ? new Hit(click.ax, click.ay, click.az, click.face, click.nx, click.ny, click.nz, false) : null);
         // 1. on the block itself
         for (int k = 0; k < 9; k++) {
             double ax = x + 0.5 + (k % 3 - 1) * 0.3, az = z + 0.5 + (k / 3 - 1) * 0.3, ay = y + StateInfo.anyTop[now] / 16.0;
@@ -659,7 +739,7 @@ abstract class Placing extends Moves {
         if (StateInfo.interactive[g.get(hit.x, hit.y, hit.z)] && !c.sneaking()) return false;
         int pred = oracle.predict(sp.item, hit, yaw, pitch, c.sneaking());
         if (pred == 0 || pred == now || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) return false;
-        if (StateInfo.block[pred] != StateInfo.block[t]) return false;
+        if (StateInfo.block[pred] != StateInfo.block[t] || (StateInfo.manyFaces(t) && !addsFace(pred, t, x, y, z))) return false;
         c.look(yaw, pitch);
         if (forced != null) { c.forceHit(forced); anyfaceClicks++; }
         c.clickUse();
@@ -1162,12 +1242,21 @@ abstract class Placing extends Moves {
         try {
             boolean again = true;
             int rounds = 0;
+            float whole = c.health();
             around:
             while (again && rounds++ < 40) {
                 again = false;
                 int bx = cx(), by = cy(), bz = cz();
                 for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
                     if (comeAway()) break around;
+                    // SWEEP_LOOK: struck since the sweep began, it looks for who did it before the next block goes in
+                    if (SWEEP_LOOK && c.health() < whole - 0.9f && fightFooting() && fightHook()) {
+                        if (c.dead()) break around;
+                        whole = c.health();
+                        again = true;
+                        continue around;   // (the fight may have moved it: what is in reach from here is asked anew)
+                    }
+                    whole = Math.max(whole, c.health());
                     int x = bx + dx, z = bz + dz;
                     if (x < g.ox || z < g.oz || x >= g.ox + g.sx || z >= g.oz + g.sz) continue;
                     int y = colNext[col(x, z)];
@@ -1175,7 +1264,7 @@ abstract class Placing extends Moves {
                     int i = g.idx(x, y, z);
                     int t = g.tgt[i];
                     Spec sp = spec(t);
-                    if (!sp.placeable || g.cur[i] != 0 || (count(sp.item) == 0 && !cheatGive(sp.item)) || bodyIn(x, y, z)) continue;
+                    if (!sp.placeable || g.cur[i] != 0 || (count(sp.item) == 0 && !cheatGive(sp.item)) || bodyIn(x, y, z) || waitsForWater(x, y, z, t)) continue;
                     if (sp.content != ItemInfo.NONE && count(sp.content) == 0) continue;   // (a pot without its plant: doCell fetches that)
                     if (climbSweeping && sweepAvoid.contains(i)) continue;
                     if (scaffoldInColumn[col(x, z)] != 0 && looseBelow(x, y, z)) continue;
@@ -1199,6 +1288,9 @@ abstract class Placing extends Moves {
         }
     }
     boolean sweeping;
+    /** MCB_SWEEPLOOK=off: as before, a sweep from one spot (up to some dozens of blocks) asks for no mob until it is over; a zombie struck the bot 7
+     *  or 8 times in one (traced in three plays; a night scene: five blows while it placed on). */
+    static final boolean SWEEP_LOOK = !"off".equals(Sw.env("MCB_SWEEPLOOK"));
     /** SWEEP_BACK (reach experiment, MCB_SWEEPBACK): a cell that a sweep (or a click on the move) put a block into, but
      *  not in its final form, stays the next cell of its column: the main programme comes back to it (doCell: top-up,
      *  adjust) instead of going on above it for good. Before, such a cell was in no list at all: ed1630b8 ended with 19
