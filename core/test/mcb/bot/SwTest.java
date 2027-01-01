@@ -134,6 +134,20 @@ class SwTest {
         assertNotNull(Sw.resolveClient("MCB_ANYFACE", null, false));
     }
 
+    /** BigSet: the defaults of a client world only, each set or turned off by its own name; every name in it is one the code knows. */
+    @Test void bigSet() {
+        for (var e : BigSet.VALUES.entrySet()) {
+            String n = e.getKey();
+            assertEquals(e.getValue(), Sw.resolveClient(n, null, false), n);
+            assertEquals(e.getValue(), Sw.resolveClientSurvival(n, null, false), n);
+            assertNull(Sw.resolveClient(n, "off", false), n);
+            assertEquals("7", Sw.resolveClient(n, "7", false), n);
+            assertEquals(Sw.resolve(n, null, true), Sw.resolveClient(n, null, true), n);
+            assertEquals(Sw.DEFAULTS.get(n), Sw.resolve(n, null, false), n + ": the depot keeps its own");
+            assertTrue(!Sw.CLIENT_DEFAULTS.containsKey(n) && !Sw.SURVIVAL_ONLY.contains(n), n);
+        }
+    }
+
     @Test void defaultsAreWellFormed() {
         for (var e : Sw.DEFAULTS.entrySet()) {
             assertTrue(e.getKey().matches("MCB_[A-Z0-9_]+"), e.getKey());

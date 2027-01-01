@@ -104,7 +104,7 @@ abstract class Placing extends Moves {
         // (Only once everything else stands: before that, most such cells get a neighbour in time, and trying this
         // for each of them changed the course of three builds in four.)
         helperDir = -1;
-        if (direct || !(mainDone || helperChainNow) || count(scaffoldItem) < 2 || (!mainDone && hasPistons() && (HELP_EARLY & 1) == 0)) return -1;   // (in machines only once everything else stands: before that a block too many sets them off)
+        if (direct || !(mainDone || helperChainNow) || count(scaffoldItem) < 2 || (!mainDone && hasPistons() && (HELP_EARLY & 1) == 0 && !chainHere)) return -1;   // (in machines only once everything else stands: before that a block too many sets them off)
         // Nothing beside the cell that a helper could be put against (a log that must stand upright, out on a
         // branch with nothing under or over it): a second helper, one step further, to carry the first.
         int tries = 0;
@@ -134,7 +134,7 @@ abstract class Placing extends Moves {
                 try { removeScaffold(g.idx(bx, by, bz)); } finally { mustRemove = false; }
             }
         }
-        return -1;
+        return tries == 0 ? freeHelper(x, y, z, sp) : -1;
     }
 
     /** Is this state one of the bot's own temporary pieces (a loose block, scaffolding)? */
@@ -226,6 +226,11 @@ abstract class Placing extends Moves {
         if (sealsIn(x, y, z, sp.first)) { sealRefused = true; if (watched(x, y, z)) log("WATCH placeFromHere: would shut the bot in"); return false; }
         if (rescueTowers(x, y, z, sp.first)) { if (watched(x, y, z)) log("WATCH placeFromHere: columns rescued first"); return false; }
         if (watched(x, y, z)) log("WATCH placeFromHere from " + rel(cx(), cy(), cz()) + " sneaking=" + c.sneaking() + " leaning=" + leaning);
+        // (MCB_WALKPLACE) still running out: what can be clicked from here at once does not wait for the bot to stand still
+        if (Strides.WALKPLACE && !mainDone && c.onGround() && hspeed() > 0.003 && !leaning && !c.sneaking() && !holdSneak && !onTower() && inHotbar(sp.item) && hold(sp.item, false)) {
+            c.releaseKeys();
+            if (tryPlace(x, y, z, t, sp)) return true;
+        }
         if (!c.onGround() || hspeed() > 0.003) settle();
         // get the item into the hand first: fetching it from the inventory screen lets go of all keys
         if (!hold(sp.item, !leaning && !c.sneaking())) return false;
@@ -456,12 +461,23 @@ abstract class Placing extends Moves {
         return Math.abs(dx) + Math.abs(dz) < 1e-6 || yawOk(yawTo(dx, dz));
     }
 
+    /** MCB_SETAGAIN (off). A placed block is clicked until it is set the way it should be (a trapdoor open, a repeater's delay). A click without an answer ended that, so one lost click left the
+     *  trapdoor shut, and a cell placed by a sweep was not come back to. With this, up to three more clicks, and a
+     *  cell that still is not right (the trapdoor cannot be seen from there) is among those looked at again in the end. */
+    static boolean SET_AGAIN = Sw.env("MCB_SETAGAIN") != null;
+    /** (MCB_HIGHSTEP) Does the bot stand on the block in (x,y,z), or in its cell, high up, and would nothing hold it any more once that is t (a trapdoor opened)? */
+    private boolean carries(int x, int y, int z, int t) {
+        return rules.fallDamage && StateInfo.walkThrough[t] && !StateInfo.walkThrough[g.get(x, y, z)] && (y == cy() - 1 || y == cy())
+            && c.x() + 0.3 > x && c.x() - 0.3 < x + 1 && c.z() + 0.3 > z && c.z() - 0.3 < z + 1 && Strides.harmfulDrop(g, x, y - 1, z);
+    }
     /** Right-clicks a placed block until its click-settable properties match (repeater delay, open trapdoor ...). */
     void adjust(int x, int y, int z, int t) {
         if (StateInfo.chest[t]) return; // halves join by themselves
         if (bodyIn(x, y, z) && !StateInfo.walkThrough[t]) return;   // (not while standing in it: a gate would close around the bot)
+        if (HIGHSTEP && carries(x, y, z, t)) { highSteps++; if (g.inBox(x, y, z)) changedAgain.add(g.idx(x, y, z)); return; }
         boolean wasSneak = c.sneaking();
         if (wasSneak) { c.releaseKeys(); tick(); tick(); }
+        int again = SET_AGAIN ? 3 : 0;
         for (int n = 0; n < 26; n++) {
             int now = g.get(x, y, z);
             if (now == 0 || matches(now, t) || StateInfo.loose[now] != StateInfo.loose[t]) break;
@@ -473,8 +489,10 @@ abstract class Placing extends Moves {
             for (int w = 1; w < c.answerTicks(c.ownServer() ? 2 : 12) && g.get(x, y, z) == now; w++) tick();
             if (g.get(x, y, z) == now) {
                 if (TRACE && verbose && failLogs++ < 300) log("adjust " + rel(x, y, z) + " " + StateInfo.name(now) + ": click did nothing; hit=" + (c.lastHit() == null ? "none" : rel(c.lastHit().x, c.lastHit().y, c.lastHit().z) + " " + c.lastHit().faceName()) + " held=" + heldItem() + " sneaking=" + c.sneaking() + " screen=" + c.screenOpen());
-                break; }
+                if (again-- == 0) break; }
         }
+        // ... and when it still is not right (not in view from here), the cell is looked at once more in the end: a sweep does not come back to it
+        if (SET_AGAIN && g.inBox(x, y, z) && g.tgt[g.idx(x, y, z)] == t && g.get(x, y, z) != 0 && !matches(g.get(x, y, z), t)) changedAgain.add(g.idx(x, y, z));
     }
 
     // ------------------------------------------------------------------ TOOLWORK (MCB_TOOLWORK: in the client only for builds that ask for it)

@@ -50,8 +50,9 @@ public final class Hooks {
     /** Whether something besides a build is moving the player just now ({@link WaterHold} then leaves the player alone). */
     public static final List<BooleanSupplier> MOVING = new CopyOnWriteArrayList<>();
 
-    /** Which entities the bot counts as hostile: by default every enemy. */
-    public static volatile Predicate<net.minecraft.world.entity.Entity> foe = e -> e instanceof net.minecraft.world.entity.monster.Enemy;
+    /** Which entities the bot counts as hostile: by default every enemy, but an enderman only while it is angry (struck, a calm one gets angry). */
+    public static volatile Predicate<net.minecraft.world.entity.Entity> foe = e -> e instanceof net.minecraft.world.entity.monster.Enemy
+        && !(e instanceof net.minecraft.world.entity.monster.EnderMan m && !m.isCreepy());
 
     /** Something that holds the player as a build does. Game thread only. */
     public interface Holder {
@@ -74,7 +75,7 @@ public final class Hooks {
 
     static LocalClient hands() {
         for (Supplier<LocalClient> h : HANDS) { LocalClient c = h.get(); if (c != null) return c; }
-        return null;
+        return Rest.hands();
     }
 
     static boolean attacking() { return any(ATTACKING); }

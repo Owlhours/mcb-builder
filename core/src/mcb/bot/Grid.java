@@ -237,6 +237,8 @@ public final class Grid {
      *  floor (stand16), as it is one to whoever comes in from the side or from above: from the first walkway piece on
      *  (BuildState.setHangFloor). Rust also forgets its stand16 cache, scan words and dry pockets here; Java has none. */
     public boolean hangFloor;
+    /** MCB_HANGTALL: a fence under a hanging piece counts for the height of the feet in it. */
+    static final boolean HANG_TALL = Sw.env("MCB_HANGTALL") != null;
     private static boolean[] hangPiece;
     private static byte[] scafDist;
     private static void scafTables() {
@@ -323,6 +325,8 @@ public final class Grid {
         int ta = colTopS(a);
         if (hangFloor && hangPiece(a)) {
             h = 2;                                                  // (WALK_WAY) inside a hanging piece of scaffolding, on its bottom
+            // (MCB_HANGTALL: a fence or a wall under the piece reaches up through it, and that is what carries the feet)
+            if (HANG_TALL) h = Math.max(h, colTopS(b) - 16);
         } else if (StateInfo.walkThrough[a]) {
             int tb = colTopS(b);
             if (tb < 16 || anyTopS(b) != tb) return -1;   // nothing to stand on, or an uneven top (stairs ...)

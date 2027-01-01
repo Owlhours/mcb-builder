@@ -23,6 +23,7 @@ class SafetyRuleTest {
         @Override public float lastHealth() { return was; }
         @Override public int food() { return food; }
         @Override public boolean inLavaOrFire() { return lava; }
+        boolean burning; @Override public boolean onlyBurning() { return burning; }
         @Override public boolean inWater() { return water; }
         @Override public String falling(double pause) { askedPause = pause; return fall; }
         @Override public String playerWithin(double r) { scans++; askedPlayer = r; return player; }
@@ -49,6 +50,25 @@ class SafetyRuleTest {
         assertNull(SafetyRule.check(CLIENT, v));
         assertEquals(3, v.scans);
         assertEquals(64, v.askedPlayer); assertEquals(16, v.askedHostile); assertEquals(4, v.askedHazard); assertEquals(3.9, v.askedPause);
+    }
+
+    /** A supplied build that fights: a mob near or a blow does not stop it; weakness, hunger, water, lava, falls and players do. */
+    @Test void suppliedFightsOnAndStopsForTheRest() {
+        SafetyRule.Profile p = SafetyRule.supplied(CLIENT, true);
+        V v = new V();
+        v.hostile = "hostile Zombie 3 blocks away"; v.was = 20; v.hp = 15;
+        assertNull(SafetyRule.check(p, v));
+        v.hp = v.was = 5.5f; assertEquals("health", SafetyRule.kind(SafetyRule.check(p, v))); v.hp = v.was = 20;
+        v.food = 6; assertEquals("hungry", SafetyRule.kind(SafetyRule.check(p, v))); v.food = 20;
+        v.water = true; assertEquals("water", SafetyRule.kind(SafetyRule.check(p, v))); v.water = false;
+        v.lava = true; assertNotNull(SafetyRule.check(p, v)); v.lava = false;
+        v.lava = v.burning = true; assertNull(SafetyRule.check(p, v)); assertNotNull(SafetyRule.check(CLIENT, v)); v.lava = v.burning = false;
+        v.hazard = "lava 2 blocks away"; assertNotNull(SafetyRule.check(p, v)); v.hazard = null;
+        v.player = "player X 20 blocks away"; assertEquals("player X 20 blocks away", SafetyRule.check(p, v)); v.player = null;
+        // without the fight (MCB_FIGHT=off) all is as the settings say
+        SafetyRule.Profile off = SafetyRule.supplied(CLIENT, false);
+        assertEquals("hostile Zombie 3 blocks away", SafetyRule.check(off, v));
+        assertTrue(off.stopOnDamage); assertEquals(14f, off.minHealth);
     }
 
     /** A gathered build in a survival launch: a mob near or a hit does not stop it, weakness and lava do. */

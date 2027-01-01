@@ -49,6 +49,7 @@ public final class Safety {
             p.hazardRadius = mcb.bot.SafetyRule.nearer(p.hazardRadius, hazardNear);
             return p;
         }
+        if (Config.survivalLaunch && Config.fightMobs) return mcb.bot.SafetyRule.supplied(p, FIGHT);
         return mcb.bot.SafetyRule.inForce(p, Config.survivalLaunch, STAGE_A ? "A" : null, FIGHT, SWIM);
     }
     // (read when this class loads: at the first job's first tick, after McbcMod declared the survival world)
@@ -63,7 +64,16 @@ public final class Safety {
         if (p == null || level == null) return "left the world";
         float was = j.lastHealth;
         if (!p.isDeadOrDying()) j.lastHealth = p.getHealth();   // (as before: a dead player's health is not kept)
-        String why = mcb.bot.SafetyRule.check(profile(j.setup.unwatched(), j.weakOk, j.hazardNear), new ClientView(level, p, was, j));
+        var rule = profile(j.setup.unwatched(), j.weakOk, j.hazardNear);
+        var view = new ClientView(level, p, was, j);
+        // (MCB_LAVAOUT: with lava on the player the bot gets out first; all that follows here stops it meanwhile as ever. Not where the gathering run takes
+        // over at the pause: it gets the player out itself, and then to water)
+        String why = mcb.bot.SafetyRule.check(rule, view);
+        if (j.lavaPause != null && !j.waitingAfterDeath && !(j.setup.unwatched() && Rest.on())) {
+            boolean waited = j.lavaPause.waits(), burning = mcb.bot.LavaPause.putsOut() && p.isOnFire() && !(rule.burnsOn && view.onlyBurning());
+            why = j.lavaPause.ask(j.builder, why, p.isInLava(), burning, j.late, () -> mcb.bot.SafetyRule.check(rule.leavingLava(), view));
+            if (!waited && j.lavaPause.waits()) Driver.say((p.isInLava() ? "lava! getting out of it" : "on fire! putting it out") + " first, then the build pauses. /mcbc pause" + (Config.pauseOnOwnerInput ? " or a movement key" : "") + " gives you control at once.");
+        }
         if (why != null) return why;
         // the owner
         // a sign the bot just placed opens the sign editor, as for a player: it closes it (blank, as Escape does)
@@ -87,6 +97,11 @@ public final class Safety {
         return null;
     }
 
+    /** Why the bot must not move, the lava and what it does to the player left out; or null. */
+    static String besidesLava(Minecraft mc, Job j) {
+        return mcb.bot.SafetyRule.check(profile(j.setup.unwatched(), j.weakOk, j.hazardNear).leavingLava(), new ClientView(mc.level, mc.player, mc.player.getHealth(), j));
+    }
+
     static final boolean CATCH = mcb.bot.Sw.env("MCB_CATCH") != null;
 
     /** How far the player still falls before it lands on something that does not catch it (0 if it is caught). */
@@ -104,6 +119,7 @@ public final class Safety {
         @Override public float health() { return p.getHealth(); }
         @Override public int food() { return p.getFoodData().getFoodLevel(); }
         @Override public boolean inLavaOrFire() { return p.isInLava() || p.isOnFire(); }
+        @Override public boolean onlyBurning() { return p.isOnFire() && !p.isInLava() && hazardWithin(1) == null; }
         @Override public boolean harmless(float lost) { return BERRY_OK && j.setup.unwatched() && lost <= 1.01f && inBerryBush(level, p); }
         /** (MCB_SWIM: the builder swims) not while it swims a way it planned, and it gets 5 s to find one; a minute in the water is stuck. */
         @Override public boolean inWater() {

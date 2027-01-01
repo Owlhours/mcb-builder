@@ -54,6 +54,6 @@ class ConfigTest {
     /** No file yet: the builder's defaults, nothing else. */
     @Test void theFirstStartWritesTheDefaults() throws IOException {
         Config.load(dir);
-        assertEquals(16, file().size());
+        assertEquals(18, file().size());
     }
 }

@@ -39,4 +39,31 @@ class PourLastBucketTest {
         assertEquals(0, c.at(2, 1, 2));
         assertEquals(Pour.MAX_FAILS, c.emptied);
     }
+
+    /** A player that gets up a tick after the sneak key is let go. */
+    private static class Crouched extends PourGame {
+        int down = 1, ticks;
+        Crouched() { super(1.5, 2, 1.5, new int[][][] {{{S, S, S, S}, {S, S, S, S}, {S, S, S, S}, {S, S, S, S}}, {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}}); }
+        @Override public void tick() { super.tick(); ticks++; if (!sneaking() && down > 0) down--; }
+        @Override public mcb.game.Vec3 eye() { mcb.game.Vec3 e = super.eye(); return down > 0 ? new mcb.game.Vec3(e.x, y() + 1.27, e.z) : e; }
+    }
+
+    @Test void noBucketIsAimedFromTheEyeOfACrouchingPlayer() {
+        boolean was = Pour.STAND;
+        try {
+            for (boolean on : new boolean[] {false, true}) {
+                Pour.STAND = on;
+                Crouched c = new Crouched();
+                c.sneak(true);
+                Pour p = new Pour(c.builder());
+                int t = c.ticks;
+                p.stand();
+                assertEquals(on ? 1 : 0, c.ticks - t);
+                assertEquals(!on, c.sneaking());
+                assertEquals(on ? 1.62 : 1.27, c.eye().y - c.y(), 1e-6);
+                p.stand();
+                assertEquals(on ? 1 : 0, c.ticks - t, "standing already");
+            }
+        } finally { Pour.STAND = was; }
+    }
 }

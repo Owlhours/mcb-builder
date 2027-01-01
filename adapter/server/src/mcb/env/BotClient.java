@@ -1,5 +1,6 @@
 package mcb.env;
 
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.phys.EntityHitResult;
@@ -211,6 +212,8 @@ public final class BotClient implements mcb.game.Client {
     }
     @Override public boolean sneaking() { return player.isShiftKeyDown(); }
     @Override public float health() { return player.getHealth(); }
+    @Override public boolean burning() { return player.isOnFire(); }
+    @Override public boolean waterStays() { return !env.level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, player.blockPosition()); }
     @Override public boolean dead() { return player.isDeadOrDying(); }
     @Override public int food() { return player.getFoodData().getFoodLevel(); }
     @Override public long dayTime() { return Math.floorMod(env.level.getOverworldClockTime(), 24000L); }

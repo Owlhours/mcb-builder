@@ -122,6 +122,58 @@ class SupplyTripTest {
         assertFalse(b.stranded);
     }
 
+    /** What the player carried for itself stays in the bag, however full it is; what the build brought along beyond that may go. */
+    @Test void thePlayersOwnThingsDoNotGoIntoTheChest() {
+        int dirt = SimplePalette.I_CHEST;   // (anything the build does not use)
+        for (int k = 0; k < 30; k++) c.slots[k] = new Stack(dirt, 64);
+        chest(8, 0, SimplePalette.I_STONE, 64, SimplePalette.I_MOSS, 64);
+        builder().mustFetch = SimplePalette.I_STONE;
+        b.theirs.putAll(b.ownNow(Map.of(SimplePalette.I_STONE, 1)));
+        assertEquals(Map.of(dirt, 30 * 64), b.theirs);
+        assertEquals(6, b.roomToWork(Map.of(SimplePalette.I_STONE, 1)));
+        c.slots[30] = new Stack(dirt, 64);   // (picked up at work)
+        b.restock(2);
+        assertEquals(64, c.count(SimplePalette.I_STONE));
+        assertEquals(30 * 64, c.count(dirt));
+    }
+
+    /** Of the dirt (a temporary block) one stack stays, for the bot's farm; the rest and the other temporary blocks may go. */
+    @Test void someOfThePlayersDirtStays() {
+        int dirt = SimplePalette.I_DIRT;
+        for (int k = 0; k < 35; k++) c.slots[k] = new Stack(SimplePalette.I_CHEST, 64);
+        c.slots[35] = new Stack(dirt, 32);
+        chest(8, 0, SimplePalette.I_STONE, 64);
+        builder().mustFetch = SimplePalette.I_STONE;
+        assertTrue(b.isLoose(dirt));
+        b.theirs.putAll(b.ownNow(Map.of()));
+        assertEquals(32, b.theirs.get(dirt));
+        assertEquals(0, b.roomToWork(Map.of()));
+        b.restock(2);
+        assertEquals(32, c.count(dirt));
+        for (int k = 30; k < 35; k++) c.slots[k] = new Stack(dirt, 64);
+        b.theirs.clear();
+        b.theirs.putAll(b.ownNow(Map.of()));
+        assertEquals(32, b.theirs.get(dirt));
+        assertEquals(5, b.roomToWork(Map.of()));
+        b.restock(2);
+        assertEquals(64, c.count(SimplePalette.I_STONE));
+        assertTrue(c.count(dirt) >= 32);
+    }
+
+    /** A bag full of them: nothing goes, nothing comes. Without the record (the harness) room is made as ever. */
+    @Test void aBagFullOfThePlayersOwnThingsStaysAsItIs() {
+        for (int k = 0; k < 36; k++) c.slots[k] = new Stack(SimplePalette.I_CHEST, 64);
+        chest(8, 0, SimplePalette.I_STONE, 64);
+        builder().mustFetch = SimplePalette.I_STONE;
+        b.theirs.putAll(b.ownNow(Map.of()));
+        assertEquals(0, b.roomToWork(Map.of()));
+        b.restock(2);
+        assertEquals(36 * 64, c.count(SimplePalette.I_CHEST));
+        b.theirs.clear();
+        b.restock(2);
+        assertEquals(64, c.count(SimplePalette.I_STONE));
+    }
+
     /** The block in hand is only where there is no way to: cut off, as with one chest - not "out of stock". */
     @Test void whatOnlyTheShutChestHoldsLeavesItStranded() {
         chest(-8, 0, SimplePalette.I_STONE, 64);

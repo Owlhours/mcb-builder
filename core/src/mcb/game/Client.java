@@ -30,6 +30,10 @@ public interface Client {
     boolean sneaking();
     float health();
     boolean dead();
+    /** The player is on fire (false: this client does not say). */
+    default boolean burning() { return false; }
+    /** Water can be poured where the player is (not in the Nether, where it is gone at once). */
+    default boolean waterStays() { return true; }
 
     /** What the client knows of the world at (x, y, z): a state id (unloaded cells read as air). */
     int blockAt(int x, int y, int z);

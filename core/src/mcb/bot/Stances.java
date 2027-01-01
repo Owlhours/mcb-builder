@@ -33,6 +33,8 @@ abstract class Stances extends Placing {
     /** MCB_HUNGWALK: the walk to a stand on a hung block (step 4) searches as far as the plan for it did. Off: it searches less far and may find no way,
      *  and the cell is done from elsewhere. Off by default: with it 896c4378 took 22 % and da0c7935 26 % longer, 395c354e 4 % less. */
     boolean hungWalk = "1".equals(Sw.env("MCB_HUNGWALK"));
+    /** (MCB_HUNGWALK=2) so only after the main part, or where the plan needed the long searches of MCB_FARLOOK. */
+    boolean hungWalkLate = "2".equals(Sw.env("MCB_HUNGWALK"));
 
     /** LOW_COL (reach experiment, MCB_LOWCOL): see planStance, step 3. */
     static final boolean LOW_COL = Sw.env("MCB_LOWCOL") != null;
@@ -50,14 +52,15 @@ abstract class Stances extends Placing {
     private Stance planStance1(int x, int y, int z, Spec sp, boolean breaking) {
         plans++;
         nFloating = 0;
+        newPlan();
         dbgStand = dbgClick = dbgNav = dbgPillar = dbgPillarClick = dbgUnsafe = 0;
         Stance best = null;
         int found = 0;
         reach = PLAN_REACH;
         try {
             // 0. on top of the block below the cell itself, placing underfoot with a jump
-            if (!breaking && selfPlaceable(x, y, z, sp) && !badStand.contains(g.idx(x, y, z)) && Math.abs(cx() - x) + Math.abs(cz() - z) <= 3 && cy() >= y - 1
-                && (depot || selfWayDown(x, y, z)) && route(x, y, z, 600)) {
+            if (!breaking && selfPlaceable(x, y, z, sp) && !badStand.contains(g.idx(x, y, z)) && Math.abs(cx() - x) + Math.abs(cz() - z) <= Tune.SELF_DIST && cy() >= y - 1
+                && (depot || selfWayDown(x, y, z)) && route(x, y, z, Tune.SELF_BUDGET)) {
                 best = new Stance(); best.x = x; best.y = y; best.z = z; best.cost = nav.goalCost;
                 nSelf++;
                 return best;
@@ -82,6 +85,7 @@ abstract class Stances extends Placing {
             // columns further out (the whole ring) and lower (the bot's feet down to six below the cell), and one
             // right under the cell - from there the steep looks up are had that a dropper facing down, an observer
             // or a piston facing up need
+            columnsBegin();
             best = columnStance(x, y, z, sp, breaking, touchesInteractive);
             if (best != null) return best;
             // 4. nothing near by to stand a column on (the tip of a steep roof ...): a loose block hung in the air beside
@@ -119,7 +123,7 @@ abstract class Stances extends Placing {
                 dbgClick++;
                 if (nc < candX.length) {
                     candX[nc] = nx; candY[nc] = ny; candZ[nc] = nz;
-                    candD[nc] = Math.abs(nx - bx) + Math.abs(nz - bz) + 3 * Math.max(0, ny - by);
+                    candD[nc] = Math.abs(nx - bx) + Math.abs(nz - bz) + Tune.SPOT_UP * Math.max(0, ny - by);
                     nc++;
                 }
             }
@@ -158,7 +162,7 @@ abstract class Stances extends Placing {
     private int nfRouteLogs;
     private Stance naturalPick(int x, int y, int z, boolean breaking, int nc) {
         Stance best = null;
-        for (int tries = 0; tries < 4 && tries < nc && best == null; tries++) {
+        for (int tries = 0; tries < Tune.SPOT_TRIES && tries < nc && best == null; tries++) {
             int k = -1;
             for (int j = 0; j < nc; j++) if (candD[j] >= 0 && (k < 0 || candD[j] < candD[k])) k = j;
             if (k < 0) break;
@@ -177,9 +181,11 @@ abstract class Stances extends Placing {
                 if (!open) { tries--; dbgNav++; continue; }   // (counted as reachable: the bot is not shut in, it declines)
             }
             // (clean-up: not from a spot that what is being taken away is the only way out of)
-            if (breaking && goingAway != null && !safeAfterRemoval(candX[k], candY[k], candZ[k])) { if (dbgUnsafe++ < 8) tries--; continue; }
-            if (breaking && Grid.LAVA_HANG && StateInfo.scaffolding[g.get(x, y, z)] && g.hangsOverLava(candX[k], candY[k], candZ[k], x, y, z)) { if (dbgUnsafe++ < 8) tries--; continue; }
-            if (!route(candX[k], candY[k], candZ[k], 6000)) { if (verbose && nfRouteLogs++ < 40) log("(nf) stance " + rel(candX[k], candY[k], candZ[k]) + " for " + rel(x, y, z) + ": no route from " + rel(cx(), cy(), cz())); continue; }
+            if (breaking && goingAway != null && !safeAfterRemoval(candX[k], candY[k], candZ[k])) { if (dbgUnsafe++ < Tune.SPOT_UNSAFE) tries--; continue; }
+            if (breaking && scaffold.contains(g.idx(x, y, z)) && dropsWith(candX[k], candY[k], candZ[k], x, y, z)) { if (dbgUnsafe++ < Tune.SPOT_UNSAFE) tries--; continue; }
+            if (breaking && scaffold.contains(g.idx(x, y, z)) && letsLavaIn(candX[k], candY[k], candZ[k], x, y, z)) { if (dbgUnsafe++ < Tune.SPOT_UNSAFE) tries--; continue; }
+            if (breaking && Grid.LAVA_HANG && StateInfo.scaffolding[g.get(x, y, z)] && g.hangsOverLava(candX[k], candY[k], candZ[k], x, y, z)) { if (dbgUnsafe++ < Tune.SPOT_UNSAFE) tries--; continue; }
+            if (!route(candX[k], candY[k], candZ[k], Tune.SPOT_BUDGET)) { if (verbose && nfRouteLogs++ < 40) log("(nf) stance " + rel(candX[k], candY[k], candZ[k]) + " for " + rel(x, y, z) + ": no route from " + rel(cx(), cy(), cz())); continue; }
             dbgNav++;
             best = new Stance(); best.x = candX[k]; best.y = candY[k]; best.z = candZ[k]; best.cost = nav.goalCost;
         }
@@ -196,7 +202,7 @@ abstract class Stances extends Placing {
             // leaning from (nx,nz) towards the cell means moving in the direction opposite to d
             double ex = nx + 0.5 - DXH[d] * 0.75, ez = nz + 0.5 - DZH[d] * 0.75, ey = y + 1 + 1.27;
             if (!findClick(x, y, z, sp.first, sp.table, ex, ey, ez, true, 0x3c, click)) continue;
-            if (!route(nx, y + 1, nz, 6000)) continue;
+            if (!route(nx, y + 1, nz, Tune.LEAN_BUDGET)) continue;
             if (best == null || nav.goalCost < best.cost) { best = new Stance(); best.x = nx; best.y = y + 1; best.z = nz; best.lean = d ^ 1; best.cost = nav.goalCost; }
         }
         return best;
@@ -215,12 +221,12 @@ abstract class Stances extends Placing {
             boolean under = o[0] == 0 && o[1] == 0;
             if (under && pass == 0) continue;
             int r2 = o[0] * o[0] + o[1] * o[1];
-            if (pass == 0 && r2 > 8) break;
+            if (pass == 0 && r2 > Tune.COL_R2) break;
             int qx = x + o[0], qz = z + o[1];
             if (!g.in(qx, y, qz)) continue;
             boolean adjacent = Math.abs(o[0]) + Math.abs(o[1]) == 1;
-            for (int top = pass == 1 ? (under ? y - 3 : r2 > 8 ? y : adjacent ? y : y - 1) : adjacent ? y : y - 1; top >= (pass == 1 ? y - 7 : y - 2); top--) {  // top = y of the highest block of the column
-                if (pass == 1 && r2 <= 8 && !under && top >= y - 2) continue;   // (had in pass 0)
+            for (int top = pass == 1 ? (under ? y - 3 : r2 > Tune.COL_R2 ? y : adjacent ? y : y - 1) : adjacent ? y : y - 1; top >= (pass == 1 ? y - 7 : y - Tune.COL_LOW); top--) {  // top = y of the highest block of the column
+                if (pass == 1 && r2 <= Tune.COL_R2 && !under && top >= y - Tune.COL_LOW) continue;   // (had in pass 0)
                 if (!g.in(qx, top, qz)) continue;
                 if (!g.passable(qx, top + 1, qz) || !g.passable(qx, top + 2, qz)) continue;
                 if (badStand.contains(g.idx(qx, top + 1, qz))) continue;
@@ -235,7 +241,7 @@ abstract class Stances extends Placing {
                         if (!StateInfo.scaffolding[floor] && (!StateInfo.sturdyTop[floor] || scaffold.contains(g.idx(qx, base, qz)))) continue;
                     } else if (!Nav.flatTop(floor)) continue;
                     // loose blocks all the way, or (better) a scaffolding column with one loose block on top to sneak on
-                    boolean cap = !tw && haveTower && scaffoldOk(qx, top, qz) && (StateInfo.scaffolding[floor] || (top - base >= 2 && StateInfo.sturdyTop[floor] && !scaffold.contains(g.idx(qx, base, qz))));
+                    boolean cap = !tw && haveTower && scaffoldOk(qx, top, qz) && (StateInfo.scaffolding[floor] || (top - base >= Tune.CAP_MIN && StateInfo.sturdyTop[floor] && !scaffold.contains(g.idx(qx, base, qz))));
                     if (cap) for (int yy = base + 1; yy < top && cap; yy++) cap = towerOk(qx, yy, qz);
                     if (!tw && !cap && StateInfo.scaffolding[floor]) continue;
                     dbgPillar++;
@@ -256,14 +262,14 @@ abstract class Stances extends Placing {
                     if (!ok) continue;
                     dbgPillarClick++;
                     // (clean-up: a new column only where its foot can be walked away from afterwards)
-                    if (breaking && goingAway != null && !safeAfterRemoval(qx, base + 1, qz)) { dbgUnsafe++; continue; }
+                    if (breaking && goingAway != null && !safeAfterRemoval(qx, base + 1, qz)) { dbgUnsafe++; if (unsafeEnough()) return null; continue; }
                     towersOff = !tw && !cap;
-                    nav.extraEffort = 400 * (top - base);
+                    nav.extraEffort = Tune.COL_EFFORT * (top - base);
                     boolean reach2;
-                    try { reach2 = cap ? routePlan(qx, top, qz, 20000) : routePlan(qx, top + 1, qz, 20000); } finally { towersOff = false; nav.extraEffort = 0; }
-                    if (!reach2) { if (TRACE && verbose && failLogs++ < 200) log("column stance " + rel(qx, top + 1, qz) + (tw ? " tower" : " loose") + " for " + rel(x, y, z) + ": no route, expanded=" + nav.expanded + " base=" + (base - g.oy) + " unreachableCached=" + unreachable.contains(g.idx(qx, top + 1, qz)) + " haveScaffold=" + haveScaffold + " count=" + count(scaffoldItem)); continue; }
+                    try { reach2 = cap ? routePlan(qx, top, qz, Tune.COL_BUDGET) : routePlan(qx, top + 1, qz, Tune.COL_BUDGET); } finally { towersOff = false; nav.extraEffort = 0; }
+                    if (!reach2) { if (TRACE && verbose && failLogs++ < 200) log("column stance " + rel(qx, top + 1, qz) + (tw ? " tower" : " loose") + " for " + rel(x, y, z) + ": no route, expanded=" + nav.expanded + " base=" + (base - g.oy) + " unreachableCached=" + unreachable.contains(g.idx(qx, top + 1, qz)) + " haveScaffold=" + haveScaffold + " count=" + count(scaffoldItem)); if (noColumnHere(breaking)) return null; continue; }
                     Stance s = new Stance();
-                    s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base; s.effort = 400 * s.column;
+                    s.x = qx; s.y = top + 1; s.z = qz; s.lean = lean; s.cost = nav.goalCost; s.moss = !tw && !cap; s.cap = cap; s.column = top - base; s.effort = Tune.COL_EFFORT * s.column;
                     if (!breaking) noteColumn(qx, top, qz, top - base);
                     nPillarStance++;
                     if (pass == 1) lowCols++;
@@ -280,7 +286,7 @@ abstract class Stances extends Placing {
     /** planStance step 4: a loose block hung in the air beside the cell; or null. */
     private Stance floatingStance(int x, int y, int z, Spec sp, boolean breaking) {
         boolean few = breaking && goingAway != null;
-        for (int k = 0; k < Math.min(nFloating, floating.length) && k < (few ? 2 : 12); k++) {
+        for (int k = 0; k < Math.min(nFloating, floating.length) && k < (few ? Tune.HUNG_FEW : Tune.HUNG_TRIES); k++) {
             int qx = floating[k][0], top = floating[k][1], qz = floating[k][2];
             if (!g.in(qx, top, qz) || !g.isAir(qx, top, qz) || !scaffoldOk(qx, top, qz) || g.stand16(qx, top + 1, qz) >= 0) continue;
             if (!g.passable(qx, top + 1, qz) || !g.passable(qx, top + 2, qz) || badStand.contains(g.idx(qx, top + 1, qz))) continue;
@@ -289,12 +295,12 @@ abstract class Stances extends Placing {
             boolean ok = !stanceDirOk(x, z, ex, ez) ? false : breaking ? (planWork != ItemInfo.NONE ? workVisible(x, y, z, planWork, ex, ey, ez) : planTopUp != 0 ? topUpVisible(x, y, z, planTopUp, sp, ex, ey, ez) : findBreak(x, y, z, ex, ey, ez, click)) : findClick(x, y, z, sp.first, sp.table, ex, ey, ez, false, 0x3f, click);
             g.cur[g.idx(qx, top, qz)] = 0;
             if (!ok) continue;
-            nav.extraEffort = few ? 0 : 6000;
+            nav.extraEffort = few ? 0 : Tune.HUNG_EFFORT;
             boolean reached;
-            try { reached = routePlan(qx, top + 1, qz, few ? 6000 : 40000); } finally { nav.extraEffort = 0; }
+            try { reached = routePlan(qx, top + 1, qz, few ? Tune.HUNG_FEW_BUDGET : Tune.HUNG_BUDGET); } finally { nav.extraEffort = 0; }
             if (!reached) continue;
             Stance s = new Stance();
-            s.x = qx; s.y = top + 1; s.z = qz; s.cost = nav.goalCost; s.effort = few || !hungWalk ? 0 : 6000;
+            s.x = qx; s.y = top + 1; s.z = qz; s.cost = nav.goalCost; s.effort = few || !(hungWalk || hungWalkLate && (mainDone || nav.far > 1)) ? 0 : Tune.HUNG_EFFORT;
             nPillarStance++;
             return s;
         }

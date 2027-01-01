@@ -50,7 +50,9 @@ takes about half the game time of the first tree after 1.0.0 (12-02), and it doe
 are limited or falls hurt (see [docs/HISTORY.md](docs/HISTORY.md), "1.1.0"). Release 1.2.0 adds survival behaviours
 (eating, tools, a shelter at night, recovery after a death, silk touch) that act only in survival, with depot results
 identical to 1.1.0 ("1.2.0"). Release 1.3.0 (builder 1.3.0, client 0.5.0) makes survival more reliable (fewer stuck or lost builds after deaths, fights
-and hunger problems, supply stalls) and adds a record of what the survival runs did; depot results are unchanged ("1.3.0"). Release 1.4.0 (builder 1.4.0, client 0.6.0) catches more falls onto odd blocks, lets a stranded bot climb down, and finishes more of the last blocks exactly ("1.4.0").
+and hunger problems, supply stalls) and adds a record of what the survival runs did; depot results are unchanged ("1.3.0"). Release 1.4.0 (builder 1.4.0, client 0.6.0) catches more falls onto odd blocks, lets a stranded bot climb down, and finishes more of the last blocks exactly ("1.4.0"). The source here is ahead of that release: in
+the client mod, big builds pass about twice as often (69 of 98 held-back builds over 100,000 blocks, 34 before, in the simulator and without mobs), and a
+survival build fights mobs and hides at night instead of pausing ("Unreleased").
 
 ## Two mods
 

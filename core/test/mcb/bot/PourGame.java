@@ -71,7 +71,8 @@ class PourGame extends WaterCellTest.World {
     PourGame give(int slot, int item) { put(slot, item, 1); return this; }
 
     /** The builder, with its main work done. */
-    Builder builder() {
+    Builder builder() { return builder(Rules.client(48)); }
+    Builder builder(Rules rules) {
         int m = 6;
         Grid g = new Grid(0, 1, 0, sx, sy, sz, target.ids, m, m, m, m, S);
         for (int y = g.y0; y < g.y0 + g.ny; y++) for (int z = g.z0; z < g.z0 + g.nz; z++) for (int x = g.x0; x < g.x0 + g.nx; x++) g.set(x, y, z, blockAt(x, y, z));
@@ -79,7 +80,7 @@ class PourGame extends WaterCellTest.World {
         Site.Stock start = new Site.Stock(SimplePalette.I_AIR, 0, -4, 2, -4, 0);
         start.ax = -4; start.ay = 2; start.az = -4; start.px = -3.5; start.py = 2; start.pz = -3.5;
         site.stock.add(start);
-        b = new Builder(this, g, site, new WaterCellTest.Rulebook(this), Rules.client(48));
+        b = new Builder(this, g, site, new WaterCellTest.Rulebook(this), rules);
         b.verbose = System.getenv("POUR_LOG") != null;
         b.maxTicks = 200000;
         b.mainDone = true;

@@ -43,7 +43,7 @@ public final class Gap {
 
     /** Route cost of a jump over gap open columns (landing gap + 1 away), dy blocks up or down. Measured: 11-12 ticks
      *  in the air, ~16-20 from standing to landed; a walked step is 5. */
-    public static int cost(int gap, int dy) { return 10 + 3 * (gap + 1) + (dy < 0 ? -dy / 2 : 0) + COST; }
+    public static int cost(int gap, int dy) { return 10 + Tune.GAP_PER * (gap + 1) + (dy < 0 ? -dy / Tune.GAP_DOWN_DIV : 0) + COST; }
 
     // ------------------------------------------------------------------ counters (one build; read by the runner)
     public static long runs, planned, tried, landed, missed, fellShort, sprinted, jumpTicks;

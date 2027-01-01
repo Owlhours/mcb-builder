@@ -26,7 +26,20 @@ abstract class Scaffolds extends Stances {
      * block of a roof over a room with a column still in it) are taken down first. True if the bot went to do that.
      */
     boolean rescueTowers(int x, int y, int z, int t) {
-        if (StateInfo.walkThrough[t] || cleaning || rescuing || !g.inBox(x, y, z)) return false;
+        int found = towerShutOff(x, y, z, t);
+        if (found < 0) return false;
+        if (climbSweeping) return true;   // (CLIMB_SWEEP: not in the middle of a climb - the cell waits)
+        rescuing = true;
+        try {
+            if (verbose) log("column at " + rel(g.xOf(found), g.yOf(found), g.zOf(found)) + " would be closed in by " + rel(x, y, z) + ": taking it down first");
+            if (removeScaffold(found)) towersRescued++; else rescueFailed.add(found);
+        } finally { rescuing = false; }
+        return true;
+    }
+
+    /** The foot of a scaffolding column that the block would leave in a closed-off pocket, or -1. */
+    int towerShutOff(int x, int y, int z, int t) {
+        if (StateInfo.walkThrough[t] || cleaning || rescuing || !g.inBox(x, y, z)) return -1;
         int found = -1;
         int i = g.idx(x, y, z);
         char old = g.cur[i];
@@ -35,12 +48,14 @@ abstract class Scaffolds extends Stances {
         int ax = standX(first), ay = standY(first), az = standZ(first);
         Nav.MineRule keep = nav.mine;
         nav.mine = null;
+        boolean nsn = noScaffoldNav;
+        if (coverGoing && TOUROUT) noScaffoldNav = false;   // (as in sealsIn)
         towersOff = true;
         outer:
-        for (int dz = -4; dz <= 4; dz++) for (int dx = -4; dx <= 4; dx++) {
+        for (int dz = -Tune.RESCUE_R; dz <= Tune.RESCUE_R; dz++) for (int dx = -Tune.RESCUE_R; dx <= Tune.RESCUE_R; dx++) {
             int qx = x + dx, qz = z + dz;
             if (!g.in(qx, y, qz) || scaffoldInColumn[col(qx, qz)] == 0) continue;
-            for (int qy = Math.max(g.y0 + 1, y - 12); qy <= y + 2; qy++) {
+            for (int qy = Math.max(g.y0 + 1, y - Tune.RESCUE_DOWN); qy <= y + 2; qy++) {
                 int q = g.idx(qx, qy, qz);
                 if (!scaffold.contains(q) || !g.isTower(qx, qy, qz)) continue;
                 if (scaffold.contains(g.idx(qx, qy - 1, qz)) && g.isTower(qx, qy - 1, qz)) continue;   // not the foot
@@ -57,18 +72,11 @@ abstract class Scaffolds extends Stances {
         }
         towersOff = false;
         nav.mine = keep;
+        noScaffoldNav = nsn;
         g.cur[i] = old;
-        if (found < 0) return false;
-        if (climbSweeping) return true;   // (CLIMB_SWEEP: not in the middle of a climb - the cell waits)
-        rescuing = true;
-        try {
-            if (verbose) log("column at " + rel(g.xOf(found), g.yOf(found), g.zOf(found)) + " would be closed in by " + rel(x, y, z) + ": taking it down first");
-            if (removeScaffold(found)) towersRescued++; else rescueFailed.add(found);
-        } finally { rescuing = false; }
-        return true;
+        return found;
     }
 
-    boolean rescuing;
     final IntOpenHashSet rescueFailed = new IntOpenHashSet();
 
     /** STEP_OFF in progress (no nested step-off: see undoRopeImpl). */
@@ -80,6 +88,9 @@ abstract class Scaffolds extends Stances {
      *  stays standing, out of the rope list, for the clean-up (wood5k 10115: it took up its bridge to the wall it could
      *  not get down from and stood there 14 up). A search that ran out of its limit says nothing: taken down as before. */
     static final boolean ROPE_EXIT = Sw.env("MCB_ROPEEXIT") != null;
+    /** MCB_ROPEPIT (main part): the way of its own that led out of a pit stays standing where the pit has no other way out. Taken down, the bot stood at the bottom again and put up the
+     *  same pieces for the next cell (366f6710: 58 times). */
+    static final boolean ROPE_PIT = Sw.env("MCB_ROPEPIT") != null;
     public long ropeExits, ropeExitPieces;
 
     private boolean ropeCutsWayOut() {
@@ -120,6 +131,7 @@ abstract class Scaffolds extends Stances {
     void undoRopeImpl() {
         endLean();
         int lastKind = -1;
+        if (ROPE_PIT && !rope.isEmpty() && !cleaning && !mainDone && ropeCutsWayOut()) { ropeExits++; ropeExitPieces += rope.size(); ropeOrphaned += rope.size(); rope.clear(); }
         while (!rope.isEmpty()) {
             int[] e = rope.get(rope.size() - 1);
             int cell = e[7];
@@ -141,7 +153,7 @@ abstract class Scaffolds extends Stances {
             // (KEEP_NEAR with KEEP_BACK, with PICKUP: with a finite supply the bot walks back for its way as before ROPE_FAR -
             // a kept rope left behind is a whole way for the clean-up to climb for; ROPE_OUT_FARTOO: a way outside the box
             // is taken down however far back it is)
-            if (!pickupMode() && !out && !there && !cleaning && !mainDone && behindPace() && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) >= 6) {
+            if (!pickupMode() && !out && !there && !cleaning && !mainDone && behindPace() && Math.abs(cx() - e[4]) + Math.abs(cy() - e[5]) + Math.abs(cz() - e[6]) >= Tune.ROPE_FAR) {
                 ropeOrphaned += rope.size();
                 rope.clear();
                 break;
@@ -149,7 +161,7 @@ abstract class Scaffolds extends Stances {
             boolean climbedBack = false;
             if (!there) {
                 nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
-                there = nav.search(cx(), cy(), cz(), e[4], e[5], e[6], ropeStays > 0 ? ROPE_STAY_BACK_N : 3000, null) && travel();
+                there = navSearch(cx(), cy(), cz(), e[4], e[5], e[6], ropeStays > 0 ? ROPE_STAY_BACK_N : Tune.ROPE_BUDGET, null) && travel();
                 // HUNG_BACK (revision "hungtower"): in the clean-up of a build behind its pace the walk back to the top of the
                 // bot's own way failed - it dropped off it, or what it stood on went. Instead of giving the whole way up
                 // (it would hang there for the clean-up to re-scaffold for), the bot climbs back to it.
@@ -190,7 +202,7 @@ abstract class Scaffolds extends Stances {
                     // more of the rope still to come: from another stand beside it (often the very cell just built), not by
                     // breaking it under the feet and falling to the ground with the older pillar left standing
                     if (!ok && scaffold.contains(cell) && cx() == bx && cy() == by + 1 && cz() == bz && c.onGround()
-                            && rope.size() > 1 && airBelow(bx, by, bz) > 3) { ok = undoFromBeside(bx, by, bz); if (ok) safeUndos++; else safeUndoFails++; }
+                            && rope.size() > 1 && airBelow(bx, by, bz) > Tune.UNDO_AIR) { ok = undoFromBeside(bx, by, bz); if (ok) safeUndos++; else safeUndoFails++; }
                     // the way back was built over: take the piece away from under the feet instead
                     if (!ok && scaffold.contains(cell) && cx() == bx && cy() == by + 1 && cz() == bz && c.onGround()) {
                         // NO_STRAND: not the bridge end under its own feet when that drops the bot where it has no way back; the
@@ -204,6 +216,7 @@ abstract class Scaffolds extends Stances {
                 if (cx() == bx && cy() == by + 1 && cz() == bz && strandsWithout(cell)) { noStrandKept++; break; }
                 // out of the way but perhaps still within reach from here
                 settle();
+                if (KEEP_EXIT && exitGoes(cell)) { noStrandKept++; break; }
                 var eye = c.eye();
                 ok = findBreak(bx, by, bz, eye.x, eye.y, eye.z, click) && breakBlock(bx, by, bz, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(bx, by, bz))));
                 if (ok) { for (int n = 0; n < 60 && !c.onGround(); n++) tick(); settle(); }
@@ -259,7 +272,7 @@ abstract class Scaffolds extends Stances {
             nav.startH = c.onGround() ? Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16))) : -1;
             boolean on = nav.towersOn; nav.towersOn = false;
             boolean found;
-            try { found = nav.search(cx(), cy(), cz(), nx, ny, nz, 400, null); } finally { nav.towersOn = on; }
+            try { found = navSearch(cx(), cy(), cz(), nx, ny, nz, Tune.UNDO_BUDGET, null); } finally { nav.towersOn = on; }
             if (!found) continue;
             // the way must not lead over the piece itself
             boolean over = false;
@@ -285,7 +298,7 @@ abstract class Scaffolds extends Stances {
         nav.startH = Math.max(0, Math.min(15, (int) Math.round((c.y() - cy()) * 16)));
         String old = enter("own pillar: climbing back to it");
         boolean found;
-        try { found = nav.search(cx(), cy(), cz(), x, y, z, 6000, this::scaffoldOk); } finally { activity = old; }
+        try { found = navSearch(cx(), cy(), cz(), x, y, z, Tune.HUNG_BACK, this::scaffoldOk); } finally { activity = old; }
         boolean ok = found && count(scaffoldItem) >= nav.scaffoldMoves && count(towerItem) >= nav.towerMoves && travel();
         towersOff = tw;
         nav.towersOn = on;
@@ -309,7 +322,7 @@ abstract class Scaffolds extends Stances {
     }
 
     /** HUNG_BACK: is a lost rope of n pieces whose top stands h above the floor of the build worth the climb back? */
-    static boolean hungWorth(long n, long h) { return n * h >= 64; }
+    static boolean hungWorth(long n, long h) { return n * h >= Tune.HUNG_WORTH; }
 
     boolean breakUnderfoot(int sx, int sy, int sz, int bx, int by, int bz) {
         long t0 = ticks;
@@ -496,6 +509,47 @@ abstract class Scaffolds extends Stances {
         return !open && wayOut(cx(), cy(), cz());
     }
 
+    /** MCB_KEEPEXIT: does the bot lose its way out where it stands when this piece goes, and with it all that hangs on it? Over its own walkway it had come to a row of half slabs under the
+     *  roof, took the walkway away from there, and nothing can be put up from a half slab: it stood there to the end (5367a524, 8,505 blocks missing). A helper block (mustRemove) stays as
+     *  well then, for the clean-up. */
+    boolean exitGoes(int cell) {
+        int at = g.idx(cx(), cy(), cz()), gx = g.xOf(cell), gy = g.yOf(cell), gz = g.zOf(cell);
+        var cells = new it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet();
+        cells.add(cell);
+        if (StateInfo.scaffolding[g.cur[cell]]) {
+            var todo = new it.unimi.dsi.fastutil.ints.IntArrayList();
+            var seen = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+            todo.add(cell); seen.add(cell);
+            while (!todo.isEmpty() && seen.size() <= 200) {
+                int p = todo.popInt(), x = g.xOf(p), y = g.yOf(p), z = g.zOf(p);
+                for (int d = 0; d < 6; d++) {
+                    int a = x + DX[d], b = y + DY[d], e = z + DZ[d];
+                    if (!g.in(a, b, e) || !StateInfo.scaffolding[g.get(a, b, e)] || !seen.add(g.idx(a, b, e)) || pieceHeld(a, b, e, true, gx, gy, gz)) continue;
+                    cells.add(g.idx(a, b, e));
+                    todo.add(g.idx(a, b, e));
+                }
+            }
+        }
+        if (exitValid && exitNodes.contains(at)) {
+            // (the remembered way holds the cells of the body, not the floor under them)
+            boolean touches = false;
+            for (int k : cells) if (exitCells.contains(k) || g.in(g.xOf(k), g.yOf(k) + 1, g.zOf(k)) && exitCells.contains(g.idx(g.xOf(k), g.yOf(k) + 1, g.zOf(k)))) { touches = true; break; }
+            if (!touches) return false;
+        }
+        int[] gone = cells.toIntArray();
+        char[] was = new char[gone.length];
+        for (int k = 0; k < gone.length; k++) { was[k] = g.cur[gone[k]]; g.cur[gone[k]] = 0; }
+        boolean open, usableWas = witnessUsable, learnWas = witnessLearn;
+        witnessUsable = false;   // (a remembered way may have stood on it)
+        witnessLearn = false;
+        try {
+            int ty = cy();
+            while (ty > g.y0 && g.stand16(cx(), ty, cz()) < 0 && g.passable(cx(), ty, cz())) ty--;
+            open = g.stand16(cx(), ty, cz()) >= 0 && wayOut(cx(), ty, cz());
+        } finally { witnessUsable = usableWas; witnessLearn = learnWas; for (int k = 0; k < gone.length; k++) g.cur[gone[k]] = was[k]; }
+        return !open && wayOut(cx(), cy(), cz());
+    }
+
     /** TOP_BAD (int2 2026-12-06; acts only where falls hurt): see removeScaffoldImpl. Found with the client
      *  shortage check: with BOUND the clean-up chose to stand on a lone loose block 15 up, its break was refused
      *  (fall damage), and the same stance was chosen again on every try: the block was left behind.
@@ -548,6 +602,9 @@ abstract class Scaffolds extends Stances {
             // (the X_KEEP test above is skipped for a bot that has just dropped onto the block and for a helper block lent
             // for a click, mustRemove): from beside it, or not at all
             if (hereOk && c.onGround() && cx() == x && cy() == y + 1 && cz() == z && strandsWithout(i)) { hereOk = false; noStrandKept++; }
+            if (hereOk && c.onGround() && dropsWith(cx(), cy(), cz(), x, y, z)) hereOk = false;   // (MCB_HOLDSME)
+            if (hereOk && letsLavaIn(cx(), cy(), cz(), x, y, z)) hereOk = false;   // (MCB_LAVAWALL)
+            if (hereOk && KEEP_EXIT && goingAway == null && !forceMine && !acceptTraps && c.onGround() && exitGoes(i)) { hereOk = false; noStrandKept++; }
             if (!hereOk) { unsafeSpots++; badStand.add(g.idx(cx(), cy(), cz())); }
             if (hereOk && findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 if (breakBlock(x, y, z, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(x, y, z))))) { settle(); return true; }
@@ -676,6 +733,9 @@ abstract class Scaffolds extends Stances {
             // LAVA_HANG: nor from a piece over lava that this column may hold up, however low: the bot took down the ends of its own
             // bridge over the lava it had poured and came down in it
             if (hereOk && Grid.LAVA_HANG && g.hangsOverLava(cx(), cy(), cz(), x, y, z)) { hereOk = false; hangGuards++; }
+            if (hereOk && c.onGround() && dropsWith(cx(), cy(), cz(), x, y, z)) hereOk = false;   // (MCB_HOLDSME)
+            if (hereOk && letsLavaIn(cx(), cy(), cz(), x, y, z)) hereOk = false;   // (MCB_LAVAWALL)
+            if (hereOk && KEEP_EXIT && goingAway == null && !forceMine && !acceptTraps && c.onGround() && exitGoes(i)) { hereOk = false; noStrandKept++; }
             if (!hereOk) { unsafeSpots++; badStand.add(g.idx(cx(), cy(), cz())); }
             if (hereOk && findBreak(x, y, z, e.x, e.y, e.z, click)) {
                 int top = y;
@@ -710,8 +770,10 @@ abstract class Scaffolds extends Stances {
 
     /** CLEAN_FOOT: -Dmcb.cleanFoot=off. */
     static final boolean CLEAN_FOOT = !"off".equals(System.getProperty("mcb.cleanFoot"));
-    static final int CLEAN_FOOT_D = 12, CLEAN_FOOT_MAX = 40;
+    static final int CLEAN_FOOT_D = Tune.FOOT_D, CLEAN_FOOT_MAX = Tune.FOOT_MAX;
     public long footWalks;
+    /** MCB_FOOTTRAP: see walkToFoot. (Not final: the unit tests set it.) */
+    static boolean FOOTTRAP = Sw.env("MCB_FOOTTRAP") != null;
     private boolean footFirst;
 
     /**
@@ -725,16 +787,18 @@ abstract class Scaffolds extends Stances {
         if (Math.abs(x - cx()) + Math.abs(z - cz()) < CLEAN_FOOT_D) return false;
         int[] f = footBelow(g, x, y, z);
         if (f == null) return false;
+        // (MCB_FOOTTRAP) not down a drop with no way back: into a basin with a rim of two blocks the bot walked, and stayed there (5dddab1c)
+        if (FOOTTRAP && !forceMine && !wayOut(f[0], f[1], f[2])) return false;
         footWalks++;
         boolean old = noScaffoldNav, there;
         noScaffoldNav = true;
-        try { there = search(f[0], f[1], f[2], 60000) && travel(); } finally { noScaffoldNav = old; }
+        try { there = search(f[0], f[1], f[2], Tune.FOOT_BUDGET) && travel(); } finally { noScaffoldNav = old; }
         // (the place by the chests can be a hole of the quarry: no way out of it without a block under the feet)
         // The bot does not go back for it before its next way (undoRope): that led it 90 blocks back and into the hole again, at every
         // piece. It stays an ordinary temporary block, for the clean-up when it is there next.
         if (!there && c.onGround()) {
             int had = rope.size();
-            there = search(f[0], f[1], f[2], 60000) && travel();
+            there = search(f[0], f[1], f[2], Tune.FOOT_BUDGET) && travel();
             if (there) while (rope.size() > had) { rope.remove(rope.size() - 1); ropeOrphaned++; }
         }
         if (verbose) log("cleanup: walked to " + rel(f[0], f[1], f[2]) + " below " + rel(x, y, z) + (there ? "" : ": not reached"));
@@ -756,6 +820,8 @@ abstract class Scaffolds extends Stances {
     static boolean SHORTCOL = Sw.env("MCB_SHORTCOL") != null;
     /** MCB_SHORTCOL: pieces given up, with the blocks of the climb that failed: asked again only when there are more. */
     final Int2IntOpenHashMap shortAt = new Int2IntOpenHashMap();
+    /** (MCB_SHORTCOL) Given up for want of blocks, and no more of them since. */
+    @Override boolean tooShortFor(int i) { return shortAt.containsKey(i) && allColumnBlocks() <= shortAt.get(i); }
     public long shortFailed, shortGiven;
 
     private int columnBlocks() { return count(scaffoldItem) + (haveTower ? count(towerItem) : 0); }
@@ -819,9 +885,15 @@ abstract class Scaffolds extends Stances {
 
     void cleanup() {
         String old = enter("cleanup");
-        try { cleanupImpl(); } finally { activity = old; }
+        try {
+            cleanupImpl();
+            // MCB_DOWNNOW: much is left, and it stands high up: down with loose blocks, and once more (b0d224b2, 3bf37404: cut off some 100 up, all of it out of reach)
+            for (int n = 0; n < 4 && scaffold.size() >= 20 && downNow(); n++) { unreachable.clear(); cleanupImpl(); }
+        } finally { activity = old; }
     }
 
+    /** (MCB_DOWNNOW) see Supplies. */
+    abstract boolean downNow();
     void cleanupImpl() {
         phase("clean-up" + (forceMine ? " (breaking through allowed)" : ""));
         badStand.clear();
@@ -831,17 +903,22 @@ abstract class Scaffolds extends Stances {
         int least = scaffold.size(), sinceLeast = 0;
         boolean progress = false;
         cleaning = true;
+        waysReleased = false;
+        cleanStarts();
         nav.climbH = 0;
         footFirst = false;
+        cleanBegins();
         try {
-        while (scaffold.size() > hopeless.size() && guard++ < 100000) {
+        while ((scaffold.size() > hopeless.size() || worthOut()) && guard++ < 100000) {
+            if (cleanHeldBack()) { hopeless.clear(); progress = false; waysReleased = false; }   // (MCB_BREAKWORTH, MCB_CLEANWORTH)
             // going round in circles (taking one block away at the price of leaving others) is not progress
             // (counted in pieces taken away, not in tries: what cannot be done now costs nothing and is set aside)
             if (scaffold.size() < least) { least = scaffold.size(); sinceLeast = 0; }
-            else if (sinceLeast > 24 + least / 4) { if (verbose) log("cleanup: no progress for " + sinceLeast + " rounds with " + scaffold.size() + " left (force=" + forceMine + ")"); break; }
+            else if (lookedEnough()) break;
+            else if (sinceLeast > Tune.CLEAN_STALL + least / Tune.CLEAN_STALL_DIV) { if (verbose) log("cleanup: no progress for " + sinceLeast + " rounds with " + scaffold.size() + " left (force=" + forceMine + ")"); break; }
             // the clean-up uses scaffolding up too (what is broken drops nothing): fetch more when it runs low - also
             // after having been cut off from the chests for a while (that was then; the bot has moved since)
-            if ((count(scaffoldItem) < 24 || count(towerItem) < 24) && (inDepot(scaffoldItem) > 0 || inDepot(towerItem) > 0) && ticks - lastCleanupRestock > 600 && rope.isEmpty() && c.onGround()) {
+            if ((count(scaffoldItem) < Tune.CLEAN_LOW || count(towerItem) < Tune.CLEAN_LOW) && (inDepot(scaffoldItem) > 0 || inDepot(towerItem) > 0) && ticks - lastCleanupRestock > Tune.CLEAN_RS_WAIT && rope.isEmpty() && c.onGround()) {
                 lastCleanupRestock = ticks;
                 stranded = false;
                 restock(g.oy + g.sy);
@@ -855,6 +932,7 @@ abstract class Scaffolds extends Stances {
             // recovers as it does there before going on to the next piece
             guardHealth();
             downFromCleanup();
+            scarceLook();
             // highest first: pillars come down from the top
             int best = -1, bestY = Integer.MIN_VALUE;
             long bestD = Long.MAX_VALUE;
@@ -865,11 +943,14 @@ abstract class Scaffolds extends Stances {
             // every level it lies below the highest - still from the top down, but region by region.
             boolean nearFirst = ticks * 2 > maxTicks || behindPace();
             IntArrayList pool = nearFirst ? new IntArrayList() : null;
+            noteWays(hopeless);
+            noteLoose(hopeless);
+            int kept = 0;   // (columns left standing as ways up: MCB_KEEPWAYS)
             for (int i : scaffold) {
-                if (hopeless.contains(i) || (leaveAlone != null && leaveAlone.contains(i))) continue;
-                if (!shortAt.isEmpty() && shortAt.containsKey(i) && allColumnBlocks() <= shortAt.get(i)) continue;
+                if (hopeless.contains(i) || (leaveAlone != null && leaveAlone.contains(i)) || ownWaits(i)) continue;
+                if (!shortAt.isEmpty() && tooShortFor(i)) continue;
                 // taken away several times and there again each time: getting to it costs as much as it removes
-                if (!forceMine && comesBack.get(i) >= 3) continue;
+                if (backTooOften(i)) continue;
                 boolean tw = StateInfo.scaffolding[g.cur[i]];
                 if (tw && !bestTower) continue;
                 // columns are taken by the foot - and the ones standing highest up first, while the lower ones are
@@ -879,16 +960,23 @@ abstract class Scaffolds extends Stances {
                 // climbed for while a piece that stands on something is left to try
                 if (tw && wingsHang && Grid.scafDistance(g.cur[i]) != 0) continue;
                 int y = g.yOf(i);
+                if (tw && keepsWay(g.xOf(i), y, g.zOf(i))) { kept++; continue; }
                 long d = Math.abs(g.xOf(i) - bx) + Math.abs(g.zOf(i) - bz);
                 if (nearFirst) pool.add(i);
                 if ((bestTower && !tw) || y > bestY || (y == bestY && d < bestD)) { best = i; bestY = y; bestD = d; bestTower = tw; }
+            }
+            if (best < 0 && kept > 0 && !waysReleased) {
+                // (MCB_KEEPWAYS) only the ways up are left, and what could not be had: that once more, then the ways up
+                if (progress && !hopeless.isEmpty() && againPays(hopeless.size())) { hopeless.clear(); progress = false; continue; }
+                waysReleased = true;
+                continue;
             }
             if (best < 0 && wingsHang) {
                 // WALK_WAY: nothing else - the hanging pieces themselves, highest first
                 for (int i : scaffold) {
                     if (hopeless.contains(i) || (leaveAlone != null && leaveAlone.contains(i))) continue;
-                if (!shortAt.isEmpty() && shortAt.containsKey(i) && allColumnBlocks() <= shortAt.get(i)) continue;
-                    if (!forceMine && comesBack.get(i) >= 3) continue;
+                if (!shortAt.isEmpty() && tooShortFor(i)) continue;
+                    if (backTooOften(i)) continue;
                     if (!StateInfo.scaffolding[g.cur[i]] || Grid.scafDistance(g.cur[i]) == 0) continue;
                     // (each of them once, and once more when the bot may break through: a try on one mostly fails - the
                     // bot is up there with it, and taking it away would cut its way down)
@@ -910,7 +998,8 @@ abstract class Scaffolds extends Stances {
             }
             if (best < 0) {
                 // everything else has had its turn: what could not be done before may be possible now that the rest is gone
-                if (progress && !hopeless.isEmpty()) { hopeless.clear(); progress = false; continue; }
+                if (progress && !hopeless.isEmpty() && againPays(hopeless.size())) { hopeless.clear(); progress = false; waysReleased = false; continue; }
+                if (ownNow()) { hopeless.clear(); waysReleased = false; continue; }   // (MCB_OWNLAST)
                 // UNTRAP (despawn): every piece left failed from where the bot stands: get it out first, then once more
                 if (UNTRAP && !hopeless.isEmpty() && untrapTries < UNTRAP_MAX && untrap(hopeless.iterator().nextInt())) { hopeless.clear(); progress = false; continue; }
                 if (verbose) log("cleanup: nothing more to try with " + scaffold.size() + " left, " + hopeless.size() + " given up (force=" + forceMine + ")");
@@ -926,6 +1015,10 @@ abstract class Scaffolds extends Stances {
             ranRise = -1;
             boolean okRemove = removeFrom(best, atFoot);
             if (!okRemove && !atFoot && !footFirst && walkToFoot(best)) { footFirst = atFoot = true; okRemove = removeFrom(best, true); }
+            if (!okRemove && !atFoot && ticks == t0 && walkedOut()) { if (verbose) log("cleanup: nothing more to be had by walking"); break; }
+            // (MCB_CLEANFREE)
+            if (!okRemove && !atFoot && ticks == t0 && shutInHere() && freeItself()) continue;
+            if (cleanFree(!okRemove && ticks == t0)) { hopeless.clear(); continue; }
             // (the rest of that column from here, highest first: the way back and here again costs more than all of these)
             while (!okRemove && atFoot) {
                 hopeless.add(best); badStand.clear();
@@ -950,17 +1043,19 @@ abstract class Scaffolds extends Stances {
             if (okRemove) sweepScaffold();
             // TOWER_SERVE (revision "hungtower"): a try that put up a column or a long way (6+ pieces): what it reaches goes
             // while the bot is still up there, before its own way comes down
-            if (scafLog.size() - logTry >= 6 && behindPace()) towerServe(logTry, hopeless);
+            if (scafLog.size() - logTry >= Tune.SERVE_MIN && behindPace()) towerServe(logTry, hopeless);
             undoRope();
             if (verbose && (cleanupLogs++ < 60 || TRACE)) log("cleanup " + rel(g.xOf(best), g.yOf(best), g.zOf(best)) + (okRemove ? " ok" : " FAILED") + " ticks=" + (ticks - t0) + " pillars=" + (nPillarMoves - pm) + " digs=" + (nDigMoves - dm) + " left=" + scaffold.size());
             if (!okRemove) { hopeless.add(best); badStand.clear(); }
-            else if (scaffold.size() < before) { progress = true; }
+            else if (scaffold.size() < before) { progress = true; wentAway(); }
             else { hopeless.add(best); sinceLeast++; }
             if (okRemove && scaffold.size() >= least) sinceLeast++;
         }
         downFromCleanup();   // (the trip that stranded may have been the last round's, or the loop never ran)
         } finally {
             cleaning = false;
+            cleanOver();
+            noWays();
             nav.climbH = climbHNow();
         }
     }
@@ -986,7 +1081,7 @@ abstract class Scaffolds extends Stances {
             if (StateInfo.scaffolding[g.cur[ci]]) stands.add(new int[] {x, y, z});
             if (!g.in(x, y + 1, z) || !own.contains(g.idx(x, y + 1, z))) stands.add(new int[] {x, y + 1, z});
         }
-        final int w = 4, max = 48;
+        final int w = Tune.SERVE_W, max = Tune.SERVE_MAX;
         // (the columns the bot's own way stands in, and the one it stands in, are not touched: they are its way down)
         java.util.HashSet<Long> wayCols = new java.util.HashSet<>();
         for (int[] r : rope) wayCols.add(((long) r[4] << 32) ^ (r[6] & 0xffffffffL));
@@ -999,7 +1094,8 @@ abstract class Scaffolds extends Stances {
             int q = g.idx(qx, qy, qz);
             if (!scaffold.contains(q) || own.contains(q) || !seen.add(q)) continue;
             if (wayCols.contains(((long) qx << 32) ^ (qz & 0xffffffffL)) || hopeless.contains(q) || (leaveAlone != null && leaveAlone.contains(q))) continue;
-            if (!forceMine && comesBack.get(q) >= 3) continue;
+            if (backTooOften(q)) continue;
+            if (keepsWay(qx, qy, qz)) continue;
             cand.add(q);
         }
         if (cand.isEmpty()) return 0;
@@ -1017,7 +1113,7 @@ abstract class Scaffolds extends Stances {
                 for (int k = 0; k < cand.size(); k++) {
                     int q = cand.getInt(k);
                     if (!scaffold.contains(q)) continue;
-                    long cc = Math.abs(g.xOf(q) - bx) + Math.abs(g.zOf(q) - bz) + 2L * Math.abs(g.yOf(q) - by);
+                    long cc = Math.abs(g.xOf(q) - bx) + Math.abs(g.zOf(q) - bz) + (long) Tune.SERVE_UP * Math.abs(g.yOf(q) - by);
                     if (cc < bestC) { bestC = cc; best = q; }
                 }
                 if (best < 0) break;
@@ -1062,6 +1158,7 @@ abstract class Scaffolds extends Stances {
     /** Breaks every scaffold block within reach of where the bot stands, except the one it stands on. */
     void sweepScaffold() {
         boolean again = true;
+        sweepStarts();   // (MCB_CLEANFREE in the client: not what the bot's way down is made of)
         while (again) {
             again = false;
             if (!c.onGround()) settle();
@@ -1075,7 +1172,10 @@ abstract class Scaffolds extends Stances {
                 boolean mine = false;
                 for (int[] r : rope) if (r[7] == si) { mine = true; break; }
                 if (mine) continue;
-                if (findBreak(tx, ty, tz, e.x, e.y, e.z, click) && breakBlock(tx, ty, tz, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(tx, ty, tz))))) again = true;
+                if (keepsWay(tx, ty, tz) || dropsIntoLava(tx, ty, tz) || dropsWith(x, y, z, tx, ty, tz) || letsLavaIn(x, y, z, tx, ty, tz)) continue;
+                // (MCB_KEEPEXIT: nor in passing. e3395b99: on a fence 42 up it swept away the walkway it had come on)
+                if (KEEP_EXIT && !forceMine && !acceptTraps && c.onGround() && findBreak(tx, ty, tz, e.x, e.y, e.z, click) && exitGoes(si)) { noStrandKept++; continue; }
+                if (findBreak(tx, ty, tz, e.x, e.y, e.z, click) && !sweepLeaves(tx, ty, tz) && breakBlock(tx, ty, tz, click.ax, click.ay, click.az, Math.max(80, breakTicks(g.get(tx, ty, tz))))) again = true;
             }
         }
     }

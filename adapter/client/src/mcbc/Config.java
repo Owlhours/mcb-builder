@@ -33,6 +33,11 @@ public final class Config {
     public static String meteorOff = "auto-tool,auto-eat,speed-mine,SuperInstaMine,pickaxe-keeper,bow-spam,no-ghost-blocks,auto-walk,scaffold,freecam,kill-aura,auto-totem,auto-replenish,auto-armor,inventory-tweaks,nuker,auto-mine,anchor-aura,crystal-aura";
     /** Furthest safe drop, in sixteenths of a block (fall damage is floor(fall - 3)). */
     public static int maxFall16 = 56;
+    /** With {@link #survival}: a build goes on when a hostile mob is near and fights it (sword, axe or by hand), and after a pause for low health
+     *  or hunger it eats, rests and goes on by itself. Off: it pauses, as {@link #hostileRadius}, {@link #stopOnDamage} and {@link #minHealth} say. */
+    public static boolean fightMobs = true;
+    /** With {@link #fightMobs}: from dusk to morning it sits in a hole it digs beside the build, eats and heals (not in a peaceful world). Off: it builds on at night. */
+    public static boolean hideAtNight = true;
     /** After a death and respawn in the build's dimension, start the build again by itself once the player is
      *  healthy and nothing hostile is near (otherwise it waits for /mcbc resume). Off: a bot that died probably died
      *  for a reason. */
@@ -86,6 +91,8 @@ public final class Config {
         maxFall16 = (int) d(p, "maxFall16", maxFall16);
         autoFill = b(p, "autoFill", autoFill);
         verboseLog = b(p, "verboseLog", verboseLog);
+        fightMobs = b(p, "fightMobs", fightMobs);
+        hideAtNight = b(p, "hideAtNight", hideAtNight);
         autoResumeAfterDeath = b(p, "autoResumeAfterDeath", autoResumeAfterDeath);
         others.clear();
         others.putAll(p);
@@ -128,6 +135,8 @@ public final class Config {
         p.setProperty("meteorOff", meteorOff);
         p.setProperty("maxFall16", "" + maxFall16);
         p.setProperty("verboseLog", "" + verboseLog);
+        p.setProperty("fightMobs", "" + fightMobs);
+        p.setProperty("hideAtNight", "" + hideAtNight);
         p.setProperty("autoResumeAfterDeath", "" + autoResumeAfterDeath);
         p.setProperty("survival", "" + survival);
         p.setProperty("configVersion", "2");

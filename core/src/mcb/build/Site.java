@@ -49,6 +49,8 @@ public final class Site {
          *  looks at. (A depot chest is opened from the aisle in front of it; see BuildState.standX.) */
         public int ax, ay, az;
         public double px, py, pz;
+        /** Registered containers: the last try to read this one failed, what is in it is not known (Supplies.survey; a container that was read has new entries). */
+        public boolean unread;
         public Stock(int item, int count, int x, int y, int z, int slot) { this.item = item; this.count = count; chestX = x; chestY = y; chestZ = z; this.slot = slot; }
         public void setAccess(Stock o) { ax = o.ax; ay = o.ay; az = o.az; px = o.px; py = o.py; pz = o.pz; }
     }

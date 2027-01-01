@@ -112,6 +112,40 @@ public final class ClientRun {
 
     static final class Container { BlockPos pos, other; int ax, ay, az; double px, py, pz; boolean reachable; }
 
+    /** MCB_CLIENT_MOBS=1: the build at survival conditions, as on a server: hard, hostile mobs, nights, hunger; the bot wears and carries
+     *  the survival kit and fights as the client mod's supplied build does (Config.fightMobs). =nokit: iron armour and an iron sword.
+     *  =none: the same without mobs (the control). No pause for low health is modelled: weaker than the mod, which rests then. */
+    public static final String MOBS = System.getenv("MCB_CLIENT_MOBS");
+    public static long hurt; public static double lowest = 20, lost;
+    private static void mobWorld(Env env, BotClient c) {
+        var r = env.level.getGameRules();
+        for (var g : java.util.List.of(net.minecraft.world.level.gamerules.GameRules.ADVANCE_TIME, net.minecraft.world.level.gamerules.GameRules.BLOCK_DROPS)) r.set(g, true, env.server);
+        if (!"none".equals(MOBS)) for (var g : java.util.List.of(net.minecraft.world.level.gamerules.GameRules.SPAWN_MOBS, net.minecraft.world.level.gamerules.GameRules.SPAWN_MONSTERS,
+            net.minecraft.world.level.gamerules.GameRules.SPAWN_PHANTOMS, net.minecraft.world.level.gamerules.GameRules.SPAWN_PATROLS)) r.set(g, true, env.server);
+        env.server.setDifficulty(net.minecraft.world.Difficulty.HARD, true);
+        env.server.getPlayerList().setViewDistance(6); env.server.getPlayerList().setSimulationDistance(6);
+        SurvivalRun.giveKit(env, c);
+        if ("nokit".equals(MOBS)) {
+            var S = net.minecraft.world.entity.EquipmentSlot.HEAD;
+            c.player.setItemSlot(S, new ItemStack(Items.IRON_HELMET)); c.player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+            c.player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS)); c.player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+            var inv = c.player.getInventory();
+            for (int i = 0; i < 36; i++) if (inv.getItem(i).is(Items.NETHERITE_SWORD)) inv.setItem(i, new ItemStack(Items.IRON_SWORD));
+        }
+        hurt = 0; lowest = 20; lost = 0;
+        float[] was = {20};
+        c.afterTick = () -> {
+            // (the test ground is flat and at slime depth, a server's surface is not)
+            if (env.serverTicks % 5 == 0) for (var s : env.level.getEntitiesOfClass(net.minecraft.world.entity.monster.cubemob.Slime.class, c.player.getBoundingBox().inflate(100))) s.discard();
+            float h = c.player.getHealth();
+            if (h < was[0] - 0.01f) { hurt++; lost += was[0] - h; var ds = c.player.getLastDamageSource(); by.merge(ds == null ? "?" : ds.getMsgId() + (ds.getEntity() == null ? "" : ":" + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(ds.getEntity().getType()).getPath()), 1, Integer::sum); }
+            lowest = Math.min(lowest, h); was[0] = h;
+            if (Boolean.getBoolean("mobs.watch") && env.serverTicks % 200 == 0 && watched != null) System.out.printf(java.util.Locale.ROOT, "WATCH t%d clock %d placed %d at %.1f %.1f %.1f health %.1f food %d near16 %d near48 %d doing %s %s%n", watched.ticks, env.clockTicks(), watched.placed, c.x(), c.y(), c.z(), h, c.player.getFoodData().getFoodLevel(), c.hostilesNear(16), c.hostilesNear(48), mcb.bot.ModView.activity(watched), watched.restState());
+        };
+    }
+    private static Builder watched;
+    public static final java.util.TreeMap<String, Integer> by = new java.util.TreeMap<>();
+
     public static Outcome run(Env env, Schem schem) {
         mcb.bot.Sw.clientWorld();   // (owner Q5 12-11) the recovery switches' defaults apply in the client env too
         StateInfo.init();
@@ -173,6 +207,7 @@ public final class ClientRun {
             if (startAt != null) client.adminTeleport(ox + startAt[0], oy + startAt[1], oz + startAt[2]);
             for (ItemStack st : all) if (!client.player.getInventory().add(st)) throw new IllegalStateException("more than the bot can carry");
         }
+        if (MOBS != null) mobWorld(env, client);
         for (int i = 0; i < 3; i++) client.tick();
         client.clearChanges();
         // ---- the grid from the world (mcbc.Job.run)
@@ -231,6 +266,7 @@ public final class ClientRun {
         Builder b = build(client, grid, site, client, out, cur);
         long ticks0 = 0, placed0 = 0, broken0 = 0, trips0 = 0;
         client.afterTick = null;
+        if (MOBS != null) System.out.printf(java.util.Locale.ROOT, "MOBS %s hurt %d lost %.1f lowest %.1f by %s back %d charges %d rests %d shelters %d (%d ticks) offmap %d pitstuck %d food %d clock %d%n", MOBS, hurt, lost, lowest, by, Builder.backSteps, Builder.charges, Builder.rests, Builder.shelters, Builder.shelterTicks, Builder.offMap, Builder.stuckInHole, client.player.getFoodData().getFoodLevel(), env.clockTicks());
         if (killed[0]) {
             // ---- doImmediateRespawn: alive again at the start spot, with nothing
             ticks0 = b.ticks; placed0 = b.placed; broken0 = b.broken; trips0 = b.trips;
@@ -340,6 +376,12 @@ public final class ClientRun {
         cur[0] = b;
         b.verbose = Boolean.getBoolean("mcb.verbose");
         b.maxTicks = Long.getLong("ticks", 48L * 3600 * 20);   // (hugefix: -Dticks=)
+        if (MOBS != null) {
+            b.foods.add(Item.getId(Items.GOLDEN_CARROT)); b.foods.add(Item.getId(Items.COOKED_BEEF));
+            b.pickKit(); b.bareHands = b.backStep = b.meetCreepers = true;
+            b.hideAtNight = !"none".equals(MOBS);
+            watched = b;
+        }
         b.shortage = owner == null ? item -> false : item -> owner.test(client, item);
         try {
             b.clearBox(i -> {

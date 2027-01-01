@@ -21,6 +21,7 @@ import mcb.schem.Schem;
 public final class ClientGate {
     public static void main(String[] a) throws Exception {
         PrintStream out = System.out;
+        if (System.getenv("MCB_CLIENT_MOBS") != null) mcb.bot.Sw.survivalWorld();   // (before the planner's classes load, as McbcMod does)
         Path universe = Paths.get(System.getProperty("java.io.tmpdir"), "mcb-cgate-" + ProcessHandle.current().pid());
         Env env = Env.boot(universe);
         if (a[0].equals("synth")) {

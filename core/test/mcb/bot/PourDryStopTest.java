@@ -63,4 +63,26 @@ class PourDryStopTest {
         p.run();
         assertEquals(CELLS, filled(c));
     }
+
+    /** MCB_TRIPONCE: shut in away from the chests, dry cells ask for the water in them once a tick, not each for itself. */
+    @Test void oneTripInVainIsEnough() {
+        long[] fetches = new long[2];
+        for (int on = 0; on < 2; on++) {
+            PourGame c = game(0);
+            for (int[] o : new int[][] {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}}) for (int y = 2; y <= 6; y++) c.set.put(key(3 + o[0], y, 2 + o[1]), S);
+            c.set.put(key(3, 5, 2), S);
+            c.unbreakable = true;
+            Builder b = c.builder();
+            mcb.build.Site.Stock s = new mcb.build.Site.Stock(FULL, 16, -4, 2, 0, 0);
+            s.ax = -3; s.ay = 2; s.az = 0; s.px = -2.5; s.py = 2; s.pz = 0.5;
+            b.stock.add(s);
+            Pour p = new Pour(b);
+            Pour.TRIP_ONCE = on == 1;
+            try { p.run(); } finally { Pour.TRIP_ONCE = false; }
+            assertEquals(0, filled(c));
+            fetches[on] = p.fetches;
+        }
+        assertEquals(CELLS, fetches[0]);
+        assertEquals(1, fetches[1]);
+    }
 }

@@ -134,6 +134,36 @@ version differences in two small per-version classes; see [../adapter/versions/R
 On 26.3 the gate passes with its own expected rows: 29 of 31 builds take exactly the 26.2 course; two differ by a
 rounding difference that comes from the 26.3 test world's ground being at another height.
 
+## Unreleased (2026-12-31): big builds and mobs in the client mod
+
+Changes since 1.4.0 that are in the source here, without a release or a jar yet. This section covers the last round only.
+
+**Big builds.** About 90 switches and numbers, found in the simulator on builds that failed, are now the defaults of the client mod
+(`core/src/mcb/bot/BigSet.java`; each is described in [SWITCHES.md](SWITCHES.md)). The bot keeps ways up and ways home for the clean-up, comes down on
+temporary blocks when it is cut off high up, avoids or catches more falls around panes, fences and hanging scaffolding, gets out of lava and water by
+itself, walks less between the chests and the build, and pauses when it has got nowhere for five minutes. `MCB_BIGSET=off` turns the whole set
+off. The singleplayer mod's depot keeps its own defaults.
+
+Measured on 98 builds of more than 100,000 blocks that were held back from the development, each played once by both versions in the simulator, with falls that hurt
+and a time limit:
+
+| | passed | died | finished with faults | refused | cut off by the time limit |
+|---|---|---|---|---|---|
+| before | 34 | 45 | 17 | 0 | 2 |
+| now | **69** | **4** | 12 | 3 | 10 |
+
+These runs had no mobs, and the result is not comparable to the 1,000-build sample of 1.0.0.
+
+**Mobs.** A build in survival no longer pauses when a hostile mob is near. It fights, eats and rests, and goes on by itself (`fightMobs`); from dusk to
+morning it sits in a closed hole that it digs beside the build (`hideAtNight`). Both are on by default and are settings of the client mod. It still pauses for
+other players, lava, hunger without food, and health under 6.
+
+**Known.** Big builds among mobs are still unreliable: in a few headless runs on hard, with more mobs than a server has, a bot in netherite finished some of them
+and a bot in iron mostly died. Hiding at night makes a big build take about twice as long.
+
+**Also:** a build never puts the player's own things into a supply container, and does not begin when they leave it too little room to work; a paused or stopped
+build closes the container it had open.
+
 ## 1.4.0 (2026-12-15): builder 1.4.0, client 0.6.0
 
 Release 1.4.0 is 1.3.0 plus the work of 12-13 to 12-15: the fall catch on odd blocks and the climb-down on by default, the

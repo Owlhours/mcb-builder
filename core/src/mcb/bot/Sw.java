@@ -25,6 +25,33 @@ public final class Sw {
         Map.entry("MCB_REPAIRTWICE", "1"),
         // vines that grew from the vines of the build are left where they are
         Map.entry("MCB_VINEGROWN", "1"), Map.entry("MCB_GREWIN", "1"), Map.entry("MCB_SHORTCOL", "1"),
+        // the end of a large build (Finish.java, docs/SWITCHES.md): all off here; on in a client world (BigSet.java). As measured:
+        // MCB_KEEPWAYS=24 MCB_LASTMEND=1 MCB_SWEEPLAVA=1 MCB_CLEANFREE=1 MCB_MAINFREE=64 MCB_FIRSTSTEP=1 MCB_FOOTING=1 MCB_BACKFIRST=1 MCB_TS_PER=30 MCB_LASTLOOK=1 MCB_SANDSTRING=1 MCB_CHESTWAY=1
+        // MCB_KEEPWAYS (n pieces): the clean-up leaves a long column standing as a way up for as long as something higher is left to take down
+        // MCB_CLEANFREE: a clean-up try failed at once because the bot is shut in, or 40 in a row found no way: out of there, back to the chests, and again;
+        // in the client also: the sweep from up high leaves the bot's way down, four loose blocks stay in the bag, and it gets down on them when nothing else is left
+        // MCB_MAINFREE (n cells): the same in the main part, before all blocked cells are put off
+        // MCB_HOMELOOK (n cells): after that way home the searches may be long until n cells are placed
+        // MCB_FARLOOK (n times the steps): a block with good places to click it from, but no way to them: once more with long searches
+        // MCB_FIRSTSTEP: squeezed in beside a post or a pane the bot gets unstuck; a column is begun at its foot, not at a piece that hangs round the head
+        // MCB_FOOTING: a loose block on a carpet for a column to stand on; a helper block on a column's side where there is nothing else for it
+        // MCB_LASTLOOK (n times the steps): long searches for the few pieces and cells left at the very end
+        // MCB_LASTMEND (n rounds): what the bot broke out of the build in its last turns is mended with temporary blocks allowed
+        // MCB_BACKFIRST: the time limit ended the main part and the first clean-up left time: the build goes on before the rounds for the last pieces
+        // MCB_SANDSTRING: sand and gravel may lie on a string, a torch or a sign, as in the game
+        // MCB_CHESTWAY: a longer search for the way to a chest before the bot counts as cut off
+        // MCB_TRIPONCE (pour): a trip for water that took no tick and brought nothing is not tried again from there in the same tick
+        // MCB_LAVAOUT: lava touches the bot: out of it to the nearest dry floor before anything else; the client mod pauses only then
+        // MCB_TOWATER (with MCB_LAVAOUT, the client mod only): a player on fire goes into water near by, or empties a water bucket at its feet and fills it again
+        // MCB_AFLOAT: afloat in water no way leads out of: a loose block under the feet, and a way from there
+        // MCB_STALLPAUSE (minutes; the client mod only): nothing placed, broken or fetched for that long: the job pauses and says where the player is
+        // MCB_SWEEPLAVA: no walkway piece goes from under the bot over lava in the two places that did not ask; no way through a block with lava beside it
+        // less walking in a large build (LessWalking.java, docs/SWITCHES.md): all off here; on in a client world (BigSet.java). As measured, on top of that one:
+        // MCB_LOADSIM=1 MCB_CHESTTOUR=1 MCB_STRAIGHT=1 MCB_WALKPLACE=1 MCB_RUNJUMP=1 MCB_TOUROUT=1 MCB_FOOTTRAP=1 MCB_POUROUT=1
+        // large builds that fail (Fail.java, docs/SWITCHES.md): all off here; on in a client world (BigSet.java). As measured, on top of the one above:
+        // MCB_CLEANEST=30 MCB_CLEANWING=1 MCB_CLEANWORTH=3000 MCB_DRYCLIMB=1 MCB_HOLDSME=1 MCB_KEEPWALKS=1 MCB_LAVALATE=1 MCB_LOOSEFIRST=1 MCB_OWNLAST=1 MCB_RODORDER=1 MCB_SANDCHAIN=1
+        // MCB_SCARCE=10,50,60,60,70 MCB_SIGNORDER=1 MCB_TALLGO=24 MCB_UNSAFEMAX=8 MCB_BREAKWORTH=32 MCB_COLTRIES=4 MCB_BACKMAX=6 MCB_AGAIN=4 MCB_ENOUGH=3 MCB_WEBSINK=1 MCB_DRYDIG=1
+        // (the simulator calls MCB_SANDCHAIN MCB_SANDFLOOR; that name is taken here, below, for something else)
         // a way of its own the bot climbed back to is not taken up where that cuts the way off its start
         Map.entry("MCB_ROPEEXIT", "1"),
         // ticks in which a Timer holds the end of a break back are not digging time
@@ -213,7 +240,7 @@ public final class Sw {
     /** This process runs a client world (ClientRun, the client mod): the CLIENT_TOO and CLIENT_DEFAULTS
      *  switches take their defaults from here on. Fails if one of them was already read (its reader would keep the off value). */
     public static void clientWorld() {
-        for (String n : readOutside) if (CLIENT_TOO.contains(n) || CLIENT_DEFAULTS.containsKey(n)) throw new IllegalStateException("client-world switch defaults read before the client world: " + n);
+        for (String n : readOutside) if (clientOwn(n)) throw new IllegalStateException("client-world switch defaults read before the client world: " + n);
         client = true;
     }
     private static volatile boolean survival;
@@ -238,8 +265,8 @@ public final class Sw {
     /** Like System.getenv, with the baked-in defaults; null = off. */
     public static String env(String name) {
         String set = System.getenv(name);
-        boolean world = survival || (client && (CLIENT_TOO.contains(name) || CLIENT_DEFAULTS.containsKey(name)));
-        if (set == null && !STOCK && !world && (SURVIVAL_ONLY.contains(name) || CLIENT_DEFAULTS.containsKey(name))) readOutside.add(name);
+        boolean world = survival || (client && clientOwn(name));
+        if (set == null && !STOCK && !world && (SURVIVAL_ONLY.contains(name) || clientOwn(name))) readOutside.add(name);
         return client ? (survival ? resolveClientSurvival(name, set, STOCK) : resolveClient(name, set, STOCK)) : resolve(name, set, STOCK, survival);
     }
 
@@ -255,8 +282,14 @@ public final class Sw {
 
     /** As above, in a client world ({@link #CLIENT_TOO}, {@link #CLIENT_DEFAULTS}). */
     static String resolveClient(String name, String set, boolean stock) {
-        return set == null && !stock && CLIENT_DEFAULTS.containsKey(name) ? CLIENT_DEFAULTS.get(name) : resolve(name, set, stock, CLIENT_TOO.contains(name));
+        if (set == null && !stock && CLIENT_DEFAULTS.containsKey(name)) return CLIENT_DEFAULTS.get(name);
+        if (set == null && !stock && BIG && BigSet.VALUES.containsKey(name)) return BigSet.VALUES.get(name);
+        return resolve(name, set, stock, CLIENT_TOO.contains(name));
     }
+    /** MCB_BIGSET=off: a client world without {@link BigSet}. */
+    static final boolean BIG = !"off".equals(System.getenv("MCB_BIGSET"));
+    /** A switch with a default of its own in a client world. */
+    private static boolean clientOwn(String name) { return CLIENT_TOO.contains(name) || CLIENT_DEFAULTS.containsKey(name) || BIG && BigSet.VALUES.containsKey(name); }
 
     /** What a client's survival launch takes of the survival-only switches: the fight, the meal and the creeper. Water and lava are
      *  the client's own (with MCB_SWIM it drowned, with MCB_LAVAGUARD it went on into lava; 4 dead of 43 runs, without them 0). The rest is the survival harness's building: with it on, builds that pass without them came out wrong, short or not at all

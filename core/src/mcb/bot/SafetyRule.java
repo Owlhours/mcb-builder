@@ -35,11 +35,24 @@ public final class SafetyRule {
         public boolean pauseInWater = true;
         /** A predicted fall over this many blocks: stop. */
         public double fallPause = DEFAULT_FALL_PAUSE;
+        /** (MCB_LAVAOUT) The bot is on its way out of lava: what the lava does to it (damage, low health, lava, fire) is no reason, all the rest is. */
+        boolean leavingLava;
+        /** Burning with no lava or fire block at the body (a burning zombie's blow, a flaming arrow) is no reason to stop: it burns out in seconds, and low
+         *  health still is. (A morning after the night's hole the build stood paused for good.) */
+        public boolean burnsOn;
 
         public Profile copy() {
             Profile p = new Profile();
             p.hostileRadius = hostileRadius; p.playerRadius = playerRadius; p.hazardRadius = hazardRadius; p.minHealth = minHealth;
-            p.minFood = minFood; p.stopOnDamage = stopOnDamage; p.pauseInWater = pauseInWater; p.fallPause = fallPause;
+            p.minFood = minFood; p.stopOnDamage = stopOnDamage; p.pauseInWater = pauseInWater; p.fallPause = fallPause; p.leavingLava = leavingLava; p.burnsOn = burnsOn;
+            return p;
+        }
+        /** This profile for the ticks in which the bot leaves the lava ({@link LavaPause}). */
+        public Profile leavingLava() {
+            Profile p = copy();
+            p.leavingLava = true;
+            // (MCB_TOWATER: water puts the fire out. With MCB_WATERMOVE only a minute in it, or two seconds under, is a reason to stop)
+            if (ToWater.ON && !Grid.WATERMOVE) p.pauseInWater = false;
             return p;
         }
     }
@@ -56,6 +69,14 @@ public final class SafetyRule {
         Profile p = base.copy();
         if (fight) { p.stopOnDamage = false; p.minHealth = Math.min(base.minHealth, STAGE_A_MIN_HEALTH); }
         if (swim) p.pauseInWater = false;
+        return p;
+    }
+
+    /** A supplied build in a survival launch that fights: a hostile
+     *  mob near or a blow is no reason to stop; low health ({@link #STAGE_A_MIN_HEALTH}), hunger, lava, water, falls and other players still are. */
+    public static Profile supplied(Profile base, boolean fight) {
+        Profile p = stageA(base, fight, false);
+        if (fight) { p.hostileRadius = 0; p.burnsOn = true; }
         return p;
     }
 
@@ -99,6 +120,8 @@ public final class SafetyRule {
         /** Damage of this size is one the bot need not stop for (a sweet berry bush pricks a gathered build). */
         default boolean harmless(float lost) { return false; }
         boolean inLavaOrFire();
+        /** On fire, but neither in lava nor with a fire block in or beside the body. */
+        default boolean onlyBurning() { return false; }
         boolean inWater();
         /** In the air and going down with a predicted fall over {@code pause} blocks the catch does not take: the
          *  message's detail ("4.5 blocks: it would hurt; ..."), else null. */
@@ -115,17 +138,17 @@ public final class SafetyRule {
     public static String check(Profile p, View v) {
         if (v.dead()) return "died";
         float hp = v.health(), was = v.lastHealth();
-        if (p.stopOnDamage && was >= 0 && hp < was - 0.01f && !v.harmless(was - hp)) return "took damage (health " + fmt(was) + " -> " + fmt(hp) + ")";
-        if (hp <= p.minHealth) return "health low (" + fmt(hp) + ")";
+        if (!p.leavingLava && p.stopOnDamage && was >= 0 && hp < was - 0.01f && !v.harmless(was - hp)) return "took damage (health " + fmt(was) + " -> " + fmt(hp) + ")";
+        if (!p.leavingLava && hp <= p.minHealth) return "health low (" + fmt(hp) + ")";
         if (v.food() <= p.minFood) return "hungry (food " + v.food() + "): eat, then /mcbc resume";
-        if (v.inLavaOrFire()) return "in lava or on fire";
+        if (!p.leavingLava && v.inLavaOrFire() && !(p.burnsOn && v.onlyBurning())) return "in lava or on fire";
         if (p.pauseInWater && v.inWater()) return "in water";
         String f = v.falling(p.fallPause);
         if (f != null) return "falling (" + f + ")";
         if (p.playerRadius > 0) { String o = v.playerWithin(p.playerRadius); if (o != null) return o; }
         String h = p.hostileRadius > 0 ? v.hostileWithin(p.hostileRadius) : null;
         if (h != null) return h;
-        return v.hazardWithin(p.hazardRadius);
+        return p.leavingLava ? null : v.hazardWithin(p.hazardRadius);
     }
 
     /** A reason's kind, for counts: died, damage, health, hungry, lava_fire, water, falling, player, hostile, lava, fire. */

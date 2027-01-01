@@ -138,6 +138,10 @@ public final class Job {
     volatile boolean restockTemp;
     volatile boolean finished;
     boolean late;
+    /** (MCB_LAVAOUT, else null) A pause for lava that waits until the bot is out of it. */
+    final mcb.bot.LavaPause lavaPause = mcb.bot.LavaPause.ifOn();
+    /** (MCB_STALLPAUSE, else null) A job that gets nowhere pauses. */
+    final mcb.bot.Stall stall = mcb.bot.Stall.ifOn();
     long lateTicks;
     float lastHealth = -1;
     BotInput input;
@@ -225,6 +229,10 @@ public final class Job {
 
     /** Temporary blocks too few to start with {@code loose} of them. */
     static int tempShort(int loose, int least, boolean goesOn) { return goesOn ? 0 : Math.max(0, least - loose); }
+    /** (a build nobody fetches for) How many of an item were the player's own when it began ({@link mcb.bot.Supplies#theirs}); null: not looked at yet. */
+    private Map<Integer, Integer> ownItems;
+    /** With fewer slots to work with than this a build that has to fetch does not begin. */
+    private static final int ROOM = 4;
 
     static final class Container {
         BlockPos pos, other;
@@ -548,6 +556,18 @@ public final class Job {
         return m;
     }
 
+    /** A shulker box with something in it is no building material: placed, it would stand in the build with the player's things. */
+    private String ownBox(java.util.Set<Integer> uses) {
+        var inv = mc.player.getInventory();
+        for (int i = 0; i < 36; i++) {
+            ItemStack s = inv.getItem(i);
+            int id = s.isEmpty() ? -1 : mcb.mc.BlockFacts.itemId(s.getItem());
+            if (id >= 0 && uses.contains(id) && mcb.build.ItemInfo.name(id).endsWith("shulker_box") && !mcb.mc.Convert.plain(s))
+                return "the build uses " + itemName(id) + " and you carry a full one, which it would place: put that away first";
+        }
+        return null;
+    }
+
     // ------------------------------------------------------------------ start / stop (game thread)
     void start() {
         client = new LocalClient(mc);
@@ -577,9 +597,15 @@ public final class Job {
         Driver.clearClicks();
     }
 
+    /** The inventory or container the bot has open at work. Left open, it kept a paused build from going on and the next one from beginning, where nobody sits to close it. */
+    private void closeOwnScreen() {
+        if (mc.player != null && mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) mc.player.closeContainer();
+    }
+
     /** The player took over a build that was paused already: the pause is theirs now, and only they end it. */
     void hold(String why) {
         if (state != State.PAUSED) return;
+        ownerThere = true;
         pauseReason = why;
         resumeAsked = false;
         Driver.say("the build stays paused (" + why + "). /mcbc resume to go on, /mcbc stop to end.");
@@ -588,12 +614,66 @@ public final class Job {
     void pause(String why) {
         if (state == State.PAUSED && "/mcbc pause".equals(why)) { hold(why); return; }
         if (state != State.RUNNING) return;
+        if (!Safety.CHAT.equals(why)) closeOwnScreen();
         state = State.PAUSED;
         pauseReason = why;
         resumeAsked = false;
+        if (lavaPause != null) lavaPause.reset();
+        if (stall != null) stall.reset();
+        ownerThere = !OWN_PAUSES.contains(mcb.bot.SafetyRule.kind(why));
+        pausedYaw = mc.player == null ? 0 : mc.player.getYRot(); pausedPitch = mc.player == null ? 0 : mc.player.getXRot();
         restoreInput();
         if (!Safety.CHAT.equals(why)) Driver.say("paused: " + why + ". You have control. /mcbc resume to go on, /mcbc stop to end.");
         else McbcMod.event("paused: " + why);
+    }
+
+    // ---- (MCB_TOWATER) lava runs over a player the bot left standing at a pause of its own
+    /** What the bot pauses for by itself ({@link mcb.bot.SafetyRule#kind}). */
+    private static final java.util.Set<String> OWN_PAUSES = java.util.Set.of("damage", "health", "lava_fire", "lava", "fire", "falling", "water", "hungry", "hostile", "player");
+    /** The player paused it, or has touched something since: the player is theirs. */
+    private boolean ownerThere;
+    private float pausedYaw, pausedPitch;
+    private int outAgain;
+
+    /** Paused, in lava, and nobody there: the bot gets out as it does at work, and the job pauses again. Not where anything else would stop it, nor twice within 5 s. */
+    private boolean outOfTheLava() {
+        if (lavaPause == null || !mcb.bot.LavaPause.putsOut() || builder == null || waitingAfterDeath || setup.unwatched() && Rest.on()) return false;
+        var o = mc.options;
+        ownerThere |= mc.player.getYRot() != pausedYaw || mc.player.getXRot() != pausedPitch || o.keyUp.isDown() || o.keyDown.isDown() || o.keyLeft.isDown() || o.keyRight.isDown()
+            || o.keyJump.isDown() || o.keyShift.isDown() || o.keyAttack.isDown() || o.keyUse.isDown();
+        if (outAgain > 0) outAgain--;
+        if (ownerThere || outAgain > 0 || mc.gui.screen() != null || !mc.player.isInLava() || thread == null || !thread.isAlive() || Safety.besidesLava(mc, this) != null) return false;
+        outAgain = 100;
+        lavaPause.goOn(pauseReason);
+        lastHealth = mc.player.getHealth();
+        appliedYaw = Float.NaN;
+        installInput();
+        state = State.RUNNING;
+        Driver.say("lava has reached you: getting out of it, the build stays paused.");
+        return true;
+    }
+
+    // ---- a supplied build paused for low health or hunger: it fights and eats on, and goes on once it is well
+    /** Well enough to go on after such a pause . */
+    static final float RESTED = 16;
+    private boolean caring;
+
+    /** Paused for low health or hunger and nobody there: the fight and the meal go on ({@link Rest}); true: healed, the build goes on. */
+    private boolean rested() {
+        if (setup.unwatched() || !Config.fightMobs || !Rest.on() || waitingAfterDeath || pauseReason == null) return false;
+        String kind = mcb.bot.SafetyRule.kind(pauseReason);
+        if (!"health".equals(kind) && !"hungry".equals(kind)) return false;
+        var p = mc.player;
+        var o = mc.options;
+        ownerThere |= !caring && (p.getYRot() != pausedYaw || p.getXRot() != pausedPitch) || o.keyUp.isDown() || o.keyDown.isDown() || o.keyLeft.isDown() || o.keyRight.isDown()
+            || o.keyJump.isDown() || o.keyShift.isDown() || o.keyAttack.isDown() || o.keyUse.isDown();
+        if (ownerThere || p.isDeadOrDying() || thread == null || !thread.isAlive()) { if (caring) Rest.stop(); caring = false; return false; }
+        caring = Rest.tick(mc, McbcMod::event);
+        pausedYaw = p.getYRot(); pausedPitch = p.getXRot();   // (it turned the view itself)
+        if (caring || mc.gui.screen() != null || !p.onGround() || p.getHealth() < RESTED || p.getFoodData().getFoodLevel() <= Config.minFood) return false;
+        if (Rest.mobs(mc, 8) > 0 && p.getHealth() < 18) return false;
+        doResume();
+        return true;
     }
 
     void resume() {
@@ -602,6 +682,7 @@ public final class Job {
     }
 
     private void doResume() {
+        if (caring) { Rest.stop(); caring = false; }
         resumeAsked = false;
         wetTicks = swamAt = underTicks = 0;
         wadeFrom = null;
@@ -620,6 +701,8 @@ public final class Job {
     void stop(String why) {
         if (state == State.DONE) return;
         McbcMod.event("stop: " + why);
+        if (state == State.RUNNING) closeOwnScreen();
+        if (caring) { Rest.stop(); caring = false; }
         if (client != null) client.stopAsked = true;
         if (client != null && thread != null && thread.isAlive()) {
             client.giveTurn();
@@ -691,13 +774,14 @@ public final class Job {
         if (state == State.PAUSED) {
             boolean noScreen = mc.gui.screen() == null;
             if ((resumeAsked || Safety.CHAT.equals(pauseReason)) && noScreen) doResume();
-            else return;
+            else if (!outOfTheLava() && !rested()) return;
         }
         if (state != State.RUNNING) return;
         // the owner turned the view (the mouse)
         if (Config.pauseOnOwnerInput && !Float.isNaN(appliedYaw) && !serverMoved && (mc.player.getYRot() != appliedYaw || mc.player.getXRot() != appliedPitch)) { pause("you turned the view"); return; }
         serverMoved = false;
         String why = Safety.check(mc, this);
+        if (why == null && stall != null) why = stalled();
         if (why != null) { pause(why); return; }
         if (Compat.baritonePathing()) { Compat.stopBaritone(); McbcMod.event("Baritone started pathing during the run: cancelled"); }
         long t0 = System.nanoTime();
@@ -717,6 +801,17 @@ public final class Job {
             // the bot thought for longer than a tick: the game is not to catch up with a burst of ticks
             ((DeltaTimerAccessor) ((MinecraftAccessor) mc).mcbc$deltaTracker()).mcbc$setLastMs(net.minecraft.util.Util.getMillis());
         }
+    }
+
+    private String stalled() {
+        var p = mc.player;
+        long bag = 0;
+        var inv = p.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            var s = inv.getItem(i);
+            if (!s.isEmpty()) bag += mcb.bot.Stall.item(net.minecraft.core.registries.BuiltInRegistries.ITEM.getId(s.getItem()), s.getCount());
+        }
+        return stall.ask(builder, bag, p.getBlockX(), p.getBlockY(), p.getBlockZ(), p.isInWater());
     }
 
     private void apply(LocalClient.Frame f) {
@@ -839,6 +934,7 @@ public final class Job {
         next.deaths = deaths;
         next.begunBefore = true;
         next.noTemp = noTemp;
+        next.ownItems = ownItems;
         next.gaps.putAll(gaps);
         next.gapWhy.putAll(gapWhy);
         next.fill = fill;   // (it knows what is in already)
@@ -925,6 +1021,7 @@ public final class Job {
             phase = "picking up what was dropped at the death";
             reader = new Builder(client, readGrid(level, DEATH_MARGIN), site0, oracle, Rules.client(Config.maxFall16));
             addFoods(reader.foods);   // (a trip to the containers for blocks to climb with puts neither food nor these into them)
+            if (ownItems != null) reader.theirs.putAll(ownItems);
             client.clearChanges();
             reader.maxTicks = Long.MAX_VALUE;
             int got = reader.pickUpAround(diedAt[0], diedAt[1], diedAt[2], DEATH_R, dropped.ticksLeft());
@@ -1018,15 +1115,28 @@ public final class Job {
         builder = new Builder(client, grid, site, oracle, Rules.client(Config.maxFall16));
         before = leftBefore();
         builder.maxTicks = Long.MAX_VALUE;
+        lastFoods(builder.lastFoods);
         addFoods(builder.foods);   // (MCB_EAT, on by default) what the bot may eat from its inventory
+        if (!setup.unwatched()) {
+            Map<Integer, Integer> uses = site.stillNeeded(mcb.mc.Convert.view(level)), bag = carried();
+            if (ownItems == null) ownItems = builder.ownNow(uses);
+            builder.theirs.putAll(ownItems);
+            String no = ownBox(uses.keySet());
+            int room = builder.roomToWork(uses);
+            if (no == null && room < ROOM && uses.entrySet().stream().anyMatch(e -> bag.getOrDefault(e.getKey(), 0) < e.getValue()))
+                no = "no room in the inventory: it has to fetch blocks, and only " + room + " slots are free of your own things (" + ROOM + " needed; they are never put into a supply container)";
+            if (no != null) { builder = null; endText = "not started: " + no; phase = "not started"; return; }
+        }
         // a survival launch: the kit (best tool of each class, the sword) from the inventory, as
         // the survival harness hands it (mcb.bot.KitPicker; MCB_TOOLS breaks with it, MCB_FIGHT fights with the sword)
         if (Config.survivalLaunch) {
             var kit = builder.pickKit();
             StringBuilder kb = new StringBuilder("kit:");
             for (int k = 0; k < kit.tools.length; k++) kb.append(' ').append(mcb.build.ItemInfo.name(kit.tools[k])).append('@').append(kit.toolSlots[k]);
-            // an unwatched build fights with what it has, stepping back between the strikes, and meets creepers
-            if (setup.unwatched()) { builder.bareHands = builder.backStep = builder.meetCreepers = true; if (kit.sword < 0) builder.swordItem = mcb.bot.KitPicker.weapon(kit); }
+            // it fights with what it has, stepping back between the strikes, and meets creepers: a build nobody watches, and every other with fightMobs
+            if (setup.unwatched() || Config.fightMobs) { builder.bareHands = builder.backStep = builder.meetCreepers = true; if (kit.sword < 0) builder.swordItem = mcb.bot.KitPicker.weapon(kit); }
+            builder.hideAtNight = Config.fightMobs && Config.hideAtNight && !setup.unwatched() && mc.level.getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL;
+            builder.nightTold = Driver::say;
             McbcMod.event(kb.append(", sword ").append(mcb.build.ItemInfo.name(kit.sword)).append('@').append(kit.swordSlot).toString());
         }
         builder.shortage = item -> askFor(item);
@@ -1119,6 +1229,8 @@ public final class Job {
 
     /** (MCB_EAT) Every item with food properties, except those that harm or teleport (rotten flesh, spider eye,
      *  poisonous potato, pufferfish, raw chicken, chorus fruit, suspicious stew) and the enchanted golden apple. */
+    static void lastFoods(java.util.Set<Integer> foods) { foods.add(Item.getId(Items.ENCHANTED_GOLDEN_APPLE)); }
+
     static void addFoods(java.util.Set<Integer> foods) {
         java.util.Set<Item> bad = java.util.Set.of(Items.ROTTEN_FLESH, Items.SPIDER_EYE, Items.POISONOUS_POTATO, Items.PUFFERFISH, Items.CHICKEN,
             Items.CHORUS_FRUIT, Items.SUSPICIOUS_STEW, Items.ENCHANTED_GOLDEN_APPLE);

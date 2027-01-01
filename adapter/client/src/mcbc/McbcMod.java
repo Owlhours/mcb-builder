@@ -258,7 +258,7 @@ public final class McbcMod implements ClientModInitializer {
             if (SchemFile.line(schem) != null) say(c, SchemFile.line(schem));
             if (plan.leftOut != null) say(c, "Left out: " + plan.leftOut + "." + (!job.containers.isEmpty() && SupplyStock.stock().unknown() > 0 ? Preview.Plan.UNREAD : ""));
             if (plan.unloadedChunks > 0) say(c, "Warning: " + plan.unloadedChunks + " chunks of the site are not loaded: come closer or raise the render distance.");
-            say(c, "Safety: it stops on damage, a hostile mob within " + (int) Config.hostileRadius + ", a player within " + (int) Config.playerRadius + ", lava or fire within " + Config.hazardRadius + ", low food, a fall, any key you press (and K). Timer: " + Compat.timerState() + ".");
+            say(c, "Safety: " + (Config.survivalLaunch && Config.fightMobs ? "it fights monsters and eats what it carries; it stops at health 6" : "it stops on damage, a hostile mob within " + (int) Config.hostileRadius) + ", a player within " + (int) Config.playerRadius + ", lava or fire within " + Config.hazardRadius + ", low food, a fall, any key you press (and K). Timer: " + Compat.timerState() + ".");
             if (AutoFill.allowed(mc) && !job.containers.isEmpty()) say(c, "Singleplayer with commands: the supply containers are filled for you when it starts.");
             if (!previewOnly) say(c, "Run the same /mcbc build again within 60 s to start.");
             return 1;

@@ -24,7 +24,7 @@ import mcb.game.Oracle;
  * the supply chests. Temporary blocks are tracked and taken away again: pillars are dug down when the bot leaves
  * them, anything in the way of the build is removed before it would be covered, and what is left goes at the end.
  */
-public final class Builder extends Supplies {
+public final class Builder extends Fail {
     private static final boolean REPAIR_TWICE = Sw.env("MCB_REPAIRTWICE") != null;
     /** A builder for the headless runs' and the singleplayer mod's world ({@link Rules#headless()}). */
     public Builder(Client c, Grid g, Site site, Oracle oracle) { this(c, g, site, oracle, Rules.headless()); }
@@ -160,6 +160,12 @@ public final class Builder extends Supplies {
         unreachable.clear();
         badStand.clear();
     }
+    /** A thin block of the build that blockDown went through is mended later, as after digging. */
+    @Override protected void bdBroke(int x, int y, int z, int state) {
+        mined++;
+        spent(state);
+        if (g.in(x, y, z) && g.tgt[g.idx(x, y, z)] != 0) { deferred.add(g.idx(x, y, z)); brokenOut.add(g.idx(x, y, z)); }
+    }
     /** (MCB_LENDDOWN) The one block of blockDown that stays (the step out to the side) is never put in a cell of the build
      *  when it is a borrowed one: a build block there would pass for part of the build. */
     private boolean mayStand(int lent, int x, int y, int z) { return lent == 0 || g.in(x, y, z) && g.tgt[g.idx(x, y, z)] == 0; }
@@ -170,7 +176,7 @@ public final class Builder extends Supplies {
         // the bag stands in, chosen as lend() chooses it
         int lent = 0;
         if (count(scaffoldItem) < 2) {
-            if (LEND_DOWN && !depot && lentState == 0) lent = lendState(looseStates, scaffoldItem, this::count, pickaxe() != ItemInfo.NONE, count(scaffoldItem) + 2);
+            if (LEND_DOWN && (!depot || DOWN_NOW) && lentState == 0) lent = lendState(looseStates, scaffoldItem, this::count, pickaxe() != ItemInfo.NONE, count(scaffoldItem) + 2);
             if (lent == 0) return false;
         }
         int x = cx(), y = cy(), z = cz();
@@ -203,8 +209,11 @@ public final class Builder extends Supplies {
                 if (goal != null && (goal[0] != x || goal[1] != z) && walkTo(goal[0], y, goal[1], 5000) && cx() == goal[0] && cz() == goal[1]) { dx = gdx; dz = gdz; found = true; }
                 else if (goal != null && goal[0] == x && goal[1] == z) { dx = gdx; dz = gdz; found = true; }
             }
-            if (!found) return false;
+            // (MCB_CLEANFREE) between panes or bars there is no side to step out to: in place all the same, through the block of the build underfoot,
+            // which is mended later as after digging (fbaaa74e, client: 44 up in a net of iron bars)
+            if (!found && !(Finish.CLEANFREE && !depot && lent == 0 && c.y() == y && g.in(x, sup, z) && mayBreak(x, sup, z) && !isSupplyChest(x, sup, z))) return false;
         }
+        int under = g.in(x, sup, z) ? g.get(x, sup, z) : 0;
         blockDownStrands++;
         if (Trace.sink != null) Trace.sink.event(ticks, "block_down", x, y, z, own ? "in place" : "out " + dx + "," + dz);
         if (lent != 0) {
@@ -219,6 +228,11 @@ public final class Builder extends Supplies {
         }
         boolean ok;
         try { ok = blockDown(scaffoldItem, dx, dz); } finally { if (lent != 0) lendEnd(); }
+        if (!own && dx == 0 && dz == 0 && under != 0 && g.get(x, sup, z) != under) {
+            mined++;
+            spent(under);
+            if (g.tgt[g.idx(x, sup, z)] != 0) { deferred.add(g.idx(x, sup, z)); brokenOut.add(g.idx(x, sup, z)); }
+        }
         if (Trace.sink != null) Trace.sink.event(ticks, "block_down_end", cx(), cy(), cz(), ok ? "down" : "failed: " + bdWhy);
         return ok;
     }
@@ -272,6 +286,166 @@ public final class Builder extends Supplies {
         unstrandFails++;
         if (verbose) log("unstrand failed at " + rel(cx(), cy(), cz()));
         return !StateInfo.water[g.get(cx(), cy(), cz())];
+    }
+
+    /**
+     * MCB_AFLOAT: a bot in a pool, afloat or on its feet, that no way leads out of (banks two high, thin running water it cannot be lifted out by) puts a loose block under itself: into the water at
+     * the surface when it bobs up that far, else one lower; with none left, scaffolding from the floor up. From there it has columns and ways through a wall, as from any floor. If it stands in water still and finds no way, that is
+     * shut out as well ({@link #unstrand}). 47cb90ea floated for 3 million ticks in a shaft it had dug through a wall and its own pool ran into:
+     * from a cell to swim in the route search knows only the water beside it and the bank.
+     */
+    public long afloatTries, afloatStood;
+    private long footingFrom;
+    private boolean onlyWater;
+    private int maybeCell = -1;
+    private long maybeFrom;
+    @Override boolean offTheWater(int step) {
+        if (step == 0) { onlyWater = false; return waterFooting(); }
+        return onlyWater && c.onGround() && unstrand();
+    }
+    private boolean waterFooting() {
+        if (ticks < footingFrom) return false;
+        int x = cx(), z = cz(), top = wet(x, cy(), z) ? cy() : !c.onGround() && wet(x, cy() - 1, z) ? cy() - 1 : Integer.MIN_VALUE;
+        if (top == Integer.MIN_VALUE) return outBelow(x, cy(), z);
+        if (!g.in(x, top, z)) return false;
+        // the water it can swim to, nearest first
+        int[] qx = new int[POOL], qz = new int[POOL], from = new int[POOL];
+        int n = 1;
+        boolean maybe = false;
+        qx[0] = x; qz[0] = z; from[0] = -1;
+        for (int k = 0; k < n; k++) for (int d = 0; d < 4 && n < POOL; d++) {
+            int nx = qx[k] + DXH[d], nz = qz[k] + DZH[d];
+            if (!g.in(nx, top, nz)) { maybe = true; continue; }
+            if (!wet(nx, top, nz)) { maybe |= stepsOut(qx[k], top, qz[k], nx, nz); continue; }
+            boolean had = false;
+            for (int j = 0; j < n && !had; j++) had = qx[j] == nx && qz[j] == nz;
+            if (!had) { qx[n] = nx; qz[n] = nz; from[n++] = k; }
+        }
+        if (nav.expanded > n) return false;   // (the search came further than the water)
+        // (a way out by a step or by swimming that the search has given up for now: unstick has it tried again, for a while)
+        if (maybe) {
+            if (g.idx(x, top, z) != maybeCell) { maybeCell = g.idx(x, top, z); maybeFrom = ticks; }
+            if (ticks - maybeFrom < 10 * Tune.UNSTICK_WAIT) return false;
+        }
+        if (count(scaffoldItem) == 0) switchLoose();
+        // (while it pours the bag is full of buckets, and there is no loose block)
+        boolean loose = count(scaffoldItem) > 0;
+        if (!loose && count(towerItem) == 0) return false;
+        // (while the build's water is poured no block goes where it may run: Pour)
+        if (tempBan != null && tempBan.test(g.idx(x, top, z))) return false;
+        afloatTries++;
+        onlyWater = true;
+        footingFrom = Long.MAX_VALUE;
+        for (int k = 0, tries = 0, at = 0; k < n && tries < 4 && !c.dead(); k++) {
+            int px = qx[k], pz = qz[k];
+            boolean here = WaterSteer.full(g.get(px, top, pz)) && holdsBlock(px, top, pz), lower = holdsBlock(px, top - 1, pz);
+            if (loose && !here && !lower) continue;
+            tries++;
+            // (from the cell of the last try back to the first one, where all the ways begin, and on)
+            IntArrayList way = new IntArrayList(), on = new IntArrayList();
+            for (int j = at; j >= 0; j = from[j]) { way.add(qx[j]); way.add(top); way.add(qz[j]); }
+            for (int j = k; j > 0; j = from[j]) { on.add(0, qz[j]); on.add(0, top); on.add(0, qx[j]); }
+            way.addAll(on);
+            if (at != k && !swim(way.toIntArray(), 0, way.size() / 3)) break;
+            at = k;
+            if (!(loose ? here && blockUnder(px, top, pz) || lower && blockUnder(px, top - 1, pz) : columnUnder(px, top, pz))) continue;
+            settle();
+            if (!c.onGround()) continue;
+            afloatStood++;
+            footingFrom = ticks + Tune.UNSTICK_WAIT;
+            nav.blockedEdges.clear();
+            unreachable.clear();
+            if (verbose) log("afloat with no way out: stands on a block of its own at " + rel(px, cy() - 1, pz));
+            if (Trace.sink != null) Trace.sink.event(ticks, "afloat", px, cy() - 1, pz, "no way out of the water: stands on a block of its own");
+            return true;
+        }
+        footingFrom = ticks + 10 * Tune.UNSTICK_WAIT;
+        if (verbose) log("afloat with no way out: no block went under the feet at " + rel(cx(), cy(), cz()));
+        return false;
+    }
+    /**
+     * Held up in water under a lid (glass, a hopper), with no surface to swim at: down to the floor, at most four blocks, and out to a side where the head is in air. 47cb90ea broke a
+     * hopper over its head, the pool over that came down on it and lifted it under the glass, and there it stayed for 3 million ticks.
+     */
+    private boolean outBelow(int x, int y, int z) {
+        if (!inWaterCell()) return false;
+        int f = y;
+        for (; StateInfo.noCollision[g.get(x, f - 1, z)]; f--) if (f == y - 4 || f <= g.y0 || !Grid.wet(g.get(x, f - 1, z)) || hurtsToEnter(g.get(x, f - 1, z))) return false;
+        if (hurtsToEnter(g.get(x, f - 1, z))) return false;
+        for (int d = 0; d < 4; d++) {
+            int nx = x + DXH[d], nz = z + DZH[d], h = g.stand16(nx, f, nz);
+            if (!g.in(nx, f, nz) || StateInfo.water[g.get(nx, f + 1, nz)] || !g.passable(nx, f, nz) || !g.passable(nx, f + 1, nz) || !(h >= 0 && h <= 9 || g.wadeCell(nx, f, nz))) continue;
+            afloatTries++;
+            sinkDown();
+            try {
+                for (int k = 0; k < 40 && !c.dead() && !(cx() == nx && cz() == nz && Math.abs(c.x() - nx - 0.5) < 0.3 && Math.abs(c.z() - nz - 0.5) < 0.3); k++) {
+                    c.look(yawTo(nx + 0.5 - c.x(), nz + 0.5 - c.z()), 30);
+                    c.keys(true, false, false, false, false, false, false);
+                    tick();
+                }
+            } finally { c.releaseKeys(); }
+            settle();
+            boolean out = cx() == nx && cz() == nz && c.onGround();
+            if (out) { afloatStood++; nav.blockedEdges.clear(); unreachable.clear(); }
+            if (verbose) log("afloat under a lid: down to the floor and out to " + rel(nx, f, nz) + ": " + out);
+            if (out && Trace.sink != null) Trace.sink.event(ticks, "afloat", nx, f, nz, "no way out of the water: down to the floor and out to the side");
+            if (!out) footingFrom = ticks + 10 * Tune.UNSTICK_WAIT;
+            return out;
+        }
+        return false;
+    }
+    /** Out of the water in (x,top,z) onto (nx,nz) beside it, level with it or one up (Nav.swimMoves, and the step up out of water one stands in). */
+    private boolean stepsOut(int x, int top, int z, int nx, int nz) {
+        int s = g.get(x, top, z), h = g.stand16(nx, top, nz);
+        return h >= 0 && h <= 9 || g.stand16(nx, top + 1, nz) == 0 && g.passable(x, top + 2, z) && (g.swimCell(x, top, z) ? WaterSteer.swimsOut(s) : !WaterSteer.noStepUp(s));
+    }
+    /** A cell at the surface of water, to swim in or to stand in. */
+    private boolean wet(int x, int y, int z) { return g.swimCell(x, y, z) || g.wadeCell(x, y, z); }
+    /** Water with something beside or under it that a block can be put against. */
+    private boolean holdsBlock(int x, int y, int z) {
+        if (!g.in(x, y, z) || !StateInfo.water[g.get(x, y, z)]) return false;
+        for (int d = 0; d < 6; d++) { int s = g.get(x + DX[d], y + DY[d], z + DZ[d]); if (DY[d] <= 0 && s != 0 && !StateInfo.replaceable[s] && !StateInfo.water[s]) return true; }
+        return false;
+    }
+    /** Afloat over the water cell (x,y,z), or in it: a loose block into it as soon as the body is clear of it (it bobs). */
+    private boolean blockUnder(int x, int y, int z) {
+        try {
+            for (int k = 0; k < 60 && !c.dead() && cx() == x && cz() == z; k++) {
+                c.keys(false, false, false, false, true, false, false);
+                tick();
+                if (!bodyIn(x, y, z) && sealWater(x, y, z, g.inBox(x, y, z))) { floodSeals++; return true; }
+            }
+            return false;
+        } finally { c.releaseKeys(); }
+    }
+
+    /** With no loose block: scaffolding from the floor up to the surface at (x,top,z), looking straight down. */
+    private boolean columnUnder(int x, int top, int z) {
+        int y = top;
+        while (y > g.y0 && StateInfo.water[g.get(x, y - 1, z)]) y--;
+        try {
+            for (int k = 0; k < 120 && y <= top && !c.dead() && cx() == x && cz() == z; k++) {
+                if (g.isTower(x, y, z)) { y++; continue; }
+                if (count(towerItem) == 0 || !hold(towerItem)) return false;
+                boolean sneak = g.isTower(x, y - 1, z);   // (else it goes beside the piece that is clicked)
+                c.keys(false, false, false, false, true, sneak, false);
+                c.look(c.yaw(), 90);
+                tick();
+                mcb.game.Hit hit = oracle.pick(c, c.yaw(), 90);
+                if (hit == null) continue;
+                int pred = oracle.predict(towerItem, hit, c.yaw(), 90, sneak);
+                if (pred == 0 || !StateInfo.scaffolding[pred] || oracle.placedX != x || oracle.placedY != y || oracle.placedZ != z) continue;
+                c.clickUse();
+                tick();
+                if (!g.isTower(x, y, z)) tick();
+                if (!g.isTower(x, y, z)) continue;
+                placed++; nTowerBlocks++;
+                addScaffold(x, y, z);
+            }
+            // (up over the top piece, then down onto it)
+            for (int k = 0; k < 60 && y > top && c.y() < top + 1 && !c.dead(); k++) { c.keys(false, false, false, false, true, false, false); tick(); }
+            return y > top;
+        } finally { c.releaseKeys(); }
     }
 
     /** (survmid) MCB_LEFTCLEAR: after the late kinds, the box is cleared once more with the first clearBox's rule:
@@ -801,6 +975,7 @@ public final class Builder extends Supplies {
      */
     /** (MCB_FLUIDS) the pour phase of this run, if it had one */
     Pour pour;
+    @Override boolean heldByPour(int x, int y, int z) { return pour != null && pour.holds(x, y, z); }
     public String pourStats() { return pour == null ? "" : pour.stats(); }
 
     public void run() {
@@ -823,7 +998,7 @@ public final class Builder extends Supplies {
             // leave again, then from anywhere (it breaks its way out afterwards and repairs that from outside)
             { int nd = 0; for (int cell : deferred) if (needs(cell)) nd++; noteMainDone(nd); if (Trace.sink != null) Trace.sink.event(ticks, "phase", Trace.NO, 0, 0, "deferred (" + nd + " put off)"); }
             if (NOFACE_DIAG > 0 && Trace.sink != null) noFaceDiagEnd(false);
-            mainDone = true; egScafAtMain = scaffoldPlaced; long[] egPre = egMark();
+            mainDone = true; homeLookOver(cellsPlaced); egScafAtMain = scaffoldPlaced; long[] egPre = egMark();
             lateToo = false;
             deferredPass(false);
             undoRope();
@@ -906,6 +1081,7 @@ public final class Builder extends Supplies {
             if (ownRepair) { long r0 = ticks; repair(); repairTicks += ticks - r0; }
             if (tailSplit != null && tailSplit.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; splitRepairs++; }
             if (soloRepair == null || soloRepair.getAsBoolean()) { long r0 = ticks; repair(); repairTicks += ticks - r0; soloRepairTicks += ticks - r0; }
+            restOfEnd();   // (a partner that has no repair pass)
             // (survmid) MCB_SUPPLYFIX: cut off from the chests at some point and the build still fails: not given up -
             // wait, forget the stranding and the remembered failures, and repair again (bounded; two rounds that place
             // nothing end it)
@@ -1056,10 +1232,12 @@ public final class Builder extends Supplies {
     void mainLoop() {
             int guard = 0;
             while (true) {
+                homeLookOver(cellsPlaced);
                 // near the end of the time allowed: what stands must still be cleared of scaffolding, and a few
                 // blocks short is better than scaffolding all over
-                if (timeShort()) { if (Trace.sink != null) Trace.sink.event(ticks, "time_short", Trace.NO, 0, 0, (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " temporary blocks standing"); if (verbose) log("time is running out: " + (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " scaffold blocks standing - on to the clean-up"); break; }
+                if (timeShort()) { if (Trace.sink != null) Trace.sink.event(ticks, "time_short", Trace.NO, 0, 0, (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " temporary blocks standing"); if (verbose) log("time is running out: " + (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " scaffold blocks standing - on to the clean-up"); cutShort = true; break; }
                 if (pour != null) pour.early();   // (MCB_FLUIDS_EARLY)
+                scarceLook();   // (MCB_SCARCE: Fail)
                 // COVER_TOUR: the spot nearby that serves the most cells first (coverTour)
                 if (coverTour()) { guard = 0; continue; }
                 boundCheck();   // (hugefix: BOUND)
@@ -1071,19 +1249,24 @@ public final class Builder extends Supplies {
                     // everything that may go next has been tried and found no way: let those cells wait (they may
                     // hang from something built later) and move on above them
                     if (blocked.isEmpty()) break;
+                    if (mainFree(cellsPlaced)) continue;
                     if (STRAND_HOLD && stranded) strandHold(g.oy);
                     boolean any = false;
-                    for (int cell : blocked.keySet().toIntArray()) {
+                    int[] aside = blocked.keySet().toIntArray();
+                    for (int k = 0; k < aside.length; k++) {
+                        int cell = aside[k];
+                        lastTries(aside, k);   // (MCB_LOADWAY: LessWalking)
                         blocked.remove(cell);
                         if (!needs(cell)) continue;
                         // Before the cell is put off until everything else stands: one more try, with the helper block
                         // that may rest on a second helper (placeHelper). By the time the passes after the main one
                         // get to it, an upright log that hangs in the air is walled in by its leaves, and every log
                         // of the trunk above it has waited in vain for the face of the one below. (Not in machines.)
-                        if (!hasPistons() || (HELP_EARLY & 1) != 0) {
+                        chainHere = carriesSand(cell);   // (MCB_SANDCHAIN: Fail)
+                        if (!hasPistons() || (HELP_EARLY & 1) != 0 || chainHere) {
                             int r;
                             helperChainNow = true;
-                            try { r = doCell(cell); } finally { helperChainNow = false; }
+                            try { r = doCell(cell); } finally { helperChainNow = chainHere = false; }
                             reconcile();
                             if ((r != DEFER && !needs(cell)) || r == SKIP) {
                                 if (r != SKIP) orphans++;
@@ -1163,7 +1346,7 @@ public final class Builder extends Supplies {
 
     /** COVER_TOUR: score weight of a cell in quarters of a block (Rust MCSIM_COVW), least cells a spot must serve
      *  (MCSIM_COVK), how far across (MCSIM_COVR) and up or down (MCSIM_COVDY) spots are looked for: the Rust defaults. */
-    static final int COVER_W = 8, COVER_K = 3, COVER_R = 4, COVER_DY = 3;
+    static final int COVER_W = Tune.COVER_W, COVER_K = Tune.COVER_K, COVER_R = Tune.COVER_R, COVER_DY = Tune.COVER_DY;
 
     /** COVER_TOUR: may the tour stop in this cell to work? */
     boolean coverSpot(int x, int y, int z) {
@@ -1194,42 +1377,43 @@ public final class Builder extends Supplies {
         for (var it = coverDud.int2LongEntrySet().fastIterator(); it.hasNext(); ) if (it.next().getLongValue() <= now) it.remove();
         // the three best spots, best first; a spot goes after those with the same score found before it (Rust: push,
         // stable sort by score descending, truncate to 3; a spot no better than the third of three is not taken)
-        int[][] cands = new int[3][];
+        int[][] cands = new int[Tune.COVER_SPOTS][];
         int nc = 0;
         for (int sy = by - COVER_DY; sy <= by + COVER_DY; sy++) for (int sz = bz - COVER_R; sz <= bz + COVER_R; sz++) for (int sx = bx - COVER_R; sx <= bx + COVER_R; sx++) {
             if ((sx == bx && sy == by && sz == bz) || !coverSpot(sx, sy, sz)) continue;
-            int e = Math.max(Math.abs(sx - bx), Math.abs(sz - bz)) + 2 * Math.max(0, sy - by) + Math.max(0, by - sy);
+            int e = Math.max(Math.abs(sx - bx), Math.abs(sz - bz)) + Tune.COVER_UP * Math.max(0, sy - by) + Tune.COVER_DOWN * Math.max(0, by - sy);
             long n = coverAt(sx, sy, sz, -1, 64);
             if (n < COVER_K) continue;
-            int score = COVER_W * (int) n - 4 * e;
-            if (nc >= 3 && score <= cands[2][3]) continue;
-            int p = Math.min(nc, 2);
-            while (p > 0 && cands[p - 1][3] < score) { if (p < 3) cands[p] = cands[p - 1]; p--; }
+            int score = COVER_W * (int) n - Tune.COVER_DIST * e;
+            if (nc >= cands.length && score <= cands[cands.length - 1][3]) continue;
+            int p = Math.min(nc, cands.length - 1);
+            while (p > 0 && cands[p - 1][3] < score) { if (p < cands.length) cands[p] = cands[p - 1]; p--; }
             cands[p] = new int[] {sx, sy, sz, score};
-            if (nc < 3) nc++;
+            if (nc < cands.length) nc++;
         }
         for (int j = 0; j < nc; j++) {
             int sx = cands[j][0], sy = cands[j][1], sz = cands[j][2];
             // (the way there, and the route goTo makes again, with nothing new put up: no column, pillar or bridge)
             boolean gone;
-            noScaffoldNav = true;
+            long s1 = coverSwept;   // (MCB_WALKPLACE: what goes in on the way there counts too)
+            noScaffoldNav = coverGoing = true;
             try {
-                if (!route(sx, sy, sz, 4000)) continue;
+                if (!route(sx, sy, sz, Tune.COVER_BUDGET)) continue;
                 // (nothing may be put up here, so a drop past running water can be the only way: the tour can do without that spot)
                 if (nav.goalCost >= Nav.C_STREAM) continue;
                 coverMoves++;
                 Stance st = new Stance();
                 st.x = sx; st.y = sy; st.z = sz; st.lean = -1; st.cost = nav.goalCost;
                 gone = goTo(st);
-            } finally { noScaffoldNav = false; }
+            } finally { noScaffoldNav = coverGoing = false; }
             int dud = g.idx(sx, sy, sz);
-            if (!gone) { coverFails++; coverDud.put(dud, now + 20000); return false; }
+            if (!gone) { coverFails++; coverDud.put(dud, now + Tune.COVER_DUD); return false; }
             // (counted: target cells the sweep placed, not blocks put down on the way)
-            long s0 = coverSwept;
+            long s0 = Strides.WALKPLACE ? s1 : coverSwept;
             sweepHere();
             long got = coverSwept - s0;
             coverPlaced += got;
-            if (got == 0) { coverFails++; coverDud.put(dud, now + 20000); return false; }
+            if (got == 0) { coverFails++; coverDud.put(dud, now + Tune.COVER_DUD); return false; }
             return true;
         }
         return false;
@@ -1290,7 +1474,8 @@ public final class Builder extends Supplies {
             reconcile();
             cleanup();
             egStageEnd("eg0", m0);
-            for (int round = 0; round < 3 && (!scaffold.isEmpty() || anyDeferred()) && !timeShort(); round++) {
+            if (backFirst()) return;
+            for (int round = 0; round < Tune.EG_ROUNDS && (!scaffold.isEmpty() || anyDeferred()) && !timeShort(); round++) {
                 long[] mr = egMark();
                 // what is left is walled in: go in through the build, then put back what was taken out
                 forceMine = true;
@@ -1420,6 +1605,7 @@ public final class Builder extends Supplies {
                 }
                 egStageEnd("egT", mt);
             }
+            lastTurns();
     }
 
     // ------------------------------------------------------------------------------------------------ the repair pass
@@ -1604,7 +1790,7 @@ public final class Builder extends Supplies {
             long best = Long.MAX_VALUE;
             for (int j = 0; j < cells.length; j++) {
                 if (done[j]) continue;
-                long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + 2L * Math.abs(g.yOf(cells[j]) - by);
+                long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + (long) Tune.DEFER_UP * Math.abs(g.yOf(cells[j]) - by);
                 if (d < best) { best = d; k = j; }
             }
             if (k < 0) break;
@@ -1629,7 +1815,7 @@ public final class Builder extends Supplies {
                     if (g.cur[v] == 0) { opened++; continue; }
                     boolean wasTarget = g.tgt[v] != 0 && matches(g.cur[v], g.tgt[v]);
                     if (!takeOut(v)) break;
-                    if (wasTarget) { brokenOut.add(v); deferred.add(v); }
+                    if (wasTarget) brokeOut(v);
                     opened++;
                 }
                 if (opened == shaft.length) { unreachable.clear(); badStand.clear(); ok = tryCell(i); }
@@ -1717,14 +1903,22 @@ public final class Builder extends Supplies {
             if (verbose) log("repair round " + round + ": bad cells " + before[0] + " -> " + after[0]);
             if (after[0] >= before[0]) break;
         }
+        restOfEnd();
+    }
+    /** (MCB_BACKFIRST) What the last end game left out. */
+    private void restOfEnd() {
+        if (!endCut) return;
+        endCut = false;
+        endCutLast = true;
+        endGame();
     }
 
     /** (huge round 2) TS_PER (MCB_TS_PER=n, armed from a checkpoint's tick): ticks reserved per standing temporary piece
      *  for the clean-up at the end (45 before). */
-    static final long TS_PER = Long.parseLong(System.getenv().getOrDefault("MCB_TS_PER", "45"));
+    static final long TS_PER = Sw.envInt("MCB_TS_PER", 45);
     boolean timeShort() {
         if (stageHeld) return false;   // this stage is not the last: no clean-up reserve on it
-        boolean s = maxTicks + freed - ticks < (Ckpt.armed(ticks) ? TS_PER : 45L) * scaffold.size() + 40000;
+        boolean s = maxTicks + freed - ticks < (Ckpt.armed(ticks) ? TS_PER : 45L) * scaffold.size() + Tune.TS_BASE;
         if (s && stageGoOn != null && !stageAsked && (stageAsked = true) && stageGoOn.getAsBoolean()) { stageHeld = true; if (Trace.sink != null) Trace.sink.event(ticks, "stage_go_on", Trace.NO, 0, 0, (maxTicks + freed - ticks) + " ticks left, " + scaffold.size() + " temporary blocks standing: not the last stage, no clean-up reserve"); return false; }
         return s;
     }
@@ -1935,7 +2129,7 @@ public final class Builder extends Supplies {
                         sortedN = 0;
                         for (int j = 0; j < cells.length; j++) {
                             if (done[j]) continue;
-                            long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + 2L * Math.abs(g.yOf(cells[j]) - by);
+                            long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + (long) Tune.DEFER_UP * Math.abs(g.yOf(cells[j]) - by);
                             sorted[sortedN++] = d << 32 | j;
                         }
                         java.util.Arrays.sort(sorted, 0, sortedN);
@@ -1958,7 +2152,7 @@ public final class Builder extends Supplies {
                     long best = Long.MAX_VALUE;
                     for (int j = 0; j < cells.length; j++) {
                         if (done[j]) continue;
-                        long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + 2L * Math.abs(g.yOf(cells[j]) - by);
+                        long d = Math.abs(g.xOf(cells[j]) - bx) + Math.abs(g.zOf(cells[j]) - bz) + (long) Tune.DEFER_UP * Math.abs(g.yOf(cells[j]) - by);
                         if (d < best) { best = d; k = j; }
                     }
                     if (fromSorted && k0 != k)
@@ -2192,12 +2386,12 @@ public final class Builder extends Supplies {
                         // cells with nothing to attach to yet are left for later: usually a neighbour arrives first
                         boolean attached = false;
                         for (int d = 0; d < 6 && !attached; d++) attached = g.get(x + DX[d], y + DY[d], z + DZ[d]) != 0;
-                        if (!attached) cost += 60 + 2 * Math.max(0, y - by);
+                        if (!attached) cost += Tune.PICK_UNATT + Tune.PICK_UNATT_UP * Math.max(0, y - by);
                         // ATTACHFIRST: a cell with nothing to attach to but a cell of the build still to come beside or
                         // below it gets something to attach to once that one stands: it waits for it (only cells with no
                         // such neighbour start a new part of the build, on a temporary support)
                         if (!attached && ATTACH_FIRST && laterAttach(x, y, z)) cost += airBelow(x, y, z) >= ATTACH_MINH ? ATTACH_PEN : 0;
-                        if (!carried.contains(StateInfo.item[g.tgt[i]]) && !(Cheat.ALL_KINDS && armed)) cost += 400;
+                        if (!carried.contains(StateInfo.item[g.tgt[i]]) && !(Cheat.ALL_KINDS && armed)) cost += Tune.PICK_NOTCARRIED;
                         if (TRACE && verbose) { if (attached) { pnAtt++; } else pnUn++; }
                         if (cost < bestCost) { bestCost = cost; best = i; }
                     }
@@ -2247,13 +2441,15 @@ public final class Builder extends Supplies {
     }
 
     long progressMark = -1, progressTick;
+    /** What attempt() says when the way was the trouble, not the click. */
+    private static final java.util.Set<String> NO_WAY = java.util.Set.of("no way to a spot", "could not get to the spot", "stranded");
 
     void work(int i) {
         int x = g.xOf(i), y = g.yOf(i), z = g.zOf(i);
         layerNow = y;
         // watchdog: a long time without a single block placed or removed means the bot is going in circles
         if (placed + broken != progressMark) { progressMark = placed + broken; progressTick = ticks; }
-        if (ticks - progressTick > 4000) { progressTick = ticks; if (Trace.sink != null) Trace.sink.event(ticks, "stuck", x, y, z, "no block placed or removed for 4000 ticks"); skip(i, "stuck"); setNext(x, z, scanColumn(x, y + 1, z)); badStand.clear(); return; }
+        if (ticks - progressTick > Tune.STUCK_TICKS) { progressTick = ticks; if (Trace.sink != null) Trace.sink.event(ticks, "stuck", x, y, z, "no block placed or removed for 4000 ticks"); skip(i, "stuck"); setNext(x, z, scanColumn(x, y + 1, z)); badStand.clear(); return; }
         monitorExit();
         guardHealth();
         int r = doCell(i);
@@ -2276,8 +2472,8 @@ public final class Builder extends Supplies {
         }
         if (r == DEFER) {
             // after a few vain tries the cell goes to the end of the queue so that the rest can go on
-            if (tries.addTo(i, 1) >= 12 || waitsForMore) { deferred.add(i); deferReasons.merge(deferWhy, 1, Integer::sum); blocked.remove(i); setNext(x, z, scanColumn(x, y + 1, z)); if (Trace.sink != null) Trace.sink.event(ticks, "defer", x, y, z, deferWhy); }
-            else { blocked.put(i, surroundings(i)); blockedWhy.merge(deferWhy, 1, Integer::sum); if (Trace.sink != null) Trace.sink.event(ticks, "block", x, y, z, deferWhy); }
+            if (tries.addTo(i, 1) >= Tune.TRIES_OFF || waitsForMore) { deferred.add(i); deferReasons.merge(deferWhy, 1, Integer::sum); blocked.remove(i); setNext(x, z, scanColumn(x, y + 1, z)); if (Trace.sink != null) Trace.sink.event(ticks, "defer", x, y, z, deferWhy); }
+            else { blocked.put(i, surroundings(i)); if (NO_WAY.contains(deferWhy)) noWayCells++; blockedWhy.merge(deferWhy, 1, Integer::sum); if (Trace.sink != null) Trace.sink.event(ticks, "block", x, y, z, deferWhy); }
             return;
         }
         blocked.remove(i);
@@ -2430,12 +2626,27 @@ public final class Builder extends Supplies {
     public long flees, fleeTicks;
     /** (survival) Items that are food (set by the runner). */
     public final java.util.Set<Integer> foods = new java.util.HashSet<>();
-    @Override boolean isFood(int it) { return foods.contains(it); }
+    /** Eaten only when it has nothing of {@link #foods} and is near starving: enchanted golden apples (one starved with 56 of them on it). */
+    public final java.util.Set<Integer> lastFoods = new java.util.HashSet<>();
+    static final int LAST_FOOD = 8;
+    @Override boolean isFood(int it) { return foods.contains(it) || lastFoods.contains(it); }
+    /** What it would eat now: an item id, or -1. */
+    private int meal() {
+        int last = -1;
+        for (int i = 0; i < 36; i++) {
+            Stack s = c.inventorySlot(i);
+            if (s.isEmpty()) continue;
+            if (foods.contains(s.getItem())) return s.getItem();
+            if (last < 0 && c.food() <= LAST_FOOD && lastFoods.contains(s.getItem())) last = s.getItem();
+        }
+        return last;
+    }
     /** (survival) The bed: head cell x,y,z and the cell to stand in beside it; null = none. */
     public int[] bed;
     public long meals, sleeps, nightWaits, nightTicks;
 
-    private boolean inCare, nightDone;
+    private boolean nightDone;
+    boolean inCare;
     private long nightRetryAt;
     public static long nightRetries;
     /** (survival) What the runner calls after a respawn: eat / sleep if due. */
@@ -2459,6 +2670,12 @@ public final class Builder extends Supplies {
         if (mustBreathe() && !inCare) { inCare = true; try { breathe(); } finally { inCare = false; } }
         if (FIGHT && fightFooting()) fightHook();
         if (FLEE && !inCare && bed != null && bed.length >= 12 && fleeDue()) { inCare = true; try { hideInHut(false); } finally { inCare = false; } return; }
+        if (!inCare) backOnMap();
+        if (!inCare && shelter(false)) return;
+        if (MOBREST && meetCreepers && !resting && !inCare && !inFight && !undoingRope && rope.isEmpty() && c.onGround() && !c.dead() && c.health() <= REST_HP && carriesFood()) {
+            resting = true; rests++;
+            try { guardHealth(); } finally { resting = false; }
+        }
         if (EAT_ROUTE && EAT && !inCare && !c.dead() && !foods.isEmpty() && c.food() <= 14) { inCare = true; try { eat(); } finally { inCare = false; } }
         if (!(SLEEP || HUTNIGHT) || inCare || bed == null) return;
         if (!night()) { nightDone = false; return; }
@@ -2498,8 +2715,7 @@ public final class Builder extends Supplies {
     final it.unimi.dsi.fastutil.ints.IntOpenHashSet oosTried = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
     public long oosMemoSkips;
     void eat() {
-        int food = -1;
-        for (int i = 0; i < 36 && food < 0; i++) { Stack s = c.inventorySlot(i); if (!s.isEmpty() && foods.contains(s.getItem())) food = s.getItem(); }
+        int food = meal();
         // (int3) never mid-air, never while sneaking (letting go of sneak at an edge drops the bot), never with a screen
         // open; the client mod uses the item straight away (no block under the crosshair is used)
         if (food < 0 || !c.onGround() || c.sneaking() || c.containerOpen() || !hold(food)) return;
@@ -2672,6 +2888,7 @@ public final class Builder extends Supplies {
     /** The player's box fits at (x, z) on the bot's level or one block lower, on a floor, with no lava, fire or water about its feet. */
     private boolean stepOk(double x, double z) { return stepOk(x, z, (int) Math.floor(c.y() + 0.01)); }
     private boolean stepOk(double x, double z, int y) {
+        if (MOBREST && meetCreepers && !onMap(x, z) && onMap(c.x(), c.z())) return false;   // (a supplied or gathered build: not off its map)
         for (int k = 0; k < 4; k++) {
             int cx = (int) Math.floor(x + ((k & 1) == 0 ? -0.3 : 0.3)), cz = (int) Math.floor(z + ((k & 2) == 0 ? -0.3 : 0.3));
             if (!g.passable(cx, y, cz) || !g.passable(cx, y + 1, cz)) return false;
@@ -3052,9 +3269,18 @@ public final class Builder extends Supplies {
             if (have < 0) return "nothing to close it with";
             scaffoldState = have; scaffoldItem = StateInfo.item[have];
             boolean shut = false;
-            for (int t = 0; t < 4 && !shut; t++) { shut = putTemp(x, y - 1, z); if (!shut) tick(); }
+            // (MOBREST: a mob in the opening or in the hole itself: it is fought until the lid goes on; given up, the bot sat in an open pit till it was dead)
+            for (int t = 0; t < (MOBREST && meetCreepers ? 600 : 4) && !shut && !c.dead(); t++) {
+                if (MOBREST && meetCreepers && t > 0 && fightHook()) continue;
+                shut = putTemp(x, y - 1, z);
+                if (!shut) tick();
+            }
             if (!shut) return "could not close it";
-            while (!c.dead() && !out.getAsBoolean()) { for (int t = 0; t < 20 && !c.dead(); t++) tick(); careMeal(); }
+            for (int turns = 1; !c.dead() && !out.getAsBoolean(); turns++) {
+                for (int t = 0; t < 20 && !c.dead(); t++) { if (MOBREST && meetCreepers && fightHook()) continue; tick(); }
+                careMeal();
+                if (turns % 60 == 0 && !c.dead()) stir(turns / 60 % 2 == 0);
+            }
             var e = c.eye();
             if (findBreak(x, y - 1, z, e.x, e.y, e.z, click)) breakBlock(x, y - 1, z, click.ax, click.ay, click.az, 120);
             return null;
@@ -3064,11 +3290,18 @@ public final class Builder extends Supplies {
         }
     }
 
+    /** Once a minute in its hole it takes a small step to one side and turns: a night dug in is some 630 s, and some servers put out who has not moved for 600. */
+    private void stir(boolean back) {
+        c.look(back ? 90f : -90f, 20f);
+        for (int t = 0; t < 6 && !c.dead(); t++) { c.keys(true, false, false, false, false, false, false); tick(); }
+        c.releaseKeys();
+        tick();
+    }
+
     /** A meal is due by the builder's own rule (MCB_EAT, MCB_EAT_HP) and there is one in the inventory. */
     public boolean mealDue() {
         if (!EAT || c.food() > 14 && !(c.food() < 20 && c.health() < EAT_HP)) return false;
-        for (int i = 0; i < 36; i++) { Stack s = c.inventorySlot(i); if (!s.isEmpty() && foods.contains(s.getItem())) return true; }
-        return false;
+        return meal() >= 0;
     }
     /** {@link #eat}, if one is due; true if it ate. */
     public boolean careMeal() { if (!mealDue()) return false; int f = c.food(); eat(); return c.food() > f; }
@@ -3126,7 +3359,7 @@ public final class Builder extends Supplies {
         if (kind == mcb.game.MobKind.ENDERMAN || kind == mcb.game.MobKind.PHANTOM) return d <= 3.0;
         if (mcb.game.MobKind.ranged(kind)) return d <= 3.0;
         // melee: only a mob on (about) the bot's level can strike it
-        return d <= FIGHT_R && dy > -2.2 && dy < 1.6;
+        return d <= FIGHT_R && dy > -2.2 && dy < (MOBREST && meetCreepers ? 2.1 : 1.6);   // (over a pit it strikes down to its own feet)
     }
     /** Line of sight from the eye to (x, y, z) through the grid. */
     boolean clearTo(mcb.game.Vec3 e, double x, double y, double z) {
@@ -3553,8 +3786,153 @@ public final class Builder extends Supplies {
         return true;
     }
 
+    /** MCB_MOBREST, for a build that fights ({@link #meetCreepers}): it fights and shoots down no longer only between the cells. The wait for
+     *  its health strikes back at what comes; an archer that shoots at it is gone for from the ground; and at health {@link #REST_HP} it rests from
+     *  a route search too, not only before the next cell. On in a client world; =off: as before. */
+    static final boolean MOBREST = Sw.env("MCB_MOBREST") != null;
+    static final float REST_HP = 9;
+    static final int CHARGE_TICKS = 400;
+    private boolean resting;
+    private long noChargeUntil;
+    public static long charges, rests;
+    private void goForArcher() {
+        if (!MOBREST || !meetCreepers || !FIGHT || inFight || c.dead() || !c.onGround() || !rope.isEmpty() || ticks < noChargeUntil || c.health() >= 18
+            || c.health() <= CHARGE_HP + 2 || swordItem < 0 && c.health() < CHARGE_HP_BARE || archer() == null) return;
+        charges++;
+        String why = charge(CHARGE_TICKS);
+        chase = false;
+        if (why != null) noChargeUntil = ticks + 200;
+        if (Trace.sink != null) Trace.sink.event(ticks, "archer", cx(), cy(), cz(), why == null ? "went for it" : "went for it, broke off: " + why);
+    }
+
+    /** With a mob nearer than this it fights first and digs in after (dug in beside zombies, it died in the pit). */
+    static final double DIG_CLEAR = 6;
+    /** Nights are spent dug in, from dusk on, before the mobs are there (set by the runner, never in a peaceful world). Among mobs all night it was chased about
+     *  and placed nothing, in netherite too, and waiting until one was in sight was too late (188b8444 and fbaaa74e among mobs). */
+    public boolean hideAtNight;
+    private long shelterAfter;
+    public static long shelters, shelterTicks;
+    /** Why the last look at a shelter ended as it did (tests). */
+    public static String shelterSaid = "";
+    /** Told once when it goes into its hole, when it is out again, and when it finds no place for one (the client says it in chat). */
+    public java.util.function.Consumer<String> nightTold;
+    private String nightLast = "";
+    private void tellNight(String s) { if (nightTold != null && !s.equals(nightLast)) nightTold.accept(s); nightLast = s; }
+    public String restState() { return "rope " + rope.size() + " fight " + inFight + " care " + inCare + " rest " + resting + " hole " + (hole != null) + " ground " + c.onGround() + " said " + shelterSaid; }
+    private int inSight() {
+        double[] hs = c.hostiles(16);
+        var e = c.eye();
+        int n = 0;
+        for (int k = 0; k < hs.length; k += 8) if (Math.abs(hs[k + 3] - c.y()) <= 6 && clearTo(e, hs[k + 2], hs[k + 3] + hs[k + 6] * 0.6, hs[k + 4])) n++;
+        return n;
+    }
+
+    /** (MOBREST) Night, or weak with a mob in sight: into a hole beside the build ({@link #shutIn}) until morning, or until it is well. */
+    public static long stuckInHole;
+    /** Dusk comes sooner for one that hides: down from a tall build and to its hole takes most of a minute (1a8623b3 was caught on the way). */
+    private boolean hideTime() { if (!hideAtNight || nightOff) return false; long t = c.dayTime(); return night() || t >= 12000 && t < 23460; }
+    private boolean shelter(boolean mayUndo) {
+        if (!MOBREST || !meetCreepers || resting || inFight || undoingRope || goingOut || c.dead() || !c.onGround() || ticks < shelterAfter || !rope.isEmpty() && !mayUndo) return false;
+        boolean weak = c.health() <= REST_HP;
+        if (!weak && !hideTime()) return false;
+        int n = inSight();
+        if (!hideTime() && !(weak && n > 0)) return false;
+        shelterAfter = ticks + 20;
+        if (nearestMelee(c.hostiles(16), c.x(), c.z()) < DIG_CLEAR) { shelterSaid = "too near " + ticks; return false; }   // (the fight hook has them)
+        shelterAfter = ticks + 100;
+        if (!rope.isEmpty()) { resting = true; try { undoRope(); } finally { resting = false; } if (!rope.isEmpty() || !c.onGround() || c.dead()) { shelterSaid = "on its rope " + ticks; return false; } }
+        int[] h = holeOutside(cx(), cy(), cz(), 24);
+        // (from the middle of a wide build every spot within 24 lies under it: 1a8623b3 built on through the night)
+        if (h == null) h = holeOutside(cx(), cy(), cz(), Math.max(g.nx, g.nz));
+        if (h == null) { shelterSaid = "no place " + ticks; tellNight("found no place near to dig in: it builds on"); return false; }
+        boolean care = inCare;
+        resting = inCare = true;
+        long t0 = ticks;
+        String why = "no way to it";
+        try {
+            if (walkTo(h[0], h[1], h[2], 6000) || downTo(h)) {
+                tellNight("digs in here " + (night() ? "until morning" : "to heal"));
+                long[] in = {-1, 0};
+                why = shutIn(() -> { if (in[0] < 0) in[0] = ticks; long day = c.dayTime();
+                    if (night() || hideTime() || hideAtNight && (day >= 23460 || day < 600)) { in[1] = 0; return false; }   // (they burn from sunrise on: out at 23460 it met them all)
+                    // (not up into those that wait at the edge: they burn, or lose it, in a minute or two)
+                    if (c.hostilesNear(7) > 0 && (in[1] += 20) < 3600) return false;
+                    return c.health() >= 18 || ticks - in[0] > 6000 || c.food() < 18 && !carriesFood(); });
+            }
+            // up again on blocks under its feet, which stay and fill the hole (from the bottom of it the clean-up found no way to anything and gave up
+            // 1,264 temporary blocks at once: 188b8444 among mobs)
+            for (int t = 0; t < 12 && !c.dead() && cx() == h[0] && cz() == h[2] && cy() < h[1]; t++) {
+                int y = cy();
+                if (lidState() >= 0) { scaffoldState = lidState(); scaffoldItem = StateInfo.item[scaffoldState]; }
+                if (g.get(h[0], y + 2, h[2]) != 0) { var e = c.eye(); if (findBreak(h[0], y + 2, h[2], e.x, e.y, e.z, click)) breakBlock(h[0], y + 2, h[2], click.ax, click.ay, click.az, 120); }
+                if (pillar(h[0], y, h[2])) scaffold.remove(g.idx(h[0], y, h[2]));
+                else if (!fightHook()) tick();
+            }
+            if (!c.dead() && cy() < h[1]) stuckInHole++;
+        } finally { resting = false; inCare = care; }
+        shelterSaid = (why == null ? "done " : why + " ") + ticks;
+        tellNight(why == null ? "out of its hole again: goes on" : "could not dig in (" + why + "): it builds on");
+        if (why == null) { shelters++; shelterTicks += ticks - t0; shelterAfter = ticks; }
+        if (Trace.sink != null) Trace.sink.event(ticks, "shelter", h[0], h[1], h[2], why == null ? (ticks - t0) + " ticks" : why);
+        return why == null;
+    }
+
+    /** No way on foot (30 blocks up on a tall build: 1a8623b3 stayed there all night): with temporary blocks, as to a chest, or down on them first. */
+    private boolean downTo(int[] h) {
+        for (int k = 0; k < 4 && !c.dead(); k++) {
+            if (search(h[0], h[1], h[2], 60000) && travel() || cx() == h[0] && cy() == h[1] && cz() == h[2]) return true;
+            if (!downNow()) return walkTo(h[0], h[1], h[2], 20000);
+        }
+        return false;
+    }
+    private boolean byContainer(int x, int z) { for (var st : site.stock) if (Math.abs(st.chestX - x) <= 2 && Math.abs(st.chestZ - z) <= 2) return true; return false; }
+    /** As {@link #holeNear}, outside the build and a block off it and off the containers. */
+    private int[] holeOutside(int x, int y, int z, int r) {
+        int[] best = null;
+        int bd = Integer.MAX_VALUE;
+        boolean lid = lidState() >= 0;
+        for (int dy = Math.min(-4, g.oy - 1 - y); dy <= 2; dy++) for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
+            int d = dx * dx + dz * dz + 3 * dy * dy, hx = x + dx, hy = y + dy, hz = z + dz;
+            if (d >= bd || hx >= g.ox - 1 && hx <= g.ox + g.sx && hz >= g.oz - 1 && hz <= g.oz + g.sz || !g.in(hx, hy, hz) || !g.passable(hx, hy, hz) || !g.passable(hx, hy + 1, hz)) continue;
+            if (byContainer(hx, hz) || holeProblem(hx, hy, hz, lid) != null) continue;
+            bd = d;
+            best = new int[] {hx, hy, hz};
+        }
+        return best;
+    }
+
+    private boolean onMap(double x, double z) { int bx = (int) Math.floor(x), bz = (int) Math.floor(z); return bx > g.x0 && bz > g.z0 && bx < g.x0 + g.nx - 1 && bz < g.z0 + g.nz - 1; }
+    private long offMapAfter;
+    public static long offMap;
+    /** (MOBREST) Driven off its map (a blow, a blast it ran from), it plans nothing: straight back, over ground it can step on, round what stands in the way. */
+    private void backOnMap() {
+        if (!MOBREST || !meetCreepers || inFight || resting || goingOut || c.dead() || !c.onGround() || onMap(c.x(), c.z()) || ticks < offMapAfter) return;
+        offMap++;
+        double tx = Math.max(g.x0 + 3, Math.min(g.x0 + g.nx - 4, c.x())), tz = Math.max(g.z0 + 3, Math.min(g.z0 + g.nz - 4, c.z()));
+        int turn = 0;
+        for (int t = 0; t < 1200 && !c.dead() && Math.hypot(tx + 0.5 - c.x(), tz + 0.5 - c.z()) > 1; t++) {
+            if (fightFooting() && fightHook()) continue;
+            int go = 0;
+            float yaw = 0;
+            for (int k = 0; k < 7 && go == 0; k++) {
+                yaw = yawTo(tx + 0.5 - c.x(), tz + 0.5 - c.z()) + (turn >= 0 ? 1 : -1) * (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 35f;
+                double r = Math.toRadians(yaw);
+                go = stepTo(c.x() - Math.sin(r) * 0.8, c.z() + Math.cos(r) * 0.8);
+            }
+            if (go == 0) { c.releaseKeys(); break; }
+            c.look(yaw, 0);
+            c.keys(true, false, false, false, go == 2 && c.onGround(), false, true);
+            tick();
+        }
+        c.releaseKeys();
+        settle();
+        offMapAfter = ticks + 40;
+    }
+
     @Override void guardHealth() {
-        if (FIGHT && fightFooting()) { meetCreeper(); fightHook(); }
+        backOnMap();
+        shelter(true);
+        if (FIGHT && fightFooting()) { meetCreeper(); fightHook(); goForArcher(); }
         if (EAT || SLEEP || HUTNIGHT || TORCHES || TOOL_REPAIR) survivalCare();
         if (Nav.SNOW_DIG && !c.dead()) snowEscape();
         if (c.health() >= 10 || c.dead()) return;
@@ -3579,7 +3957,11 @@ public final class Builder extends Supplies {
         if (crouch) c.keys(false, false, false, false, false, true, false);
         // (a gathered build in a survival launch eats what it has, and does not wait for healing that cannot come: food under 18 and nothing
         // to eat, it stood 500 ticks here, again at every call)
-        for (int n = 0; n < 500 && c.health() < 18 && !c.dead() && !(meetCreepers && c.food() < 18 && !carriesFood()); n++) { if (meetCreepers && n % 40 == 0) careMeal(); tick(); }
+        for (int n = 0; n < 500 && c.health() < 18 && !c.dead() && !(meetCreepers && c.food() < 18 && !carriesFood()); n++) {
+            if (MOBREST && meetCreepers && fightFooting() && fightHook()) { c.releaseKeys(); goForArcher(); }
+            if (meetCreepers && n % 40 == 0) careMeal();
+            tick();
+        }
         if (crouch) c.releaseKeys();
     }
 
@@ -3619,9 +4001,10 @@ public final class Builder extends Supplies {
     }
 
     int doCellT(int i) {
-        int r;
+        int r, was = cellNow;
+        cellNow = i;
         try { r = doCell0(i); }
-        finally { if (g.dryOnly) { g.dryOnly = false; unreachable.clear(); } }   // (not reached dry: other cells may still ask)
+        finally { cellNow = was; if (g.dryOnly) { g.dryOnly = false; unreachable.clear(); } }   // (not reached dry: other cells may still ask)
         // (TOOLWORK) the dirt went in but the tool could not be used on it from where it was placed (out of reach): a stance
         // for the use now, before the column goes on (a cell left as dirt here waited for good: no change around it)
         if (r == PLACED && TOOLWORK && g.tgt[i] != 0) {
@@ -3684,6 +4067,11 @@ public final class Builder extends Supplies {
 
     /** ROPE_FAR: target cells placed, the target cells of the build, and whether the build was found behind its pace. */
     long cellsPlaced, cellsTotal = -1;
+    @Override long cellsDone() { return cellsPlaced; }
+    @Override long cellsInAll() {
+        if (cellsTotal < 0) { long n = 0; for (int t : g.tgt) if (t != 0) n++; cellsTotal = n; }
+        return cellsTotal;
+    }
     boolean behind;
 
     /** CLIENT_PACE (client sites): a client site has no tick budget (maxTicks unbounded), so the pace-gated speed-ups
@@ -3862,25 +4250,25 @@ public final class Builder extends Supplies {
             else { skip(i, "occupied by another block"); return SKIP; }
         }
         int looseNow = looseCarried();
-        if (looseNow < 12 && !stranded && !looseInStock()) askLow();
+        if (looseNow < Tune.RS_LOW && !stranded && !looseInStock()) askLow();
         if (count(sp.item) == 0 && shulkerOn()) {
             unpack(sp.item);   // (huge round 2: SHULKER)
             // (logistics) no spot for a box here even after looking for a stand with one within 6: a trip, as before (a
             // deferral instead made the picker spin through every nearby cell of a boxed kind without a tick passing)
         }
         if (count(sp.item) == 0) cheatGive(sp.item);   // (huge: all-kinds cheat)
-        if (count(sp.item) == 0 || (looseNow < 12 && !stranded && looseInStock())) {
+        if (count(sp.item) == 0 || (looseNow < Tune.RS_LOW && !stranded && looseInStock())) {
             // cut off from the chests a moment ago: this cell waits; the way there is tried again later
             // (FLOOD_SEAL: stuck in water - drained, the way is tried again at once)
             if (FLOOD_SEAL && stranded && count(sp.item) == 0 && ticks - lastUnstrand > 200) { lastUnstrand = ticks; unstrand(); }
-            if (stranded && count(sp.item) == 0 && ticks - strandedTick < 1200) { deferWhy = "stranded"; return DEFER; }
+            if (stranded && count(sp.item) == 0 && ticks - strandedTick < Tune.STRAND_WAIT) { deferWhy = "stranded"; return DEFER; }
             mustFetch = sp.item;
             if (verbose) log("restock wanted: " + (shulkerOn() ? boxSummary() + " " : "") + (count(sp.item) == 0 ? "no " + sp.item : "loose blocks low (" + count(scaffoldItem) + "/" + looseNow + ")") + " placed=" + placed + " for " + rel(x, y, z) + " free=" + freeSlots() + (shulkerOn() && freeSlots() == 0 ? " inv " + inventorySummary() : ""));
             // (survmid) MCB_OOSMEMO: a trip for this item already came back empty, and the bot's own picture of the chests
             // still shows none: no trip again (the null's runaways: one wasted trip per remaining cell of a used-up kind)
             boolean oosKnown = OOS_MEMO && count(sp.item) == 0 && oosTried.contains(sp.item) && inDepot(sp.item) == 0;
             if (oosKnown) { oosMemoSkips++; if (Trace.sink != null && oosMemoSkips <= 50) Trace.sink.event(ticks, "oos_memo", x, y, z, ItemInfo.name(sp.item) + ": known out, no trip"); }
-            else restock(y);
+            else { fetchCell = i; try { restock(y); } finally { fetchCell = -1; } }
             if (OOS_MEMO && count(sp.item) == 0 && !stranded && !oosKnown) oosTried.add(sp.item);
             mustFetch = ItemInfo.NONE;
             // (logistics) the chests had none left because the boxes hold it all: unpack it here at the chests
@@ -3938,7 +4326,9 @@ public final class Builder extends Supplies {
         // sand, gravel, anvils ...: only onto something that will stay there
         if (StateInfo.gravity[t]) {
             int below = g.get(x, y - 1, z);
-            if (below == 0 || StateInfo.walkThrough[below] || StateInfo.replaceable[below] || (g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z)))) { deferWhy = "gravity block without support"; return DEFER; }
+            // (MCB_SANDSTRING: the game lets it fall through air, fire, fluids and what may be replaced (FallingBlock.isFree), not through a string, a torch or a sign:
+            // cactus farms hang their sand on string)
+            if (below == 0 || StateInfo.walkThrough[below] && !SANDSTRING || StateInfo.replaceable[below] || (g.in(x, y - 1, z) && scaffold.contains(g.idx(x, y - 1, z)))) { deferWhy = "gravity block without support"; return DEFER; }
         }
         // GATE_PLACE: an open fence gate goes in already facing the target's way (see gateStrictPlaced)
         boolean gateCell = StateInfo.fenceGate[t] && !StateInfo.closedGate[t] && gateDir(t) >= 0 && !gateLoose.contains(i);
@@ -3969,7 +4359,9 @@ public final class Builder extends Supplies {
             helperSkip = 0;
             try {
                 while (true) {
-                    int helper = placeHelper(x, y, z, sp);
+                    int helper;
+                    helperInWanted = helperAnywhere(t);
+                    try { helper = placeHelper(x, y, z, sp); } finally { helperInWanted = false; }
                     if (helper < 0) break;
                     int base = helperBase, dir = helperDir;
                     helperCell = helper;
@@ -3987,6 +4379,11 @@ public final class Builder extends Supplies {
                     helperSkip |= 1 << dir;
                 }
             } finally { helperSkip = 0; }
+        }
+        // (MCB_FOOTING) nowhere for a column to stand near it either: a loose block on the floor there makes one
+        if (r == DEFER && FOOTING && (mainDone || helperChainNow) && footing(x, y, z)) {
+            r = attempt(x, y, z, t, sp, true);
+            footingsVain = r == PLACED ? 0 : footingsVain + 1;
         }
         // still nowhere to click from: from inside the cell itself, if the thing is thin enough to stand beside
         if (r == DEFER && noFace && placeFromInside(x, y, z, t, sp)) { fromInside++; r = PLACED; }
@@ -4067,7 +4464,7 @@ public final class Builder extends Supplies {
         } else if (placeFromHere(x, y, z, t, sp)) return PLACED;
         // go somewhere better
         try {
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < Tune.CELL_TRIES; attempt++) {
             avoidSeal = sealRefused && !acceptTraps ? sp.first : 0;
             Stance st = planStance(x, y, z, sp, false);
             if (mayEscape && st == null && dbgClick + dbgPillarClick > 0 && dbgNav == 0 && g.stand16(cx(), cy(), cz()) > 0 && escapeBudget-- > 0 && escapeFromHalfFloor()) {
@@ -4081,6 +4478,15 @@ public final class Builder extends Supplies {
             if (st == null && FLOOD_SEAL && ticks - lastUnstrand > 200 && StateInfo.water[g.get(cx(), cy(), cz())]) {
                 lastUnstrand = ticks;
                 if (unstrand()) st = planStance(x, y, z, sp, false);
+            }
+            // MCB_FARLOOK: good places, and no way to any of them: once more with long searches, and with them on the way there
+            boolean far = false;
+            if (st == null && farLookDue()) {
+                unreachable.clear();
+                nav.far = FARLOOK;
+                try { st = planStance(x, y, z, sp, false); } finally { if (st == null) nav.far = 0; }
+                far = st != null;
+                farLooked(far);
             }
             if (st == null) {
                 planFails++;
@@ -4118,7 +4524,8 @@ public final class Builder extends Supplies {
             }
             if (TRACE && verbose && nav.towerMoves >= 8) log("BIGTOWER cell " + rel(x, y, z) + " stance " + rel(st.x, st.y, st.z) + " col=" + st.column + " lean=" + st.lean + " towers=" + nav.towerMoves + " | standable=" + dbgStand + " clickOk=" + dbgClick + " navOk=" + dbgNav + " pillarCols=" + dbgPillar + " pillarClick=" + dbgPillarClick + " bot=" + rel(cx(), cy(), cz()) + " pick att/un/blocked=" + pnAtt + "/" + pnUn + "/" + pnBlocked + colDump(x, y, z));
             if (Trace.sink != null) Trace.sink.stand(ticks, x, y, z, st.x, st.y, st.z, st.lean, st.column, st.cap, st.cost);
-            boolean gone = !goTo(st);
+            boolean gone;
+            try { gone = !goTo(st); } finally { if (far) nav.far = 0; }
             if (finiteSupply() && matches(g.get(x, y, z), t)) { badStand.clear(); endLean(); return PLACED; }   // (placed on the way up)
             if (gone) { replans++; badStand.add(g.idx(st.x, st.y, st.z)); deferWhy = "could not get to the spot"; if (Trace.sink != null) Trace.sink.event(ticks, "replan", x, y, z, deferWhy); continue; }
             if (bodyIn(x, y, z)) { if (selfPlace(x, y, z, t, sp)) { badStand.clear(); return PLACED; } }

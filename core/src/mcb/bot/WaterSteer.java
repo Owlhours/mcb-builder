@@ -47,6 +47,8 @@ final class WaterSteer {
 
     /** Out of deep water with this surface onto a bank one up: levels 0 to 3 lift the body over, thinner water does not (WaterExitTest). */
     static boolean swimsOut(int s) { tables(); return amount[s] >= 5; }
+    /** A source or falling water: only out of that does a body with jump held bob up a whole block over the cell's floor. */
+    static boolean full(int s) { tables(); return amount[s] >= 8; }
 
     private final Client c;
     /** The push of this tick (blocks per tick), and how deep the feet are in water; set by {@link #look}. */

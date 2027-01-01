@@ -112,7 +112,7 @@ public final class Nav {
     public java.util.function.BooleanSupplier gapGate;
     private boolean gapNow;
     /** WALK_WAY: a piece hangs on the column through at most this many others (Rust MCSIM_WALKLEN, 6). */
-    static final int WING_LEN = 6;
+    static final int WING_LEN = Tune.WING_LEN;
     /** WALK_WAY: whether walkway moves are on for the next search - asked once per search, after the bounds test, only for
      *  a search with a scaffold rule (BuildState: towers on, not cleaning, main pass). */
     public java.util.function.BooleanSupplier wingGate;
@@ -157,7 +157,7 @@ public final class Nav {
     void offer(int from, int x, int y, int z, int c, byte h) { relax(from, x, y, z, c, h); }
     /** Multiplier on the search effort allowed per route (routes that must break through things need more). */
     public int effort = 1;
-    public static final int C_MINE = 400;
+    public static final int C_MINE = Tune.C_MINE;
     /** What a cell broken costs on top of its ticks, per search. C_MINE: a block of the build is a last resort. */
     public int mineCost = C_MINE;
     /** What entering a cell (grid index) costs on top of the step, or null: for cells to go round when that is not far. */
@@ -165,7 +165,7 @@ public final class Nav {
     /** Set when a search met such a cell. */
     public boolean cellCostMet;
     /** Cost per scaffold block broken to walk through where it stood. */
-    public static final int C_CLEAR = 12;
+    public static final int C_CLEAR = Tune.C_CLEAR;
     /** No limit on planned drops: the headless runs and the singleplayer mod, where fall damage is off. */
     public static final int NO_FALL_LIMIT = 1 << 20;
     /** The furthest planned drop in sixteenths of a block. With fall damage on (the client mod) a drop that does no
@@ -179,16 +179,16 @@ public final class Nav {
         while (g.in(x, y - 1 - d, z) && g.passable(x, y - 1 - d, z) && !g.isTower(x, y - 1 - d, z)) { d++; if (d * 16 > maxFall16) return true; }
         return false;
     }
-    public static final int C_WALK = 5, C_JUMP = 9, C_DROP = 6, C_PILLAR = 12, C_BRIDGE = 22, C_DIG = 2;
+    public static final int C_WALK = Tune.C_WALK, C_JUMP = Tune.C_JUMP, C_DROP = Tune.C_DROP, C_PILLAR = Tune.C_PILLAR, C_BRIDGE = Tune.C_BRIDGE, C_DIG = Tune.C_DIG;
     /** Scaffolding columns: rising inside one, sinking through one, and adding a block to one (then rising). They stay up. */
-    public static final int C_CLIMB = 9, C_DESCEND = 7, C_TOWER = 13;
+    public static final int C_CLIMB = Tune.C_CLIMB, C_DESCEND = Tune.C_DESCEND, C_TOWER = Tune.C_TOWER;
     /** Opening a door or gate, walking through and closing it again. */
     public static final int C_GATE = 14;
     /** (MCB_WATERMOVE) a step into water on top of what the step costs: half the speed at best, a quarter of it against the stream. */
     public static final int C_WADE = 12;
     /** Extra cost of walking or jumping off scaffolding that is then left standing (it has to be come back for). */
-    public static final int C_ABANDON = 45;
-    public static final int C_PIT = 150;
+    public static final int C_ABANDON = Tune.C_ABANDON;
+    public static final int C_PIT = Tune.C_PIT;
     /** A step into running water, or a drop past it: the last way there is, for the builder ({@link #streamCost}): the water pushes
      *  the body and it cannot jump out. (150 was too little: in the clean-up one bridge block costs 192.) */
     public static final int C_STREAM = 3000;
@@ -213,7 +213,7 @@ public final class Nav {
     private byte[] how;
 
     /** A continued question may expand this share of its budget beyond what the kept search has expanded already. */
-    private static final int KEPT_SHARE = 8;
+    private static final int KEPT_SHARE = Tune.KEPT_SHARE;
     private static final int KEPT_BUCKETS = 8192;
     /** How many of the cells a kept search has expanded rate how well for the present goal: counts by (cost + estimate) / 8. */
     private final int[] keptHist = new int[KEPT_BUCKETS];
@@ -264,15 +264,18 @@ public final class Nav {
     private int epoch;
     /** The open list (NavQueue: how it is kept does not change what is taken when). */
     private NavQueue heap = new NavQueue();
-    public int scaffoldPenalty = 40;
-    public int towerPenalty = 3;
-    public int perchPenalty = 0;   // (tried 40: far more scaffolding and time for nothing)
+    public int scaffoldPenalty = Tune.PEN_LOOSE;
+    public int towerPenalty = Tune.PEN_TOWER;
+    public int perchPenalty = Tune.PEN_PERCH;   // (tried 40: far more scaffolding and time for nothing)
     /** Where a scaffolding column may be put up or extended (null = nowhere). */
     public CellRule towerRule;
     /** Whether scaffolding columns can be put up at all just now (sets what a climb is expected to cost). */
     public boolean towersOn = true;
     /** Added to the search effort allowed for the next route (a tall column to be put up from far below, say). */
     public int extraEffort;
+    /** (MCB_LASTLOOK) So many times the steps a search may take otherwise (0: as always). */
+    public int far;
+    private int farther(int steps) { return far > 1 ? (int) Math.min(Integer.MAX_VALUE, (long) steps * far) : steps; }
     public int expanded;
     /** After a search that found nothing: true if every place that can be reached was looked at (so there is no route). */
     public boolean exhausted;
@@ -287,7 +290,7 @@ public final class Nav {
     public int startH = -1;
     /** (Simulator revision `askonce`) The searches of wayOut that are not settled after ASK_FIRST cells go on as the
      *  search that looks at every place once; tunnelTo first asks once for a way to any of the places next to the cell. */
-    public static final int ASK_FIRST = 1000;
+    public static final int ASK_FIRST = Tune.ASK_FIRST;
     /** The search that looks at every place once: places are taken in the order of their distance to the goal alone,
      *  and a place once reached is never taken up again. For questions of "is there a way", not for routes. */
     private boolean once;
@@ -361,10 +364,14 @@ public final class Nav {
 
     /** The CLIMB_H estimate in force for the next searches (Moves: off in the clean-up). */
     public int climbH = CLIMB_H;
+    /** Percent of the height in the estimate, in place of H_UP (0: that one). (MCB_CLEANEST, MCB_SCARCE: Fail.navSearch) */
+    public int hUp;
+    /** MCB_DRYCLIMB, for the builder's own ways only ({@link #intoWater}, fallMoves). */
+    public boolean dryClimb;
 
     private int heuristicTo(int x, int y, int z, int tx, int ty, int tz) {
         int dy = ty - y;
-        return (mine != null ? 5 : 1) * (2 * (Math.abs(tx - x) + Math.abs(tz - z)) * C_WALK + (dy > 0 ? dy * (climbH > 0 ? climbH : towersOn ? C_TOWER + towerPenalty : C_PILLAR + scaffoldPenalty) : -dy * 2));
+        return (mine != null ? Tune.H_MINE : 1) * (Tune.H_FLAT * (Math.abs(tx - x) + Math.abs(tz - z)) * C_WALK + (dy > 0 ? dy * (climbH > 0 ? climbH : (towersOn ? C_TOWER + towerPenalty : C_PILLAR + scaffoldPenalty) * (hUp > 0 ? hUp : Tune.H_UP) / 100) : -dy * Tune.H_DOWN));
     }
 
     /** (survival3) MCB_HOTFLOOR: a stand on magma, or with a cactus / fire / lit campfire beside the feet or the head,
@@ -702,7 +709,7 @@ public final class Nav {
             epoch++; heap.clear(); once = false; newExpanded = 0; length = 0; searches++; reached = -1;
             tx = gx; ty = gy; tz = gz;
             gapNow = gapNowQ;
-            maxExpand = Math.min(maxExpand, effort * (400 + 80 * (Math.abs(gx - sx) + Math.abs(gz - sz) + 3 * Math.abs(gy - sy))) + extraEffort); if (BUDGET_X > 1) maxExpand = (int) Math.min(Integer.MAX_VALUE / 4, (long) maxExpand * BUDGET_X);
+            maxExpand = farther(Math.min(maxExpand, effort * (Tune.SB_BASE + Tune.SB_STEP * (Math.abs(gx - sx) + Math.abs(gz - sz) + Tune.SB_UP * Math.abs(gy - sy))) + extraEffort)); if (BUDGET_X > 1) maxExpand = (int) Math.min(Integer.MAX_VALUE / 4, (long) maxExpand * BUDGET_X);
             keptBudget = maxExpand; lastBudget = maxExpand;
             scaffoldMoves = 0; towerMoves = 0; gapMoves = 0; wentOnce = false;
             expanded = p.count; exhausted = true;
@@ -852,7 +859,7 @@ public final class Nav {
     private static final class Replay {
         boolean live; long used;
         // the question
-        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, onceAfter, startH, maxFall16, climbH, scaffoldPenalty, streamCost, towerPenalty, perchPenalty, keepOut;
+        int sx, sy, sz, gx, gy, gz, maxExpand, effort, extraEffort, far, onceAfter, startH, maxFall16, climbH, hUp, scaffoldPenalty, streamCost, towerPenalty, perchPenalty, keepOut;
         boolean hangFloor, gapOn, towersOn, freeStilts, scafRule, towerRuleSet, gapNow, wingOn, stiltOn, swimUp;
         long[] blocked;
         // what it read
@@ -867,7 +874,7 @@ public final class Nav {
 
     private boolean rplSame(Replay r, int sx, int sy, int sz, int gx, int gy, int gz, int maxExpand, CellRule scaffoldOk) {
         return r.sx == sx && r.sy == sy && r.sz == sz && r.gx == gx && r.gy == gy && r.gz == gz && r.maxExpand == maxExpand && r.effort == effort
-            && r.extraEffort == extraEffort && r.onceAfter == onceAfter && r.startH == startH && r.maxFall16 == maxFall16 && r.climbH == climbH
+            && r.extraEffort == extraEffort && r.far == far && r.onceAfter == onceAfter && r.startH == startH && r.maxFall16 == maxFall16 && r.climbH == climbH && r.hUp == hUp
             && r.scaffoldPenalty == scaffoldPenalty && r.streamCost == streamCost && r.towerPenalty == towerPenalty && r.perchPenalty == perchPenalty && r.keepOut == keepOutN() && r.hangFloor == g.hangFloor
             && r.gapOn == gapOn && r.towersOn == towersOn && r.freeStilts == freeStilts && r.scafRule == (scaffoldOk != null) && r.towerRuleSet == (towerRule != null)
             && r.swimUp == swimUp;
@@ -974,8 +981,8 @@ public final class Nav {
         if (res || g.recN + g.recOutN > (1 << 21)) return res;
         if (!RPL && !exhausted) return res;   // (MCBX_PFQ2MEMO: dry answers only - never an out-of-budget or cut search)
         Replay r = new Replay();
-        r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.onceAfter = onceAfter;
-        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.scaffoldPenalty = scaffoldPenalty; r.streamCost = streamCost; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty; r.keepOut = keepOutN();
+        r.sx = sx; r.sy = sy; r.sz = sz; r.gx = gx; r.gy = gy; r.gz = gz; r.maxExpand = maxExpand; r.effort = effort; r.extraEffort = extraEffort; r.far = far; r.onceAfter = onceAfter;
+        r.startH = startH; r.maxFall16 = maxFall16; r.climbH = climbH; r.hUp = hUp; r.scaffoldPenalty = scaffoldPenalty; r.streamCost = streamCost; r.towerPenalty = towerPenalty; r.perchPenalty = perchPenalty; r.keepOut = keepOutN();
         r.hangFloor = g.hangFloor; r.gapOn = gapOn; r.towersOn = towersOn; r.freeStilts = freeStilts; r.scafRule = scaffoldOk != null; r.towerRuleSet = towerRule != null;
         r.gapNow = gapNow; r.wingOn = rplWing; r.stiltOn = rplStilt; r.swimUp = swimUp;
         r.blocked = blocked;
@@ -1069,16 +1076,48 @@ public final class Nav {
         }
         return s >= 0 && s < NARROW.length && NARROW[s];
     }
+    /** MCB_THINWALK=2 ({@link Body#THIN_WALK}): no stand on a thin top beside a drop that hurts, as on a post; and a jump that ends with the head in a cobweb, which leaves the body hanging there
+     *  over whatever is beside the step, only where there is hardly another way. */
+    static final boolean THIN_GUARD = "2".equals(Sw.env("MCB_THINWALK"));
+    private static boolean[] THIN_FLOOR;
+    /** (MCB_THINWALK) A floor that covers under seven tenths of its cell, seen from above: panes and bars (also a corner or a cross of them, whose outline is wide), fences, walls, posts. */
+    static boolean thinFloor(int s) {
+        if (THIN_FLOOR == null) {
+            boolean[] t = new boolean[StateInfo.outline.length];
+            for (int k = 0; k < t.length; k++) {
+                float[] b = StateInfo.outline[k];
+                if (b == null || b.length < 6 || StateInfo.walkThrough[k] || StateInfo.scaffolding[k]) continue;
+                int n = 0;
+                for (int i = 0; i < 256; i++) {
+                    float x = i % 16 / 16f + 0.03125f, z = i / 16 / 16f + 0.03125f;
+                    for (int j = 0; j + 5 < b.length; j += 6) if (b[j] < x && x < b[j + 3] && b[j + 2] < z && z < b[j + 5]) { n++; break; }
+                }
+                t[k] = n < 180;
+            }
+            THIN_FLOOR = t;
+        }
+        return s >= 0 && s < THIN_FLOOR.length && THIN_FLOOR[s];
+    }
+    private int webJump(int x, int y, int z, int nx, int nz) {
+        return THIN_GUARD && maxFall16 != NO_FALL_LIMIT && (StateInfo.cobweb[g.get(x, y + 2, z)] || StateInfo.cobweb[g.get(nx, y + 1, nz)] || StateInfo.cobweb[g.get(nx, y + 2, nz)]
+            // (onto a thin top under a low ceiling: the head meets the ceiling, the jump is two ticks shorter and ends beside the pane. fbaaa74e, 26 blocks)
+            || thinFloor(g.get(nx, y, nz)) && (!g.passable(x, y + 3, z) || !g.passable(nx, y + 3, nz))) ? 100 : 0;
+    }
+    /** MCB_SHAFTSAFE: a free fall down a shaft onto the ladder at its bottom, from a height that would hurt without it, costs SHAFT_DEEP more: it came down on the edge of the ladder's plate now and
+     *  then, and that is a fall of 30 blocks. And it aims away from the wall the ladder is on (Moves.ladder). */
+    static final boolean SHAFT_SAFE = Sw.env("MCB_SHAFTSAFE") != null;
+    private static final int SHAFT_DEEP = 400;
+
     /** (MCBX_PFCELL) narrowExposed of a cell inside the grid, by its index: the two cells that settle nearly every call
      *  by index, the rest as narrowExposed */
     private boolean narrowExposedAt(int i, int x, int y, int z) {
         int a = g.getAt(true, i, x, y, z, 0), b = g.getAt(true, i, x, y, z, -1);
-        if (!StateInfo.walkThrough[a] || !narrowTop(b)) return false;
+        if (!StateInfo.walkThrough[a] || !(narrowTop(b) || THIN_GUARD && thinFloor(b))) return false;
         return narrowExposed(x, y, z);
     }
     private boolean narrowExposed(int x, int y, int z) {
         int a = g.get(x, y, z), b = g.get(x, y - 1, z);
-        if (!StateInfo.walkThrough[a] || !narrowTop(b)) return false;
+        if (!StateInfo.walkThrough[a] || !(narrowTop(b) || THIN_GUARD && thinFloor(b))) return false;
         int maxDrop = maxFall16 / 16;
         for (int d = 0; d < 4; d++) {
             int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = z + (d == 2 ? 1 : d == 3 ? -1 : 0);
@@ -1617,7 +1656,7 @@ public final class Nav {
             tx = gx; ty = gy; tz = gz;
         } else if (resume) { tx = kept.tx; ty = kept.ty; tz = kept.tz; } else if (kept != null) { kept.tx = gx; kept.ty = gy; kept.tz = gz; }
         // effort in proportion to the distance: a hopeless search near by must not cost as much as a long trip
-        maxExpand = Math.min(maxExpand, effort * (400 + 80 * (Math.abs(gx - sx) + Math.abs(gz - sz) + 3 * Math.abs(gy - sy))) + extraEffort); if (BUDGET_X > 1) maxExpand = (int) Math.min(Integer.MAX_VALUE / 4, (long) maxExpand * BUDGET_X);
+        maxExpand = farther(Math.min(maxExpand, effort * (Tune.SB_BASE + Tune.SB_STEP * (Math.abs(gx - sx) + Math.abs(gz - sz) + Tune.SB_UP * Math.abs(gy - sy))) + extraEffort)); if (BUDGET_X > 1) maxExpand = (int) Math.min(Integer.MAX_VALUE / 4, (long) maxExpand * BUDGET_X);
         keptBudget = maxExpand;
         // a continued question: its budget counts from the search's beginning, but KEPT_SHARE of it is granted anew;
         // and it is not the budget that ends it but the count in the loop (eOld)
@@ -1777,6 +1816,8 @@ public final class Nav {
 
     /** expand: no footing in the cell (and no ladder): the drop straight down. */
     private void fallMoves(int i, int x, int y, int z, int c) {
+        // (MCB_DRYCLIMB: on top of a scaffolding column, but no place to stand - the head is in water that was poured since: nobody falls through the piece underfoot, one sinks into it)
+        if (dryClimb && StateInfo.scaffolding[g.get(x, y - 1, z)] && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) { if (!headUnder(x, y, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND); return; }
         for (int ty = y - 1; ty >= g.y0; ty--) {
             if ((y - ty) * 16 > maxFall16 + 16) break;
             if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16 && (StateInfo.lava[g.get(x, y, z)] || !lavaDown(x, y - 1, ty + 1, z))) relax(i, x, ty, z, c + C_DROP, DROP); break; }   // (in lava already: out of it, down too)
@@ -1825,12 +1866,12 @@ public final class Nav {
                 int rise = hl - h;
                 // stepping up needs the head room on this side too
                 if (rise <= 9) { if (rise <= 0 ? headClear(nx, y, nz, h) : (hl + 29 <= 32 || headUp)) relax(i, nx, y, nz, c + C_WALK, WALK); else if (MINE_HEAD && mine != null && rise <= 0) mineThrough(i, nx, y, nz, c, h); }
-                else if (rise <= 19 && headUp && !noJump) relax(i, nx, y, nz, c + C_JUMP, JUMP);
+                else if (rise <= 19 && headUp && !noJump) relax(i, nx, y, nz, c + C_JUMP + webJump(x, y, z, nx, nz), JUMP);
             } else if (hu >= 0) {
                 int rise = 16 + hu - h;
                 if (rise <= 9 && underHang(nx, y, nz, h)) { }   // (it would walk in under the piece)
                 else if (rise <= 9) relax(i, nx, y + 1, nz, c + C_WALK, WALK);
-                else if (rise <= 19 && !noJump) relax(i, nx, y + 1, nz, c + C_JUMP, JUMP);
+                else if (rise <= 19 && !noJump) relax(i, nx, y + 1, nz, c + C_JUMP + webJump(x, y, z, nx, nz), JUMP);
                 // MINE_FENCE: what stands there can be stood on but is too high to get onto - a fence, a wall: a
                 // search that may break through may break through it. Before, such a block was never offered for
                 // breaking, and a bot fenced in stayed fenced in.
@@ -1872,12 +1913,12 @@ public final class Nav {
             if (fall <= maxFall16) {
                 // going down onto a slab-like floor can be a one-way trip (no pillaring up from it); past a stream the body slides
                 // into it, or stands under its gates with no way up (iron farm: paused "in water", 2 of 6)
-                relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / 2 + leave + (hd != 0 ? C_PIT : 0) + (streamCost != 0 && !running(g.get(nx, ty, nz)) && pastStream(nx, y, ty, nz) ? streamCost : 0)), fall <= 9 ? WALK : DROP);
+                relax(i, nx, ty, nz, c + (fall <= 9 ? C_WALK : C_DROP + (y - ty) / Tune.DROP_DIV + leave + (hd != 0 ? C_PIT : 0) + (streamCost != 0 && !running(g.get(nx, ty, nz)) && pastStream(nx, y, ty, nz) ? streamCost : 0)), fall <= 9 ? WALK : DROP);
                 stepDown = fall <= 10;
             }
         } else if ((land & 3) == L_HANG) {
             // (a ladder in the hole: caught by it)
-            relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty), LADDER);
+            relax(i, nx, ty, nz, c + C_WALK + C_DESCEND * (y - ty) + (SHAFT_SAFE && (y - ty - 1) * 16 + h > maxFall16 ? SHAFT_DEEP : 0), LADDER);
         }
         // (a sneaking player is not held back at an edge that is only a step down, so no bridging there)
         if (scaffoldOk != null && h == 0 && !stepDown && !floorTower
@@ -1919,6 +1960,15 @@ public final class Nav {
         if (hl != pfmFresh(nx, y, nz) || hu != (headUp ? pfmFresh(nx, y + 1, nz) : -1)) throw new IllegalStateException("MCBX_PFMEMO=check: footing beside " + x + "," + y + "," + z + " side " + d);
     }
 
+    /** (MCB_AFLOAT) One down from (x,y,z) inside scaffolding the head would be under water: the bot drowned at the bottom of a column of its own. */
+    private boolean headUnder(int x, int y, int z) { return BuildState.AFLOAT && holdsWater(g.get(x, y, z)); }
+
+    /** (MCB_DRYCLIMB) One up from (x,y,z) the head would be in water that is over a dry cell, or just under it (jump carries the body a little over the level it climbs to): held up
+     *  there by signs or the like, the water lifts the body off what it climbed by, and it floats in that sheet with no way on. */
+    private boolean intoWater(int x, int y, int z) {
+        return dryClimb && (StateInfo.water[g.get(x, y + 2, z)] || StateInfo.water[g.get(x, y + 3, z)]) && !StateInfo.water[g.get(x, y + 1, z)] && !StateInfo.water[g.get(x, y, z)];
+    }
+
     /** expand: up from the cell - the gap jump, a loose block put under the feet (PILLAR) on a floor or on a post. */
     private void upMoves(int i, int x, int y, int z, int c, int h, boolean dug, boolean headUp, boolean floorTower, boolean onScaffold, CellRule scaffoldOk) {
         // GAP: a jump straight across 1+ open columns onto a floor at most one up (Gap's measured table)
@@ -1927,8 +1977,8 @@ public final class Nav {
         if (gapNow && h == 0 && !dug && headUp && !(Grid.WATERMOVE && StateInfo.water[gAt(true, i, x, y, z, 0)]) && clear(x, y + 2, z) && clear(x, y + 3, z) && Gap.MAX > 0
             && !(floorTower || onScaffold || virtualStand)) gapMoves(i, x, y, z, c);
         // (a loose block may also go on top of a scaffolding column: from it one can bridge out, which scaffolding does not allow)
-        if (scaffoldOk != null && h == 0 && headUp && (gAt(true, i, x, y, z, 0) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 1)] && !StateInfo.fenceGate[gAt(true, i, x, y, z, 1)] && scaffoldOk.ok(x, y, z)   // (a gate at head height takes the click: towerBase)
-            && (virtualStand || dug || flatTop(gAt(true, i, x, y, z, -1)))) {
+        if (scaffoldOk != null && h == 0 && headUp && (gAt(true, i, x, y, z, 0) == 0) && StateInfo.walkThrough[gAt(true, i, x, y, z, 1)] && !StateInfo.fenceGate[gAt(true, i, x, y, z, 1)] && !intoWater(x, y, z) && scaffoldOk.ok(x, y, z)   // (a gate at head height takes the click: towerBase)
+            && (virtualStand || dug || flatTop(gAt(true, i, x, y, z, -1)) || THIN_UP && lowPillar && thinTop(gAt(true, i, x, y, z, -1)))) {
             relax(i, x, y + 1, z, c + C_PILLAR + scaffoldPenalty, PILLAR);
         }
         // standing on a fence or wall (half a block up in an empty cell): a jump still clears the cell, the block
@@ -2037,12 +2087,16 @@ public final class Nav {
                 if (Grid.colTopS(below) != 0) break;
             }
         }
+        if (HANG_UP && lowPillar && h > 0 && h <= 2 && !virtualStand && !dug && StateInfo.scaffolding[gAt(true, i, x, y, z, 0)] && StateInfo.walkThrough[gAt(true, i, x, y, z, 2)] && !intoWater(x, y, z)
+            && !(Fail.LAVAWALL && (StateInfo.lava[g.get(x, y + 1, z)] || StateInfo.lava[g.get(x, y + 2, z)]))) relax(i, x, y + 1, z, c + C_CLIMB, CLIMB);
         // scaffolding columns: rise inside one, sink through one, or put one up / make one taller
         if (h == 0) {
             boolean sHere = !virtualStand && StateInfo.scaffolding[gAt(true, i, x, y, z, 0)];
-            boolean head2 = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)];
+            boolean head2 = StateInfo.walkThrough[gAt(true, i, x, y, z, 2)] && !intoWater(x, y, z);
+            // (MCB_LAVAWALL: no way up a column where the feet or the head come into lava)
+            if (Fail.LAVAWALL && head2 && (StateInfo.lava[g.get(x, y + 1, z)] || StateInfo.lava[g.get(x, y + 2, z)])) head2 = false;
             if (sHere && head2) relax(i, x, y + 1, z, c + C_CLIMB, CLIMB);
-            if (!virtualStand && !dug && StateInfo.scaffolding[gAt(true, i, x, y, z, -1)] && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
+            if (!virtualStand && !dug && !headUnder(x, y, z) && StateInfo.scaffolding[gAt(true, i, x, y, z, -1)] && s16(x, y - 1, z) >= 0 && !hangDeep(x, y - 1, z)) relax(i, x, y - 1, z, c + C_DESCEND, DESCEND);
             if (towerRule != null && !sHere && !dug && head2 && (gAt(true, i, x, y, z, 0) == 0) && (onTower || towerBase(x, y, z)) && towerRule.ok(x, y, z)) {
                 // a new column that starts up on the build (not on the ground, not on another column) is harder to
                 // get back to when it has to come down
@@ -2239,7 +2293,7 @@ public final class Nav {
         if (g.rung(x, y - 1, z) != 3 && hangs(x, y - 1, z)) { relax(i, x, y - 1, z, c + C_DESCEND, LADDER); return; }
         for (int ty = y - 1; ty >= g.y0; ty--) {
             if (s16(x, ty, z) >= 0) { if ((y - ty) * 16 - s16(x, ty, z) <= maxFall16 && !lavaDown(x, y - 1, ty + 1, z)) relax(i, x, ty, z, c + C_DROP + (y - ty) / 2, LADDER); break; }
-            if (g.rung(x, ty, z) != 3 && hangs(x, ty, z)) { if (!lavaDown(x, y - 1, ty + 1, z)) relax(i, x, ty, z, c + C_DESCEND * (y - ty), LADDER); break; }
+            if (g.rung(x, ty, z) != 3 && hangs(x, ty, z)) { if (!lavaDown(x, y - 1, ty + 1, z)) relax(i, x, ty, z, c + C_DESCEND * (y - ty) + (SHAFT_SAFE && (y - ty - 1) * 16 > maxFall16 ? SHAFT_DEEP : 0), LADDER); break; }
             if (!g.passable(x, ty, z)) break;
         }
     }
@@ -2300,6 +2354,28 @@ public final class Nav {
         float[] b = Ray.outline(state);
         for (int k = 0; k < b.length; k += 6) if (b[k + 4] == 1f && b[k] == 0f && b[k + 2] == 0f && b[k + 3] == 1f && b[k + 5] == 1f) return true;
         return false;
+    }
+
+    /** MCB_THINUP: a loose block under the own feet from the top of a pane or bars too. Without it a bot on such a top, with nothing to walk or drop to, was shut in
+     *  with a full bag (fbaaa74e in the simulator, course 203: there to the end, 3,016 temporary blocks left). */
+    static final boolean THIN_UP = Sw.env("MCB_THINUP") != null;
+    /** MCB_HANGUP: on the bottom plate of a scaffolding piece that hangs (feet 2/16 up) the bot rises inside it as in any other. Without it there was no move at all from there, and with
+     *  the walkway behind it gone it stood in the last piece to the end (0df71629 in the simulator: 7,080 pieces left). */
+    static final boolean HANG_UP = Sw.env("MCB_HANGUP") != null;
+    private static boolean[] THIN;
+    /** (MCB_THINUP, MCB_THINCATCH) A block with a thin top of full height in the middle of its cell, that hangs on nothing: a pane, bars, an upright chain or rod.
+     *  It carries a body in the middle of the cell, and a click on its top puts a block there. */
+    static boolean thinTop(int s) {
+        if (THIN == null) {
+            boolean[] n = new boolean[StateInfo.outline.length];
+            for (int k = 0; k < n.length; k++) {
+                float[] b = StateInfo.outline[k];
+                if (b == null || StateInfo.colTop[k] != 16 || StateInfo.anyTop[k] != 16 || StateInfo.interactive[k] || StateInfo.walkThrough[k] || StateInfo.scaffolding[k] || flatTop(k)) continue;
+                for (int j = 0; j + 5 < b.length; j += 6) n[k] |= b[j + 4] == 1f && b[j] <= 0.4376f && b[j + 2] <= 0.4376f && b[j + 3] >= 0.5624f && b[j + 5] >= 0.5624f;
+            }
+            THIN = n;
+        }
+        return s >= 0 && s < THIN.length && THIN[s];
     }
 
     /** Break the one or two blocks in the way at feet and head height and walk on, if there is a floor to stand on. */

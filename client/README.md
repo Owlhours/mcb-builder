@@ -151,6 +151,8 @@ block and before the result is judged. It has not run in a real game yet, so it 
 
 | setting | default | what |
 |---|---|---|
+| `fightMobs` | true | (`survival=true`) a build fights monsters, eats, heals and goes on, instead of pausing for them; `hostileRadius` and `stopOnDamage` then don't stop it, health under 6 does. Players, lava, fire, hunger without food and a death still do |
+| `hideAtNight` | true | (with `fightMobs`, not in a peaceful world) from dusk to morning it sits in a closed hole it digs beside the build, eats and heals; in the morning it climbs out and fills the hole. It says so in the chat. Where the ground can't be dug it says that and builds on. A big build takes about twice as long |
 | `hostileRadius` | 16 | pause when a hostile mob is this close |
 | `playerRadius` | 64 | pause when another player is this close (0 = off) |
 | `hazardRadius` | 4 | pause near lava or fire |

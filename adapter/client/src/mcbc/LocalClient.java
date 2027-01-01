@@ -149,6 +149,8 @@ public final class LocalClient implements mcb.game.Client {
     @Override public double reach() { return player.blockInteractionRange(); }
     @Override public boolean sneaking() { return player.isShiftKeyDown(); }
     @Override public float health() { return player.getHealth(); }
+    @Override public boolean burning() { return player.isOnFire(); }
+    @Override public boolean waterStays() { return !mc.level.environmentAttributes().getValue(net.minecraft.world.attribute.EnvironmentAttributes.WATER_EVAPORATES, player.blockPosition()); }
     @Override public boolean dead() { return player.isDeadOrDying(); }
     // (survival) hunger, time of day, sleep, eating: what MCB_EAT / MCB_SLEEP read (all synced to the client by vanilla)
     @Override public int food() { return player.getFoodData().getFoodLevel(); }
@@ -391,7 +393,7 @@ public final class LocalClient implements mcb.game.Client {
         forcedHit = null;
         if (click && !screenOpen()) {
             want = forced != null ? forced : pickAt(yaw, pitch);
-            if (!rotationSent()) {
+            if (!rotationSent() && !(attackClick && forced != null)) {   // (a break aimed by its face needs no look)
                 // turn first: the server must have the view the click is made with
                 fill(frame, false, false);
                 if (wantSlot >= 0) { frame.slot = wantSlot; }

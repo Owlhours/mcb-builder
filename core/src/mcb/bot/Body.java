@@ -249,9 +249,14 @@ public class Body {
         // steer: toward the column's centre, not sneaking, until the feet are well inside it; then sneak into the piece
         double dxc = catchX + 0.5 - c.x(), dzc = catchZ + 0.5 - c.z();
         boolean over = Math.abs(dxc) < 0.25 && Math.abs(dzc) < 0.25;
-        c.keys(!over, false, false, false, false, over, false);
+        // (MCB_CATCHSINK: standing it would come down on top of the piece, and that is a fall like any other)
+        boolean sink = over || CATCH_SINK && (int) Math.floor(c.x()) == catchX && (int) Math.floor(c.z()) == catchZ && c.y() + 3 * c.velocity().y < catchY + 1;
+        c.keys(!over, false, false, false, false, sink, false);
         return true;
     }
+    /** MCB_CATCHSINK: the side catch sinks into its piece as soon as the body is over that column, not only over the middle of it: it came down standing on the piece's top, hurt as by a fall
+     *  without it. */
+    static final boolean CATCH_SINK = Sw.env("MCB_CATCHSINK") != null;
     static final double CATCH_MIN = Double.parseDouble(Sw.env("MCB_CATCH_MIN") == null ? "4" : Sw.env("MCB_CATCH_MIN"));
     /** Counters: falls the catch took on (fires), pieces placed, falls caught without damage (saved), caught but hurt,
      *  missed (no piece placed in time), and why it could not act: no scaffolding in the hotbar, no floor to place on,
@@ -359,11 +364,19 @@ public class Body {
     /** Mid-fall swaps of scaffolding into the hotbar; falls that ended without damage and without a piece (a false
      *  alarm: the bot came down higher than foreseen, on what its own move put there). */
     public long catchSwaps, catchFalse;
+    /** MCB_CATCHSTAY: the catch's piece is there, right under the feet: into it, sneaking, whatever lies below. (Under it was a trapdoor, and it steered for a second place and let the key go:
+     *  down on the top of its own piece, 36 blocks, dead. 5e9c9036) */
+    static final boolean CATCH_STAY = Sw.env("MCB_CATCHSTAY") != null;
     /** One tick of an engaged catch: sneak; if that is not enough, scaffolding in hand, aim straight down at the floor
      *  of the column the feet will land in, click when that face is in reach. A drift to another column gets another
      *  piece. */
     private void catchStep() {
         c.sneak(true);
+        if (CATCH_STAY && catchPlacing && catchClicks > 0 && (int) Math.floor(c.x()) == catchX && (int) Math.floor(c.z()) == catchZ && c.y() >= catchY && c.y() < catchY + 6
+            && StateInfo.scaffolding[c.blockAt(catchX, catchY, catchZ)]) {
+            c.keys(false, false, false, false, false, true, false);
+            return;
+        }
         double[] land = catchWhere(true);
         if (land == null || catchFall(land) < CATCH_MIN) { if (!catchPlacing) catchWhy = "sneak"; return; }   // (sneaking is enough)
         catchPlacing = true;
@@ -482,6 +495,16 @@ public class Body {
     public long bdRuns, bdSteps, bdPlaced, bdBroken, bdTicks, bdFails;
     public String bdWhy = "";
     private boolean bdFree(int x, int y, int z) { int s = c.blockAt(x, y, z); return StateInfo.air[s] || StateInfo.noCollision[s] && !StateInfo.fluid[s]; }
+    /** (MCB_CLEANFREE, where falls hurt) A thin block under the bot's way down - a pane, bars, a fence, a chain -, or a cobweb. The fall is counted to it, but
+     *  {@link #dangerousBreak} takes none of them for a floor and refuses the last break, and no block goes into its cell: the bot stayed between the panes
+     *  (fbaaa74e, client, drops on). It is broken, and a loose block takes its place. */
+    private boolean bdThin(int x, int y, int z) {
+        if (!rules.fallDamage || !Finish.CLEANFREE) return false;
+        int s = c.blockAt(x, y, z);
+        return Nav.narrowTop(s) || StateInfo.cobweb[s];
+    }
+    /** blockDown broke {@code state} at (x, y, z), a thin block in its way. */
+    protected void bdBroke(int x, int y, int z, int state) { }
     /** Place {@code item} into the air cell beside (bx, by, bz) by clicking that block's face {@code face}; true if it appeared. */
     private boolean bdPlace(int item, int bx, int by, int bz, int face, int tx, int ty, int tz) {
         if (!hold(item)) { bdWhy = "no block"; return false; }
@@ -496,6 +519,9 @@ public class Body {
         for (int k = 0; k < 3; k++) { tick(); if (!StateInfo.air[c.blockAt(tx, ty, tz)]) { bdPlaced++; bdOwn.add(bdKey(tx, ty, tz)); catchPlaced(tx, ty, tz); return true; } }
         bdWhy = "placement failed"; return false;
     }
+    /** MCB_HANGDOWN: the way down with loose blocks goes on where the piece of scaffolding broken last leaves the bot on another piece, and starts from a hanging piece as well: from a walkway
+     *  whose way back the build has closed it came down one piece, stood on the next, and gave the rest of the build up (e3395b99: 486 clicks of 80,000 blocks). */
+    static final boolean HANG_DOWN = Sw.env("MCB_HANGDOWN") != null;
     public boolean blockDown(int item, int dirX, int dirZ) {
         long t0 = ticks; bdRuns++; bdWhy = "";
         float hp0 = c.health();
@@ -523,16 +549,26 @@ public class Body {
             }
             for (int step = 0; step < 512; step++) {
                 x = (int) Math.floor(c.x()); y = (int) Math.floor(c.y()); z = (int) Math.floor(c.z());
+                // (MCB_HANGDOWN) from a hanging piece of scaffolding, too: the feet are inside it, on its tray, and the loose block goes against its underside
+                if (HANG_DOWN && StateInfo.scaffolding[c.blockAt(x, y, z)] && c.y() - y > 0.05) y++;
                 int d = 0; while (d < 400 && bdFree(x, y - 2 - d, z)) d++;
-                if (d + 1 < CATCH_MIN) {   // the last block: the drop under it is harmless
+                boolean more = HANG_DOWN && d < 3 && StateInfo.scaffolding[c.blockAt(x, y - 2 - d, z)];   // (what is just below is a piece itself, and may hang as well)
+                boolean refused = d + 1 < CATCH_MIN && rules.fallDamage && Finish.CLEANFREE && dangerousBreak(x, y - 1, z);
+                if (d + 1 < CATCH_MIN && !refused) {   // the last block: the drop under it is harmless
                     c.keys(false, false, false, false, false, false, false);
                     if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "last break failed: " + breakRefusal; bdFails++; return false; }
                     bdBroken++;
                     for (int k = 0; k < 40 && !c.onGround(); k++) tick();
                     settle();
+                    if (more && c.health() >= hp0 && (int) Math.floor(c.y()) < y) continue;
                     return c.health() >= hp0;
                 }
                 c.sneak(true);
+                if (bdThin(x, y - 2, z)) {
+                    int s = c.blockAt(x, y - 2, z);
+                    if (!breakBlock(x, y - 2, z, x + 0.5, y - 1.001, z + 0.5, 600)) { bdWhy = "thin block under: " + breakRefusal; bdFails++; return false; }
+                    bdBroke(x, y - 2, z, s);
+                }
                 if (!bdFree(x, y - 2, z) || !bdPlace(item, x, y - 1, z, mcb.game.Hit.DOWN, x, y - 2, z)) { if (bdWhy.isEmpty()) bdWhy = "no cell under"; bdFails++; return false; }
                 c.sneak(false);
                 if (!breakBlock(x, y - 1, z, x + 0.5, y - 0.001, z + 0.5, 200)) { bdWhy = "break failed: " + breakRefusal; bdFails++; return false; }
@@ -579,6 +615,44 @@ public class Body {
         }
         return s >= 0 && s < FRICTION.length ? FRICTION[s] : 0.6f;
     }
+    /** MCB_THINWALK (found in the simulator with falls that take health): the tops of panes, bars and fences are walked from cell to cell, not across a corner (Strides.straightFree), with
+     *  sneak held at their edge, and stepped down or jumped onto slowly, steered in the air: there is a hand's breadth to land on. =2: and no stand on one beside a drop that hurts (Nav.thinGuard). */
+    static final boolean THIN_WALK = Sw.env("MCB_THINWALK") != null;
+    /** Nothing but thin tops under the feet. */
+    private boolean onThin() {
+        double px = c.x(), pz = c.z();
+        int y = (int) Math.floor(c.y() - 0.2);
+        boolean thin = false;
+        for (int k = 0; k < 4; k++) {
+            int s = c.blockAt((int) Math.floor(px + ((k & 1) == 0 ? -0.3 : 0.3)), y, (int) Math.floor(pz + ((k & 2) == 0 ? -0.3 : 0.3)));
+            if (Nav.thinFloor(s)) thin = true; else if (!StateInfo.walkThrough[s] || StateInfo.scaffolding[s]) return false;
+        }
+        return thin;
+    }
+    /** In the air: how far from (tx, tz) the body comes down at height feet if no key is held. */
+    private double[] landsOff(double tx, double feet, double tz) {
+        Vec3 v = c.velocity();
+        double y = c.y(), vy = v.y;
+        int n = 0;
+        while (n < 30 && !(vy < 0 && y <= feet)) { y += vy; vy = (vy - 0.08) * 0.98; n++; }
+        double k = (1 - Math.pow(0.91, n)) / 0.09;
+        return new double[] {tx - c.x() - v.x * k, tz - c.z() - v.z * k};
+    }
+    /** In the air: the keys that bring the body down on (tx, tz). */
+    void airAim(double tx, double feet, double tz) {
+        double[] o = landsOff(tx, feet, tz);
+        boolean far = Math.sqrt(o[0] * o[0] + o[1] * o[1]) > 0.04;
+        if (far) c.look(yawTo(o[0], o[1]), c.pitch());
+        c.keys(far, false, false, false, false, false, false);
+    }
+    /** MCB_PIECEHOLD (the simulator): what the last break took the hold from comes down one piece after the other, a tick each and more, and the bot walked onto it in the same tick. It
+     *  waits until those on its way have fallen, breaks nothing that holds what is under any part of its feet, and enters the tray of a hanging piece from the side only. */
+    static final boolean PIECE_HOLD = Sw.env("MCB_PIECEHOLD") != null;
+    /** (MCB_PIECEHOLD) Not onto pieces that are coming down (Moves.waitForPieces). False: another way is wanted. */
+    protected boolean waitForPieces(int[] path, int from, int n) { return true; }
+    /** (MCB_PIECEHOLD) the tick of the last break */
+    long brokeAt = -1000;
+
     /** The Nav move under way (Nav codes), -1 if none; overridden in Moves. */
     protected int moveCode() { return -1; }
     private void edgeGuard() {
@@ -596,7 +670,8 @@ public class Body {
         }
         // only on slippery floors (ice, packed/blue ice, slime): on ordinary ones a walk stops within ~0.2 block and the
         // guard, tried everywhere, held sneak ~200k times per site and slowed the client runs (geo 1.04)
-        if (fr <= 0.6f) return;
+        // (MCB_THINWALK: and on a thin top - bars, panes, fences - off which it goes sideways)
+        if (fr <= 0.6f && !(THIN_WALK && onThin())) return;
         float f = fr * 0.91f;
         double maxDrop = (rules.maxFall16 >= Nav.NO_FALL_LIMIT ? 1000 : rules.maxFall16 / 16.0) + 0.01;
         // (at least 0.05 of a block ahead: a creeping last bit of slide goes over the edge too)
@@ -721,6 +796,11 @@ public class Body {
 
     public boolean follow(int[] path, int from, int n) {
         boolean ok = follow0(path, from, n);
+        // MCB_HIGHSTEP: at the edge of a thin top it keeps sneaking until it is still: the speed held back there took it off as soon as the key was let go (ca90290b, 31 and 36 down)
+        if (HIGHSTEP && Strides.SURESTEP && rules.fallDamage && c.onGround() && !still(0.003) && !onRungs(true) && !onRungs(false) && onThinHeight()) {
+            for (int k = 0; k < 12 && c.onGround() && !still(0.003); k++) { c.keys(false, false, false, false, false, true, false); tick(); }
+            c.releaseKeys();
+        }
         return ok;
     }
 
@@ -729,6 +809,84 @@ public class Body {
 
     /** More than a jump lifts (1.25): from right below a cell higher up than this there is no getting into it. */
     static final double JUMP_MAX = 1.3;
+    /** MCB_HIGHSTEP: see follow0, Moves.endLean, Placing.adjust. */
+    static final boolean HIGHSTEP = Sw.env("MCB_HIGHSTEP") != null;
+    public long highSteps;
+    /** MCB_AIRSTEER: see follow0. */
+    static final boolean AIR_STEER = Sw.env("MCB_AIRSTEER") != null;
+    private boolean dropBeside(int x, int y, int z) {
+        if (Strides.harmfulDrop(g, x + 1, y, z) || Strides.harmfulDrop(g, x - 1, y, z) || Strides.harmfulDrop(g, x, y, z + 1) || Strides.harmfulDrop(g, x, y, z - 1)) return true;
+        // (MCB_HIGHSTEP: a thin top there is no floor to count on: between two of them the body slips down, ca90290b)
+        return HIGHSTEP && (thinBeside(x + 1, y, z) || thinBeside(x - 1, y, z) || thinBeside(x, y, z + 1) || thinBeside(x, y, z - 1));
+    }
+    private boolean thinBeside(int x, int y, int z) {
+        for (int v = y; v >= y - 3; v--) {
+            int h = g.stand16(x, v, z);
+            if (h >= 0) return Nav.thinFloor(g.get(x, h > 0 ? v : v - 1, z));
+        }
+        return false;
+    }
+
+    /** (MCB_HIGHSTEP) The column whose floor holds the body: its own, or where that has none the nearest one it reaches into that has. */
+    private int[] heldBy(int cx, int cz) {
+        int y = cy();
+        int[] at = {cx, cz};
+        if (g.stand16(cx, y, cz) >= 0) return at;
+        double best = 0.8;
+        for (int z = cz - 1; z <= cz + 1; z++) for (int x = cx - 1; x <= cx + 1; x++) {
+            double d = Math.max(Math.abs(c.x() - x - 0.5), Math.abs(c.z() - z - 0.5));
+            if (d < best && g.stand16(x, y, z) >= 0) { best = d; at = new int[] {x, z}; }
+        }
+        return at;
+    }
+
+    private static final float[] WHOLE = {0, 0, 0, 1, 1, 1}, NO_FLOOR = {};
+    private float[] floorOf(int x, int y, int z) {
+        int h = g.stand16(x, y, z);
+        if (h < 0) return NO_FLOOR;
+        int s = g.get(x, h > 0 ? y : y - 1, z);
+        return StateInfo.scaffolding[s] ? WHOLE : StateInfo.outline[s];
+    }
+    private static boolean restsOn(float[] f, float x, float z) {
+        for (int k = 0; k + 5 < f.length; k += 6) if (f[k] < x + 0.299f && f[k + 3] > x - 0.299f && f[k + 2] < z + 0.299f && f[k + 5] > z - 0.299f) return true;
+        return false;
+    }
+    /** (MCB_HIGHSTEP) Does the body stand on a thin top with a harmful drop beside it? */
+    private boolean onThinHeight() {
+        int y = cy();
+        int[] at = heldBy(cx(), cz());
+        int h = g.stand16(at[0], y, at[1]);
+        return h >= 0 && Nav.thinFloor(g.get(at[0], h > 0 ? y : y - 1, at[1])) && dropBeside(at[0], y, at[1]);
+    }
+    /** (MCB_HIGHSTEP) On the straight way from cell (ax,y,az) to its neighbour (bx,y,bz): is there a place where the body rests on neither floor? */
+    private boolean gapBetween(int ax, int az, int bx, int y, int bz) {
+        if (Math.abs(bx - ax) + Math.abs(bz - az) != 1) return false;
+        float[] a = floorOf(ax, y, az), b = floorOf(bx, y, bz);
+        if (a.length == 0 || b.length == 0) return false;
+        float dx = bx - ax, dz = bz - az;
+        for (int k = 0; k <= 16; k++) {
+            float u = k / 16f, x = 0.5f + dx * u, z = 0.5f + dz * u;
+            if (!restsOn(a, x, z) && !restsOn(b, x - dx, z - dz)) return true;
+        }
+        return false;
+    }
+
+    /** (MCB_HIGHSTEP) Is the head stopped less than a third of a block above it, over any part of the body? */
+    private boolean lowCeiling() {
+        double x = c.x(), z = c.z(), top = c.y() + 1.8;
+        for (int bz = (int) Math.floor(z - 0.299); bz <= (int) Math.floor(z + 0.299); bz++) for (int bx = (int) Math.floor(x - 0.299); bx <= (int) Math.floor(x + 0.299); bx++)
+            for (int by = (int) Math.floor(top); by <= (int) Math.floor(top + 0.35); by++) {
+                int s = g.get(bx, by, bz);
+                if (StateInfo.scaffolding[s] || StateInfo.walkThrough[s]) continue;
+                float[] b = StateInfo.outline[s];
+                float rx = (float) (x - bx), rz = (float) (z - bz);
+                for (int k = 0; k + 5 < b.length; k += 6) {
+                    double lo = by + (double) b[k + 1];
+                    if (lo >= top - 1e-6 && lo < top + 0.35 && b[k] < rx + 0.299f && b[k + 3] > rx - 0.299f && b[k + 2] < rz + 0.299f && b[k + 5] > rz - 0.299f) return true;
+                }
+            }
+        return false;
+    }
 
     private boolean follow0(int[] path, int from, int n) {
         c.note("follow");
@@ -737,12 +895,23 @@ public class Body {
         failedStep = -1;
         int stuck = 0;
         double lastX = c.x(), lastZ = c.z(), lastY = c.y();
+        // (less walking: Strides, off unless asked for)
+        boolean straight = Strides.STRAIGHT, easy = easyStop && path.length == n * 3, hurts = rules.fallDamage, running = false;   // (running: in the air from a jump on the run)
+        int aimed = -1, hits = lavaHits;
+        double near = Double.POSITIVE_INFINITY; long nearAt = ticks;   // (MCB_STEPSTUCK) how near the body has come to the cell it heads for, and when it last came nearer
         int budget = 40 + 30 * (n - from);
         for (int k = Math.max(from, 1); k < n; k++) budget += 9 * Math.max(0, path[k * 3 - 2] - path[k * 3 + 1]); // falling takes time (more so past ladders or vines)
         c.holdAttack(false);
+        if (!waitForPieces(path, from, n)) return false;
+        boolean thinWalk = THIN_WALK && hurts && Strides.SURESTEP;
+        int backs = 0;
         while (i < n) {
             // (survival3, MCB_FIGHT) a hostile mob in reach on the way: fight it off where the bot stands, then walk on
-            if (FIGHT_HOOK && fightHook()) { long ft = lastFightTicks; budget += (int) ft + 20; stuck = 0; lastX = c.x(); lastZ = c.z(); lastY = c.y(); continue; }
+            if (FIGHT_HOOK && fightHook()) { long ft = lastFightTicks; budget += (int) ft + 20; stuck = 0; near = Double.POSITIVE_INFINITY; lastX = c.x(); lastZ = c.z(); lastY = c.y(); continue; }
+            // (MCB_STRAIGHT) the farthest cell of the route that is straight ahead over open floor
+            if (straight && aimed != i && c.onGround()) aimed = i = Strides.straightTo(g, c.x(), c.y(), c.z(), cx(), cy(), cz(), path, i, n, hurts);
+            // (MCB_RUNJUMP) a step down on the way straight on: over the cell in the air the bot heads for the next one already, not back to the middle of this one
+            if (Strides.RUNJUMP && i > from && i + 1 < n && !c.onGround() && cx() == path[i * 3] && cz() == path[i * 3 + 2] && Strides.runsOnDown(g, c.y(), path, i, hurts)) { i++; continue; }
             int wx = path[i * 3], wy = path[i * 3 + 1], wz = path[i * 3 + 2];
             boolean last = i == n - 1;
             double tx = wx + 0.5, tz = wz + 0.5;
@@ -752,14 +921,42 @@ public class Body {
             failedStep = i;
             if (i != pi) {
                 if (pi >= 0) { int kd = pi == n - 1 ? 3 : kindOf(path, pi); stepTicks[kd] += ticks - pt; stepCount[kd]++; }
-                pi = i; pt = ticks;
+                pi = i; pt = ticks; near = Double.POSITIVE_INFINITY;
             }
             if (Double.isNaN(feet)) { c.releaseKeys(); return false; }
             boolean atHeight = c.onGround() && Math.abs(c.y() - feet) < 0.02;
-            if (atHeight && cx() == wx && cz() == wz && (last ? dist < 0.18 && still(0.03) : dist < 0.38)) { i++; continue; }
+            if (atHeight && cx() == wx && cz() == wz && (last && !(easy && !onTower() && !(hurts && Strides.edgeNear(g, wx + 0.5, wy, wz + 0.5, 1))) ? dist < 0.18 && still(0.03) : dist < 0.38)) { i++; continue; }
             if (--budget < 0) { c.releaseKeys(); return false; }
+            // (MCB_PIECEHOLD) what it stood on has gone, and it stands a block or more below its way: the way is over. (It went on towards the next cell, over the edge of the block it had
+            // come down on: 48 blocks, 57eb2674)
+            if (PIECE_HOLD && Strides.SURESTEP && hurts && c.onGround() && i > 0 && c.y() < Math.min(wy, path[i * 3 - 2]) - 0.9) { c.releaseKeys(); return false; }
+            // (MCB_SURESTEP) one up from inside scaffolding: a jump only climbs there, some 0.1 a tick, and on the run it was out of the piece before it was up. First to the top of it, then across
+            if (Strides.SURESTEP && hurts && c.onGround() && dist < 1.25 && feet - c.y() > 0.6 && i > 0 && wy == cy() + 1 && !(cx() == wx && cz() == wz) && onRungs(true)) {
+                sureSteps++;
+                if (!climb(cx(), wy, cz())) return false;
+                stuck = 0; lastX = c.x(); lastZ = c.z(); lastY = c.y();
+                continue;
+            }
+            // (MCB_THINWALK) up or down onto a thin top - a pane, bars, a fence
+            boolean thinTo = thinWalk && i > 0 && wy != path[i * 3 - 2] && Nav.thinFloor(g.get(wx, wy - 1, wz));
+            // (MCB_PIECEHOLD) onto the tray of a hanging piece it has to come from the side: where the body reaches into that cell already (it climbed up beside it), the tray is no floor to it,
+            // and it falls through. Back first
+            if (PIECE_HOLD && Strides.SURESTEP && hurts && c.onGround() && feet - c.y() >= 0.05 && feet - c.y() < 0.2 && !(cx() == wx && cz() == wz) && StateInfo.scaffolding[g.get(wx, wy, wz)]
+                && Math.abs(c.x() - tx) < 0.8 && Math.abs(c.z() - tz) < 0.8 && backs < 5) {
+                backs++;
+                sureSteps++;
+                int[] own = HIGHSTEP ? heldBy(cx(), cz()) : new int[] {cx(), cz()};
+                middle(own[0], own[1]);
+                stuck = 0; lastX = c.x(); lastZ = c.z(); lastY = c.y();
+                continue;
+            }
             boolean fwd = true, jump = false, sneak = false;
             double rise = feet - c.y();
+            if (Strides.STEPSTUCK) {
+                double far = dist + Math.abs(rise);
+                if (far < near - 0.05) { near = far; nearAt = ticks; }
+                else if (ticks - nearAt > Strides.STEP_STUCK) { stepStuck++; c.releaseKeys(); return false; }
+            }
             boolean wet = wet();
             // (MCB_WATERMOVE) deeper than 0.4 there is no jump off the ground: the key is held, the body rises in the water, and
             // against the bank the game lifts it over an edge one up
@@ -774,12 +971,54 @@ public class Body {
                     if (dist <= coast + 0.02) fwd = false;
                     else if (dist < 0.45 && !wet && !onTower()) sneak = true; // fine approach (sneaking on scaffolding means sinking into it)
                 }
-            }
+            } else if (Strides.SURESTEP && hurts && rise > 0.05 && i > 0 && wy > path[i * 3 - 2] && onRungs(false)) { jump = true; sureSteps++; }   // (a jump begun on a ladder or a vine only climbs: the key let go, it ends half a block up)
             // (survival3) MCB_HOTFLOOR: over magma the walk sneaks (a sneaking player takes no harm from magma)
             if (HOT_WALK && c.onGround() && !jump && (StateInfo.hot[g.get(cx(), cy() - 1, cz())] || StateInfo.hot[g.get(wx, wy - 1, wz)]) && !onTower()) { sneak = true; hotSneaks++; }
+            // (MCB_SURESTEP) a step down with a harmful drop behind it is not taken at a run: over a ledge one block wide the body is gone
+            if (Strides.SURESTEP && hurts && fwd && !jump && !wet && c.onGround() && dist < 1.6 && hspeed() > 0.09 && Strides.ontoLedge(g, path, i)) { fwd = false; sureSteps++; }
+            // (MCB_THINWALK: and onto a thin top on which the way turns or climbs it does not run: braked only there, it slid off a pane's edge, 33 down, fbaaa74e)
+            if (thinWalk && !wet && !jump && c.onGround() && i > 0 && i + 1 < n && dist < 1.6 && hspeed() > 0.1 && Nav.thinFloor(g.get(wx, wy - 1, wz))
+                && (path[i * 3 + 4] != wy || path[i * 3 + 3] - wx != wx - path[i * 3 - 3] || path[i * 3 + 5] - wz != wz - path[i * 3 - 1]) && dropBeside(wx, wy, wz)) fwd = false;
+            if (thinTo && !wet && !onRungs(true) && !onRungs(false)) {
+                if (c.onGround()) {
+                    // (off the ledge or into the jump at a walk's half)
+                    if (dist < 1.6 && Math.abs(rise) > 0.1 && hspeed() > 0.055) fwd = jump = false;
+                } else {
+                    double[] o = landsOff(tx, feet, tz);
+                    dx = o[0]; dz = o[1];
+                    fwd = Math.sqrt(dx * dx + dz * dz) > 0.04;
+                }
+            }
+            // MCB_HIGHSTEP: and no jump at a run up to a cell with a harmful drop beside it: the run carries the body over the far side (e3395b99: onto a hanging piece, 64 down)
+            else if (HIGHSTEP && Strides.SURESTEP && hurts && jump && !wet && c.onGround() && i > 0 && dist > 0.8 && hspeed() > 0.12 && dropBeside(wx, wy, wz)) { fwd = jump = false; highSteps++; }
+            // MCB_AIRSTEER: any step up or down with a harmful drop beside the cell it lands in is steered by where the body will come down. Held towards the middle of the cell the key was let
+            // go when the body had passed it already: from the top of a gate over a column 3 lower, and 24 more down (7720be21).
+            else if (AIR_STEER && Strides.SURESTEP && hurts && !wet && !c.onGround() && i > 0 && dist < 1.6 && !onRungs(true) && !onRungs(false) && c.y() > feet - 1.3 && dropBeside(wx, wy, wz)) {
+                double[] o = landsOff(tx, feet, tz);
+                dx = o[0]; dz = o[1];
+                fwd = Math.sqrt(dx * dx + dz * dz) > 0.04;
+            }
+            // MCB_HIGHSTEP: from one thin top to the next, with a gap between them that the feet do not span: a jump from the near edge. At a walk it sank into the gap, against the side of the next
+            // one and down (ca90290b: from a pane to a candle, 33 down)
+            if (HIGHSTEP && Strides.SURESTEP && hurts && !jump && !wet && i > 0 && c.onGround() && wy == path[i * 3 - 2] && rise >= -0.1 && rise <= 0.6 && dist >= 0.4 && dist < 1.3
+                && !onRungs(true) && !onRungs(false) && dropBeside(wx, wy, wz) && gapBetween(path[i * 3 - 3], path[i * 3 - 1], wx, wy, wz)) {
+                // (what it does in one more tick counts: at a run it was over the edge before the key for the jump was down, ca90290b, 35 down)
+                if (dist > 0.7 + hspeed() && stuck < 2) fwd = hspeed() < 0.1; else { fwd = true; jump = true; }
+            }
+            // MCB_HIGHSTEP: the jump up to a cell with a harmful drop beside it
+            if (HIGHSTEP && Strides.SURESTEP && hurts && jump && rise > 0.6 && !wet && i > 0 && c.onGround() && !onRungs(true) && !onRungs(false) && dropBeside(wx, wy, wz)) {
+                // not where the head is stopped at once: it went on forward under the ceiling and off the edge (bd08c394, 130 down)
+                if (lowCeiling()) { highSteps++; c.releaseKeys(); return false; }
+                // onto a thin top: first to the near edge of what it stands on. From the middle of a candle the jump came down short of the next one (ca90290b, 34 down). (stuck: against something)
+                if (thinTo && dist > 0.7 + hspeed() && stuck < 2) { jump = false; fwd = hspeed() < 0.055; }
+            }
+            // MCB_HIGHSTEP: on a thin top with a harmful drop beside it the walk sneaks: the game keeps a sneaking player on it (ca90290b: off panes and candles five ways, 26 to 47 down)
+            if (HIGHSTEP && Strides.SURESTEP && hurts && !jump && !wet && c.onGround() && rise > -0.1 && !onRungs(true) && !onRungs(false) && onThinHeight()) sneak = true;
             // sprint along straight, level stretches (and stop sprinting well before the end or a turn)
             boolean sprint = false;
-            if (fwd && !sneak && !jump && !wet && c.onGround() && i + 3 < n) {
+            if (c.onGround()) running = false;
+            if (straight && fwd && !sneak && !jump && !wet && (c.onGround() && dist > 2.5 || running) && fedToRun()) sprint = true;   // (so far ahead only where the floor is open)
+            else if (fwd && !sneak && !jump && !wet && c.onGround() && i + 3 < n) {
                 sprint = true;
                 int ddx = path[(i + 1) * 3] - wx, ddz = path[(i + 1) * 3 + 2] - wz;
                 for (int k = i; k < i + 3 && sprint; k++) {
@@ -788,9 +1027,25 @@ public class Body {
                 // only when already heading that way (not while turning into the stretch)
                 if (sprint && (Math.abs(dx) > 0.3 && ddx == 0 || Math.abs(dz) > 0.3 && ddz == 0)) sprint = false;
             }
-            c.look(yawTo(dx, dz), c.pitch());
-            c.keys(fwd, false, false, false, jump, sneak, sprint);
+            // (MCB_WALKPLACE) a block put down on the way: the look is the click's, the keys go where the walk goes
+            WalkClick ck = Strides.WALKPLACE && !jump && !sneak && !wet && c.onGround() ? walkClick(path, i, tx, tz) : null;
+            if (ck != null) {
+                hold(ck.item, false);
+                int k = fwd ? Strides.keysFor(ck.yaw, dx, dz) : 0;
+                c.look(ck.yaw, ck.pitch);
+                if (ck.hit != null) c.forceHit(ck.hit);
+                c.keys((k & Strides.FORWARD) != 0, (k & Strides.BACK) != 0, (k & Strides.LEFT) != 0, (k & Strides.RIGHT) != 0, false, false, sprint && (k & Strides.FORWARD) != 0);
+                c.clickUse();
+            } else {
+                // (MCB_RUNJUMP) on a long open stretch it jumps as it sprints, as players do: a jump carries it some 4 blocks
+                if (straight && Strides.RUNJUMP && sprint && c.onGround() && dist > 6 && aimed == i && Strides.runsTowards(c.velocity().x, c.velocity().z, dx, dz)
+                    && Strides.jumpFloor(g, c.x(), cy(), c.z(), dx, dz, hurts)) { jump = running = true; runJumps++; }
+                c.look(yawTo(dx, dz), c.pitch());
+                c.keys(fwd, false, false, false, jump, sneak, sprint);
+            }
             tick();
+            if (lavaHits != hits) { c.releaseKeys(); return false; }   // (MCB_LAVAOUT: moved out of lava on the way, and not back into it by the old route)
+            if (ck != null) walkClicked(ck);
             double moved = Math.abs(c.x() - lastX) + Math.abs(c.z() - lastZ) + Math.abs(c.y() - lastY);
             if (moved < 1e-4) { if (++stuck > 25) { c.releaseKeys(); return false; } } else stuck = 0;
             lastX = c.x(); lastZ = c.z(); lastY = c.y();
@@ -803,6 +1058,27 @@ public class Body {
         c.releaseKeys();
         return true;
     }
+
+    /** (MCB_WALKPLACE) One click on the way: the cell, the item, the look, and the face to click where the look alone does not say it. */
+    protected record WalkClick(int cell, int x, int y, int z, int item, float yaw, float pitch, mcb.game.Hit hit) { }
+    /** (MCB_WALKPLACE) What can be put down in this tick of a walk along path, on the way to step i at (tx,tz); null: nothing (LessWalking). */
+    protected WalkClick walkClick(int[] path, int i, double tx, double tz) { return null; }
+    /** (MCB_WALKPLACE) The tick with that click is over. */
+    protected void walkClicked(WalkClick k) { }
+    /** (MCB_WALKPLACE) The walk under way may end without standing still (Moves.goTo). */
+    boolean easyStop;
+    /** (hunger) The new sprints and jumps on the run may cost what they cost (LessWalking). */
+    protected boolean fedToRun() { return true; }
+    /** (MCB_SURESTEP) ticks in which a step was made safe */
+    public long sureSteps;
+    /** (MCB_STEPSTUCK) steps given up because the body came no nearer */
+    public int stepStuck;
+    /** (MCB_LAVAOUT) Times {@link LavaOut} took the body over. */
+    int lavaHits;
+    /** The feet are inside scaffolding; or (false) in something else to climb. */
+    private boolean onRungs(boolean scaffolding) { int s = g.get(cx(), cy(), cz()); return StateInfo.scaffolding[s] ? scaffolding : !scaffolding && StateInfo.climbable[s]; }
+    /** (MCB_RUNJUMP) jumps on the run */
+    public long runJumps;
 
     /** (survival3) MCB_FIGHT: set by Builder; fightHook() fights off hostile mobs in reach at safe points (each tick of a
      *  walk, before a block is broken, before each cell, at route searches) and returns true if it did (lastFightTicks). */
@@ -864,6 +1140,8 @@ public class Body {
         }
         c.releaseKeys();
         for (int n = 0; n < 30 && !(c.onGround() && still(0.003)); n++) tick();
+        // MCB_HIGHSTEP: carried past the middle on the way out of the top: back, while the feet are still held (ca90290b, 47 down)
+        if (HIGHSTEP && rules.fallDamage && c.onGround() && (cx() != x || cz() != z) && Math.abs(c.y() - toY) < 0.2 && Math.abs(c.x() - x - 0.5) < 0.8 && Math.abs(c.z() - z - 0.5) < 0.8) middle(x, z);
         return c.onGround() && cy() == toY && cx() == x && cz() == z;
     }
 
@@ -955,31 +1233,36 @@ public class Body {
         // the surface it floats at: this cell, or the one below when it bobs out of the water
         int top = g.swimCell(x, y, z) ? y : g.swimCell(x, y - 1, z) ? y - 1 : Integer.MIN_VALUE;
         if (top == Integer.MIN_VALUE) return false;
+        return !leadsOut(x, top, z, false);
+    }
+    /** Does a swim move (Nav.swimMoves) lead out of the pool whose surface is in (x,top,z)? A pool of more than {@link #POOL} cells is a lake: yes.
+     *  @param lift a bank one up counts only where the water lifts the body over it ({@link WaterSteer#swimsOut}), as in the search */
+    boolean leadsOut(int x, int top, int z, boolean lift) {
         int[] qx = new int[POOL], qz = new int[POOL];
         int n = 1;
         qx[0] = x; qz[0] = z;
         for (int k = 0; k < n; k++) for (int d = 0; d < 4; d++) {
             int nx = qx[k] + BuildState.DXH[d], nz = qz[k] + BuildState.DZH[d];
-            if (!g.in(nx, top, nz)) return false;
+            if (!g.in(nx, top, nz)) return true;
             if (g.swimCell(nx, top, nz)) {
                 boolean had = false;
                 for (int j = 0; j < n && !had; j++) had = qx[j] == nx && qz[j] == nz;
                 if (had) continue;
-                if (n == POOL) return false;
+                if (n == POOL) return true;
                 qx[n] = nx; qz[n++] = nz;
-            } else if (g.stand16(nx, top, nz) >= 0 && g.stand16(nx, top, nz) <= 9 || g.stand16(nx, top + 1, nz) == 0 && g.passable(qx[k], top + 2, qz[k])) return false;   // (a way out: Nav.swimMoves)
+            } else if (g.stand16(nx, top, nz) >= 0 && g.stand16(nx, top, nz) <= 9 || (!lift || WaterSteer.swimsOut(g.get(qx[k], top, qz[k]))) && g.stand16(nx, top + 1, nz) == 0 && g.passable(qx[k], top + 2, qz[k])) return true;   // (a way out: Nav.swimMoves)
         }
-        return true;
+        return false;
     }
     /** Fire, a lit campfire, a cactus ... (StateInfo.hazard), magma (hot), lava, and powder snow, which is in that table only with MCB_SNOWGUARD. */
-    private static boolean hurtsToEnter(int s) {
+    static boolean hurtsToEnter(int s) {
         String n = mcb.build.StateInfo.blockName[s];
         return mcb.build.StateInfo.hazard[s] || mcb.build.StateInfo.hot[s] || mcb.build.StateInfo.lava[s] || n != null && n.endsWith("powder_snow");
     }
     /** (MCB_WATERMOVE) times {@link #settle} let the body sink there */
     public long shaftSinks;
     /** (MCB_WATERMOVE) Down to the floor: no key, and not held at the surface by {@link WaterSteer} (about 40 ticks a block). */
-    private void sinkDown() {
+    void sinkDown() {
         shaftSinks++;
         long t0 = ticks;
         int from = cy();
@@ -1032,6 +1315,12 @@ public class Body {
 
     private int hotbarUse = 0;
     private final long[] hotbarStamp = new long[9];
+
+    /** One of the nine slots a number key reaches holds the item. */
+    boolean inHotbar(int item) {
+        for (int k = 0; k < 9; k++) if (!c.inventorySlot(k).isEmpty() && c.inventorySlot(k).getItem() == item) return true;
+        return false;
+    }
 
     /** Makes the main hand hold the item (number key, or a swap in the inventory screen). False if the bot has none. */
     public boolean hold(int item) { return hold(item, true); }
@@ -1310,7 +1599,9 @@ public class Body {
         int i = g.idx(x, y, z);
         char was = g.cur[i];
         boolean hf = g.hangFloor;
-        g.cur[i] = 0;   // (the block gone, in thought; put back below)
+        // (MCB_AFLOAT: with its feet in water that leads nowhere the bot would float there again: the water comes down after it)
+        int wet = BuildState.AFLOAT && mcb.build.StateInfo.water[g.get(x, y + 1, z)] && !leadsOut(x, y + 1, z, true) ? g.get(x, y + 1, z) : 0;
+        g.cur[i] = (char) wet;   // (the block gone, in thought; put back below)
         // (WALK_WAY: Rust `stand16_gone` has no thin floor of hanging scaffolding - the two looks below are made without it)
         g.hangFloor = false;
         try {
@@ -1379,18 +1670,21 @@ public class Body {
         long held0 = c.breakHolds();
         for (int t = 0; t - (BREAK_HELD ? Math.min(c.breakHolds() - held0, (long) BREAK_HELD_MAX * maxTicks) : 0) < maxTicks; t++) {
             lookAt(ax, ay, az);
-            if (fh != null && t > 0) c.forceHit(fh);
+            // (from the first tick on: the release of the attack above takes a tick, which used the forced hit up, and the first strike went at the crosshair: through the block it was after onto the
+            // piece of scaffolding it stood in, gone at once, and 32 blocks down. be61dbf0)
+            if (fh != null) c.forceHit(fh);
             tick();
-            if (brokenNow(before, g.get(x, y, z))) { c.holdAttack(false); broken++; if (BREAK_LOG != null && g.in(x, y, z)) { int ti = g.tgt[g.idx(x, y, z)]; BREAK_LOG.merge((ti == 0 ? "air:" : mcb.build.StateInfo.block[ti] == mcb.build.StateInfo.block[before] ? "target:" : "other:") + mcb.build.StateInfo.name(before).replaceAll("\\[.*", ""), 1, Integer::sum); } return true; }
+            if (brokenNow(before, g.get(x, y, z))) { c.holdAttack(false); broken++; brokeAt = ticks; if (BREAK_LOG != null && g.in(x, y, z)) { int ti = g.tgt[g.idx(x, y, z)]; BREAK_LOG.merge((ti == 0 ? "air:" : mcb.build.StateInfo.block[ti] == mcb.build.StateInfo.block[before] ? "target:" : "other:") + mcb.build.StateInfo.name(before).replaceAll("\\[.*", ""), 1, Integer::sum); } return true; }
             // (the crosshair has moved off the block: given up. Not for an ANYFACE break: its forced hit is what the
             // attack goes at, every tick, and the crosshair rests on whatever hides that face - the check gave up every
             // hidden break after 3 ticks, so grass, dirt and leaves the box clear could only reach from behind another
             // block stayed, "could not be cleared" -> "occupied by another block" -> wrong cells)
-            // (ANYFACE, own world: the forced hit is what is attacked, so the crosshair on another block - the face is not
+            // (ANYFACE, any server: the forced hit is what is attacked, so the crosshair on another block - the face is not
             // in sight, a log's underside with the log below still standing - is no reason to stop; the tick limit ends
-            // it. A screen that opens takes the click away: stop)
+            // it. A screen that opens takes the click away: stop. on a server this check gave up 161 of 533
+            // breaks, all scaffolding)
             var hit = c.lastHit();
-            if (t > 2 && (fh == null || !c.ownServer()) && (hit == null || hit.x != x || hit.y != y || hit.z != z)) break;
+            if (t > 2 && fh == null && (hit == null || hit.x != x || hit.y != y || hit.z != z)) break;
             if (t > 2 && fh != null && c.screenOpen()) break;
             if (t > 2 && mustBreathe()) break;   // (up for air first: the next route search does it)
         }
